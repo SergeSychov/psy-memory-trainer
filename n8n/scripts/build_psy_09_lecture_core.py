@@ -396,7 +396,7 @@ const adapter = st.adapter || {};
 const isInbox = (p) =>
   typeof p === 'string' && p.startsWith('inbox/') && p.length > 6 && p.length <= 300 && !p.includes('..');
 const inbox = [eff.inbox_path, adapter.inbox_path, file.inbox_path, file.ref].find(isInbox) || null;
-const fail = { type: 'upload_inbox', ok: false, error: 'internal' };
+const fail = { type: 'upload_inbox', ok: false, error: 'telegram_file' };
 let res = fail;
 if (eff.as_text) {
   const text = [eff.text, adapter.file_text, st.event && st.event.text].find(

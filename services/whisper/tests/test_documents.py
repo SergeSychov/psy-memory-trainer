@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -167,12 +167,28 @@ class DocHandler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         url = urlparse(self.path)
         path = url.path
+        qs = parse_qs(url.query)
         if path == "/doc.pdf":
             return self._send(200, PDF_BYTES, "application/pdf")
         if path == "/uc":  # Drive: общий тип, имя только в Content-Disposition
+            file_id = qs.get("id", [""])[0]
+            if file_id == "public_file1":
+                # 303 to Google's usercontent CDN (synthetic host, same loopback).
+                port = self.server.server_address[1]
+                self.send_response(303)
+                self.send_header(
+                    "Location",
+                    f"http://drive.usercontent.google.com:{port}/usercontent/blob",
+                )
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             return self._send(
                 200, PDF_BYTES, "application/octet-stream", {"Content-Disposition": 'attachment; filename="x.pdf"'}
             )
+        if path == "/usercontent/blob":
+            # octet-stream, no Content-Disposition; body starts with %PDF-
+            return self._send(200, PDF_BYTES, "application/octet-stream")
         if path == "/blob-pdf":  # ни MIME, ни имени: только магия
             return self._send(200, PDF_BYTES, "application/octet-stream")
         if path == "/fake.pdf":  # имя .pdf, внутри не PDF
@@ -206,6 +222,8 @@ def doc_url(port: int, path: str) -> str:
 
 
 GDRIVE_LINK = "https://drive.google.com/file/d/publicfile1/view?usp=sharing"
+# Id with `_` + 303 to drive.usercontent.google.com (octet-stream, no disposition, %PDF- body).
+GDRIVE_UNDERSCORE_LINK = "https://drive.google.com/file/d/public_file1/view?usp=sharing"
 
 
 # --- распознавание формата (classify_media / detect_document) ------------------------
@@ -288,6 +306,25 @@ def test_probe_gdrive_pdf_without_ffprobe(client, docweb, policy, monkeypatch):
     assert body["size_bytes"] == len(PDF_BYTES)
     assert body["duration_sec"] is None
     assert body["pages"] is None
+
+
+def test_probe_gdrive_underscore_id_303_usercontent_octet_pdf(client, docweb, policy, monkeypatch, resolver_calls):
+    """Id with `_`; 303 → drive.usercontent.google.com; octet-stream without Disposition → pdf by magic."""
+
+    def boom(**_k):
+        raise AssertionError("ffprobe не должен запускаться для документа")
+
+    monkeypatch.setattr(sources, "ffprobe_json", boom)
+    assert sources.gdrive_file_id(GDRIVE_UNDERSCORE_LINK) == "public_file1"
+    response = client.post(
+        "/source/probe", json={"kind": "gdrive_public", "url": GDRIVE_UNDERSCORE_LINK}, headers=AUTH
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["resolved_kind"] == "pdf"
+    assert body["mime"] == "application/octet-stream"
+    assert body["size_bytes"] == len(PDF_BYTES)
+    assert "drive.usercontent.google.com" in resolver_calls
 
 
 @pytest.mark.parametrize(

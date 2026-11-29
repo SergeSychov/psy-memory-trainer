@@ -933,10 +933,15 @@ def exec_psy_09(name: str, workflow_id: str, x: int, y: int) -> dict:
     }
 
 
+INTAKE_TELEGRAM_FILE_FAIL = (
+    "Не удалось получить файл из Telegram. Попробуйте прислать ссылкой на файл "
+    "(Яндекс Диск, Google Диск или прямую https-ссылку)."
+)
+
 INTAKE_DIRECT_JS = r"""
 // No download needed (command / text / button / oversized or out-of-step file): hand the event to psy_09 as is.
 const route = $('Run — Route').first().json;
-return [{ json: { incoming_event: route.incoming_event } }];
+return [{ json: { incoming_event: route.incoming_event, skip_exec: false } }];
 """.strip()
 
 INTAKE_DECODE_TEXT_JS = r"""
@@ -944,34 +949,62 @@ INTAKE_DECODE_TEXT_JS = r"""
 // Never send these files to extract/ffmpeg.
 const route = $('Run — Route').first().json;
 const ev = route.incoming_event;
+const failText = """ + json.dumps(INTAKE_TELEGRAM_FILE_FAIL, ensure_ascii=False) + r""";
+function failOut() {
+  const chat = ev && ev.external_chat_id != null ? String(ev.external_chat_id) : null;
+  if (!chat) return [{ json: { skip_exec: true, outgoing: [] } }];
+  return [{
+    json: {
+      skip_exec: true,
+      outgoing: [{
+        to: { channel: 'telegram', external_chat_id: chat },
+        text: failText,
+        buttons: [[{ id: 'new:cancel', label: 'Отмена' }]],
+        expect: 'link',
+      }],
+    },
+  }];
+}
 let buf = null;
 try {
   buf = await this.helpers.getBinaryDataBuffer(0, 'data');
 } catch (_e) {
   buf = null;
 }
-if (!buf || !buf.length) {
-  // download failed: core still answers (reducer reports the problem)
-  return [{ json: { incoming_event: ev } }];
-}
+if (!buf || !buf.length) return failOut();
 let file_text = buf.toString('utf8');
 if (file_text.charCodeAt(0) === 0xfeff) file_text = file_text.slice(1);
 const textEvent = { ...ev, kind: 'text', text: file_text };
 delete textEvent.file;
-return [{ json: { incoming_event: textEvent, file_text } }];
+return [{ json: { incoming_event: textEvent, file_text, skip_exec: false } }];
 """.strip()
 
 INTAKE_ATTACH_INBOX_JS = r"""
 // Result of /inbox/upload: success => pass the inbox path (always inbox/<safe name>) to psy_09.
+// getFile/upload failure: do NOT call psy_09 (no «Принимаю файл» / internal) — refuse with a clear text.
 const route = $('Run — Route').first().json;
 const up = $input.first().json || {};
 const name = route.intake_inbox_name || '';
 const ok = !up.error && !!name && (up.size_bytes != null || !!up.path);
-const out = { incoming_event: route.incoming_event };
-if (ok) out.inbox_path = 'inbox/' + name;
-return [{ json: out }];
+const failText = """ + json.dumps(INTAKE_TELEGRAM_FILE_FAIL, ensure_ascii=False) + r""";
+if (!ok) {
+  const ev = route.incoming_event || {};
+  const chat = ev.external_chat_id != null ? String(ev.external_chat_id) : null;
+  if (!chat) return [{ json: { skip_exec: true, outgoing: [] } }];
+  return [{
+    json: {
+      skip_exec: true,
+      outgoing: [{
+        to: { channel: 'telegram', external_chat_id: chat },
+        text: failText,
+        buttons: [[{ id: 'new:cancel', label: 'Отмена' }]],
+        expect: 'link',
+      }],
+    },
+  }];
+}
+return [{ json: { incoming_event: route.incoming_event, inbox_path: 'inbox/' + name, skip_exec: false } }];
 """.strip()
-
 INTAKE_RENDER_JS = r"""
 // psy_09 -> { outgoing: OutgoingMessage[] }. One item per message, Telegram HTML-escaped.
 // keyboard_variant mirrors the lecture_intake button shapes (see Switch "IF — Intake Kb").
@@ -2303,8 +2336,18 @@ RETURNING id, status;
     nodes.append(http_upload_inbox("HTTP — Whisper Inbox Upload", 2000, y0 + 100))
     nodes.append(code("Run — Intake Attach Inbox", INTAKE_ATTACH_INBOX_JS, 2240, y0 + 100))
     nodes.append(code("Run — Intake Direct", INTAKE_DIRECT_JS, 1520, y0 + 260))
-    nodes.append(exec_psy_09("Exec — psy_09 Lecture Core", psy_09_id, 2480, y0))
-    nodes.append(code("Run — Intake Render", INTAKE_RENDER_JS, 2720, y0))
+    nodes.append(
+        iff(
+            "IF — Intake Skip Core",
+            "={{ String($json.skip_exec) }}",
+            "true",
+            2480,
+            y0,
+            op="equals",
+        )
+    )
+    nodes.append(exec_psy_09("Exec — psy_09 Lecture Core", psy_09_id, 2720, y0 + 120))
+    nodes.append(code("Run — Intake Render", INTAKE_RENDER_JS, 2960, y0))
     link(connections, "Run — Switch Action", "Ack — Intake", src_output=cases.index("lecture_intake"))
     link(connections, "Run — Switch Action", "IF — Intake Needs Download", src_output=cases.index("lecture_intake"))
     link(connections, "IF — Intake Needs Download", "TG — Get File", src_output=0)
@@ -2313,12 +2356,15 @@ RETURNING id, status;
     link(connections, "IF — Intake File Is Text", "Run — Intake Decode Text", src_output=0)
     link(connections, "IF — Intake File Is Text", "HTTP — Whisper Inbox Upload", src_output=1)
     link(connections, "HTTP — Whisper Inbox Upload", "Run — Intake Attach Inbox")
-    link(connections, "Run — Intake Decode Text", "Exec — psy_09 Lecture Core")
-    link(connections, "Run — Intake Attach Inbox", "Exec — psy_09 Lecture Core")
-    link(connections, "Run — Intake Direct", "Exec — psy_09 Lecture Core")
+    link(connections, "Run — Intake Decode Text", "IF — Intake Skip Core")
+    link(connections, "Run — Intake Attach Inbox", "IF — Intake Skip Core")
+    link(connections, "Run — Intake Direct", "IF — Intake Skip Core")
+    # skip_exec=true → Render only (clear refuse, no psy_09 «Принимаю файл»)
+    link(connections, "IF — Intake Skip Core", "Run — Intake Render", src_output=0)
+    link(connections, "IF — Intake Skip Core", "Exec — psy_09 Lecture Core", src_output=1)
     link(connections, "Exec — psy_09 Lecture Core", "Run — Intake Render")
     append_intake_keyboard_outs(
-        nodes, connections, x=2960, y=y0 - 200, switch_from="Run — Intake Render"
+        nodes, connections, x=3200, y=y0 - 200, switch_from="Run — Intake Render"
     )
 
     # Wire head

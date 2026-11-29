@@ -88,7 +88,8 @@ const YANDEX_HOSTS = new Set(['disk.yandex.ru', 'disk.yandex.com', 'yadi.sk']);
 const GDRIVE_HOST = 'drive.google.com';
 const GOOGLE_DOCS_HOST_RE = /(^|\.)(docs|sheets|slides|forms)\.google\.com$/;
 const YANDEX_KEY_RE = /^[A-Za-z0-9_-]{6,128}$/;
-const GDRIVE_ID_RE = /^[A-Za-z0-9_-]{10,200}$/;
+// Hyphen first so `_`/`-` stay literals in every JS engine/sandbox character class.
+const GDRIVE_ID_RE = /^[-A-Za-z0-9_]{10,200}$/;
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
 const INTERNAL_SUFFIXES = [
   '.local',

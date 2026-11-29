@@ -108,6 +108,16 @@ test('gdrive: file/d/<id>/view, open?id=, uc?id= all give canonical file link', 
   }
 });
 
+test('gdrive: id with underscore is accepted (not unsupported_link)', () => {
+  // Real Drive ids often contain `_`; character class must keep `_` as a literal.
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  assert.ok(id.includes('_'));
+  const r = classifySource(`https://drive.google.com/file/d/${id}/view?usp=sharing`);
+  assert.equal(r.kind, 'gdrive_public');
+  assert.equal(r.canonical, `https://drive.google.com/file/d/${id}/view`);
+  assert.equal(r.error, undefined);
+});
+
 test('gdrive: folders get their own code (folder), not unsupported_link', () => {
   for (const u of [`https://drive.google.com/drive/folders/${GID}`, `https://drive.google.com/drive/u/0/folders/${GID}?usp=sharing`]) {
     const r = classifySource(u);

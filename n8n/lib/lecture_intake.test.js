@@ -413,15 +413,26 @@ test('upload ok (pdf) -> extract_text by inbox path, nothing created yet, no tex
   assert.deepEqual(again.outgoing, []);
 });
 
-test('upload ok (docx) -> extract_text; missing inbox_path -> internal error', () => {
+test('upload ok (docx) -> extract_text; missing inbox_path -> telegram_file error', () => {
   const s = run(toAwaitSource(), file({ kind: 'document', name: 'lec.docx', size_bytes: 5000 })).session;
   const ok = onEffectResult(s, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/x.docx', name: 'lec.docx' }, ctx());
   assert.equal(ok.effects[0].type, 'extract_text');
   assert.equal(ok.effects[0].resolved_kind, 'docx');
   const bad = onEffectResult(s, { type: 'upload_inbox', ok: true, name: 'lec.docx' }, ctx());
   assert.deepEqual(bad.effects, []);
-  assert.equal(bad.outgoing[0].text, ERROR_TEXTS.internal);
+  assert.equal(bad.outgoing[0].text, ERROR_TEXTS.telegram_file);
   assert.equal(bad.session.step, 'await_source');
+});
+
+test('upload_inbox ok:false (getFile/upload fail) -> telegram_file, not internal', () => {
+  const s = run(toAwaitSource(), file({ kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 5000 })).session;
+  const r = onEffectResult(s, { type: 'upload_inbox', ok: false, error: 'telegram_file' }, ctx());
+  assert.deepEqual(r.effects, []);
+  assert.equal(r.outgoing[0].text, ERROR_TEXTS.telegram_file);
+  assert.match(ERROR_TEXTS.telegram_file, /Telegram/);
+  assert.match(ERROR_TEXTS.telegram_file, /ссылк/);
+  assert.ok(!/внутренн/i.test(ERROR_TEXTS.telegram_file));
+  assert.ok(!/Принимаю/i.test(ERROR_TEXTS.telegram_file));
 });
 
 test('upload ok (txt) is still decoded by the adapter: no extract_text', () => {
@@ -604,7 +615,7 @@ test('probe errors folder / google_doc / unsupported_format reach the user with 
 });
 
 test('error texts are all different from each other (no collapsing into "one file")', () => {
-  const codes = ['unsupported_format', 'unsupported_link', 'folder', 'google_doc', 'not_public', 'pdf_scanned', 'too_long_text', 'too_long', 'too_large', 'download_failed', 'text_too_short'];
+  const codes = ['unsupported_format', 'unsupported_link', 'folder', 'google_doc', 'not_public', 'pdf_scanned', 'too_long_text', 'too_long', 'too_large', 'download_failed', 'text_too_short', 'telegram_file'];
   const seen = new Map();
   for (const code of codes) {
     assert.ok(ERROR_TEXTS[code], `missing ERROR_TEXTS.${code}`);

@@ -30,6 +30,8 @@ SECRET_QUERY = "token=abc123secret"
 PRIVATE_ID = "private0001"
 BIG_ID = "bigfile0001"
 OK_ID = "publicfile1"
+# Synthetic Drive id with underscore (live ids often have `_`).
+UNDERSCORE_ID = "public_file1"
 MISSING_ID = "missing0001"
 TEST_TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TEST_TOKEN}"}
@@ -38,6 +40,8 @@ RESOLVE = {
     "ok.test": ["127.0.0.1"],
     "evil.test": ["127.0.0.2"],
     "mixed.test": ["127.0.0.1", "10.0.0.5"],
+    # Google's download CDN host after 303 from drive.google.com/uc
+    "drive.usercontent.google.com": ["127.0.0.1"],
 }
 
 
@@ -60,8 +64,8 @@ def make_handler(state):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-        def _redirect(self, location):
-            self.send_response(302)
+        def _redirect(self, location, code=302):
+            self.send_response(code)
             self.send_header("Location", location)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -132,11 +136,20 @@ def make_handler(state):
                 return
             if path == "/boom":
                 return self._send(500, b"no", "text/plain")
+            if path == "/usercontent/blob":
+                # CDN hop after Drive 303: octet-stream, no Content-Disposition.
+                return self._send(200, BLOB, "application/octet-stream")
             if path == "/uc":  # Google Drive «по ссылке»
                 file_id = qs.get("id", [""])[0]
                 if file_id == OK_ID:
                     return self._send(
                         200, BLOB, "audio/mpeg", extra={"Content-Disposition": 'attachment; filename="Lecture 01.mp3"'}
+                    )
+                if file_id == UNDERSCORE_ID:
+                    # Real Drive often 303 → drive.usercontent.google.com with octet-stream body.
+                    return self._redirect(
+                        f"http://drive.usercontent.google.com:{state['port']}/usercontent/blob",
+                        code=303,
                     )
                 if file_id == BIG_ID:
                     if qs.get("confirm") == ["t"]:

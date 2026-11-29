@@ -143,6 +143,9 @@ const ERROR_TEXTS = Object.freeze({
   timeout: 'Обработка заняла слишком много времени и была остановлена.',
   pipeline_failed: 'При обработке лекции что-то пошло не так.',
   internal: 'Произошла внутренняя ошибка. Попробуйте ещё раз чуть позже.',
+  // Adapter (Telegram getFile / inbox upload) failed before the file reached whisper.
+  telegram_file:
+    'Не удалось получить файл из Telegram. Попробуйте прислать ссылкой на файл (Яндекс Диск, Google Диск или прямую https-ссылку).',
   text_too_short: `Текста маловато: для лекции нужно не меньше ${LIMITS.text_min_chars} символов.`,
 });
 
@@ -660,12 +663,12 @@ function onProbe(session, res, to) {
 }
 
 function onUpload(session, res, to) {
-  if (!res.ok) return sourceError(session, to, errorText(res.error || 'internal'));
+  if (!res.ok) return sourceError(session, to, errorText(res.error || 'telegram_file'));
   const data = session.data;
   const name = res.name ? sanitizeText(res.name, 120) : null;
   const doc = data.upload_doc || res.document || null;
   if (doc && !(data.upload_as_text || res.as_text)) {
-    if (!res.inbox_path) return sourceError(session, to, errorText('internal'));
+    if (!res.inbox_path) return sourceError(session, to, errorText('telegram_file'));
     // pdf / docx from the chat: the file is in inbox/, the server reads the text
     const effect = { type: 'extract_text', path: res.inbox_path, resolved_kind: doc, name };
     const extract = { resolved_kind: doc, name, size_bytes: res.size_bytes == null ? null : res.size_bytes };

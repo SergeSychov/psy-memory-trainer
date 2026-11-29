@@ -31,7 +31,8 @@ from safe_http import HTML_TYPES, Policy, SafeResponse, SourceError
 log = logging.getLogger("psy.whisper.source")
 
 KINDS = ("yandex_public", "gdrive_public", "direct_url")
-GDRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,200}$")
+# Hyphen first: `_` and `-` are literals in the character class.
+GDRIVE_ID = re.compile(r"^[-A-Za-z0-9_]{10,200}$")
 YANDEX_HOSTS = frozenset({"disk.yandex.ru", "disk.yandex.com", "yadi.sk"})
 YANDEX_PATH = re.compile(r"^/[di]/[^/\s]{4,200}(/.*)?$")
 GENERIC_MIME = frozenset({"", "application/octet-stream", "binary/octet-stream", "application/force-download"})
