@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import documents
 import safe_http
 from safe_http import HTML_TYPES, Policy, SafeResponse, SourceError
 
@@ -38,6 +39,23 @@ TEXT_MIME = frozenset({"text/plain", "text/markdown", "text/x-markdown"})
 AUDIO_EXT = frozenset({"mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac", "wma", "amr", "aiff"})
 VIDEO_EXT = frozenset({"mp4", "mkv", "webm", "mov", "avi", "m4v", "mpeg", "mpg", "3gp", "wmv", "flv", "ts"})
 TEXT_EXT = frozenset({"txt", "md"})
+# Не документы курса: старый Word, таблицы, презентации. Отдельный отказ unsupported_format.
+OFFICE_OTHER_EXT = frozenset({"doc", "dot", "rtf", "odt", "ppt", "pptx", "pps", "xls", "xlsx", "ods", "odp", "pages"})
+OFFICE_OTHER_MIME = frozenset(
+    {
+        "application/msword",
+        "application/rtf",
+        "text/rtf",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.ms-excel",
+        "application/vnd.oasis.opendocument.text",
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.oasis.opendocument.presentation",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }
+)
+DOC_HEAD_BYTES = 1024 * 1024  # для pdf/docx голову читаем меньше, чем для медиа
 PROBE_HEAD_BYTES = 8 * 1024 * 1024
 FFPROBE_TIMEOUT_SEC = 15
 CHUNK = 1024 * 1024
@@ -108,22 +126,34 @@ def yandex_public_key(url: str) -> str:
     return urllib.parse.urlunsplit(("https", host, parts.path, "", ""))
 
 
-def classify_media(mime: str | None, name: str | None) -> str | None:
-    """audio | video | text по MIME и расширению. None — не удалось понять.
+def classify_media(mime: str | None, name: str | None, head: bytes | None = None) -> str | None:
+    """audio | video | text | pdf | docx по MIME, расширению и (если есть) первым байтам. None — не понять.
 
     Плейлистные MIME (mpegurl / scpls / asx / dash+xml) — SourceError unsupported_type.
+    Старый Word/Excel/PowerPoint — unsupported_format, документы Google — google_doc / folder.
+    pdf/docx: MIME, имя (в том числе из Content-Disposition при octet-stream) или магия:
+    `%PDF` / ZIP с word/document.xml. Если передан head, содержимое решает окончательно.
     """
     mime = (mime or "").split(";", 1)[0].strip().lower()
     if mime and any(marker in mime for marker in PLAYLIST_MIME_MARKERS):
         raise SourceError("unsupported_type", 400, "playlist_mime")
+    if mime == "application/vnd.google-apps.folder":
+        raise SourceError("folder", 400, "google_folder")
+    if mime.startswith("application/vnd.google-apps."):
+        raise SourceError("google_doc", 400, "google_native")
+    ext = (name or "").rsplit(".", 1)[-1].lower() if name and "." in name else ""
+    if mime in OFFICE_OTHER_MIME or (mime in GENERIC_MIME and ext in OFFICE_OTHER_EXT):
+        raise SourceError("unsupported_format", 400, "office_other")
     if mime.startswith("audio/"):
         return "audio"
     if mime.startswith("video/"):
         return "video"
+    doc = documents.detect_document(head=head, mime=mime, name=name)
+    if doc:
+        return doc
     if mime in TEXT_MIME:
         return "text"
     if mime in GENERIC_MIME or mime in ("application/ogg", "application/mp4"):
-        ext = (name or "").rsplit(".", 1)[-1].lower() if name and "." in name else ""
         if ext in AUDIO_EXT:
             return "audio"
         if ext in VIDEO_EXT:
@@ -318,7 +348,11 @@ def _read_head(resp: SafeResponse, limit: int) -> bytes:
 
 
 def probe_url(kind: str, url: str, cfg: SourceConfig, policy: Policy) -> dict[str, object]:
-    """Лёгкая проба: заголовки + первые байты в ffprobe. Общий дедлайн cfg.probe_timeout_sec."""
+    """Лёгкая проба: заголовки + первые байты в ffprobe. Общий дедлайн cfg.probe_timeout_sec.
+
+    PDF/DOCX определяются по MIME/имени/магии и ffprobe не трогают; для них проверяется лимит
+    размера документа по ссылке (DOC_LINK_MAX_BYTES). Текст документа проба не читает.
+    """
     started = time.monotonic()
     deadline = started + cfg.probe_timeout_sec
     opened = open_source(kind, url, cfg, policy, deadline)
@@ -327,15 +361,26 @@ def probe_url(kind: str, url: str, cfg: SourceConfig, policy: Policy) -> dict[st
         resolved = classify_media(str(meta["mime"] or ""), meta["name"]) or opened.kind_hint  # type: ignore[arg-type]
         info = None
         if resolved != "text":
-            head = _read_head(opened.resp, cfg.head_bytes)
-            info = ffprobe_json(data=head)
-            if resolved is None:
-                resolved = _kind_from_streams(info)
+            limit = DOC_HEAD_BYTES if resolved in documents.DOC_KINDS else cfg.head_bytes
+            head = _read_head(opened.resp, limit)
+            doc = documents.detect_document(head=head, mime=str(meta["mime"] or ""), name=meta["name"])  # type: ignore[arg-type]
+            if doc:
+                resolved = doc
+            elif resolved in documents.DOC_KINDS:
+                raise SourceError("unsupported_format", 400, "doc_magic_mismatch")
+            else:
+                info = ffprobe_json(data=head)
+                if resolved is None:
+                    resolved = _kind_from_streams(info)
     finally:
         opened.resp.close()
     if resolved is None:
         raise SourceError("unsupported_type", 400, "unknown_media_type")
-    duration = None if resolved == "text" else _duration(info, meta["size_bytes"])  # type: ignore[arg-type]
+    is_doc = resolved in documents.DOC_KINDS
+    size = meta["size_bytes"]
+    if is_doc and size is not None and size > documents.doc_max_bytes():  # type: ignore[operator]
+        raise SourceError("too_large", 413, "doc_declared_size")
+    duration = None if (resolved == "text" or is_doc) else _duration(info, size)  # type: ignore[arg-type]
     log.info(
         "source probe tag=%s kind=%s size=%s elapsed=%.3f",
         safe_http.url_tag(url),
@@ -343,7 +388,10 @@ def probe_url(kind: str, url: str, cfg: SourceConfig, policy: Policy) -> dict[st
         meta["size_bytes"],
         time.monotonic() - started,
     )
-    return {**meta, "duration_sec": duration, "resolved_kind": resolved}
+    result = {**meta, "duration_sec": duration, "resolved_kind": resolved}
+    if is_doc:
+        result["pages"] = None  # страницы узнаём при извлечении текста
+    return result
 
 
 def probe_file(path: Path) -> dict[str, object]:
@@ -352,21 +400,34 @@ def probe_file(path: Path) -> dict[str, object]:
     mime = mimetypes.guess_type(name)[0]
     resolved = classify_media(mime or "", name)
     info = None
+    pages = None
     if resolved != "text":
-        info = ffprobe_json(path=path)
-        if resolved is None:
-            resolved = _kind_from_streams(info)
+        # Документ по содержимому файла (имя в inbox может быть любым).
+        doc = documents.detect_document(path=path, mime=mime, name=name)
+        if doc:
+            resolved = doc
+            pages = documents.pdf_pages(path) if doc == "pdf" else None
+        elif resolved in documents.DOC_KINDS:
+            raise SourceError("unsupported_format", 400, "doc_magic_mismatch")
+        else:
+            info = ffprobe_json(path=path)
+            if resolved is None:
+                resolved = _kind_from_streams(info)
     if resolved is None:
         raise SourceError("unsupported_type", 400, "unknown_media_type")
-    duration = None if resolved == "text" else _duration(info, size)
+    is_doc = resolved in documents.DOC_KINDS
+    duration = None if (resolved == "text" or is_doc) else _duration(info, size)
     log.info("source probe-file tag=%s size=%s", safe_http.url_tag(str(path)), size)
-    return {
+    result = {
         "name": name,
         "size_bytes": size,
         "mime": mime,
         "duration_sec": duration,
         "resolved_kind": resolved,
     }
+    if is_doc:
+        result["pages"] = pages
+    return result
 
 
 def fetch_url(
@@ -388,7 +449,11 @@ def fetch_url(
     try:
         meta = describe(opened)
         # MIME плейлиста отсекаем до записи на диск.
-        classify_media(str(meta["mime"] or ""), meta["name"])  # type: ignore[arg-type]
+        claimed = classify_media(str(meta["mime"] or ""), meta["name"])  # type: ignore[arg-type]
+        doc_kind: str | None = None
+        if claimed in documents.DOC_KINDS:
+            # Документ по ссылке: потолок 40 МБ (не 4 ГиБ медиа).
+            max_bytes = min(max_bytes, documents.doc_max_bytes())
         size = meta["size_bytes"]
         if size is not None and size > max_bytes:  # type: ignore[operator]
             raise SourceError("too_large", 413, "declared_size")
@@ -407,6 +472,15 @@ def fetch_url(
                 chunk = opened.resp.read(CHUNK)
                 if not chunk:
                     break
+                if written == 0:
+                    # Первые байты: магия PDF/DOCX даёт документу его лимит, даже если MIME общий.
+                    doc_kind = documents.detect_document(
+                        head=chunk, mime=str(meta["mime"] or ""), name=meta["name"]  # type: ignore[arg-type]
+                    )
+                    if doc_kind:
+                        max_bytes = min(max_bytes, documents.doc_max_bytes())
+                    elif claimed in documents.DOC_KINDS:
+                        raise SourceError("unsupported_format", 400, "doc_magic_mismatch")
                 written += len(chunk)
                 window_bytes += len(chunk)
                 if written > max_bytes:
@@ -429,7 +503,8 @@ def fetch_url(
             raise SourceError("download_failed", 502, "empty_body")
         os.replace(part, dst)
         try:
-            reject_unsafe_container(dst)
+            if not doc_kind:
+                reject_unsafe_container(dst)
         except SourceError:
             # После rename отказ по format_name не должен оставлять файл в inbox.
             dst.unlink(missing_ok=True)
@@ -440,7 +515,7 @@ def fetch_url(
         opened.resp.close()
         part.unlink(missing_ok=True)
     elapsed = round(time.perf_counter() - started, 3)
-    resolved = classify_media(str(meta["mime"] or ""), meta["name"]) or opened.kind_hint  # type: ignore[arg-type]
+    resolved = doc_kind or classify_media(str(meta["mime"] or ""), meta["name"]) or opened.kind_hint  # type: ignore[arg-type]
     log.info(
         "source fetch tag=%s kind=%s bytes=%s elapsed=%.3f",
         safe_http.url_tag(str(dst)),

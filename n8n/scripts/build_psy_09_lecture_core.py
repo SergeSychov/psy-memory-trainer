@@ -87,6 +87,7 @@ def if_bool(name: str, expr: str, x: int, y: int) -> dict:
 EFFECT_CASES = [
     "probe_source",
     "upload_inbox",
+    "extract_text",
     "create_request",
     "confirm_request",
     "cancel_request",
@@ -340,11 +341,17 @@ const failed =
   j.error !== undefined || !('name' in j || 'size_bytes' in j || 'resolved_kind' in j || 'duration_sec' in j);
 if (failed) {
   // whisper errors are { error: "<code>" }; n8n wraps HTTP errors, so search the whole error text.
+  // Order matters: too_long_text before too_long; never fold new codes into unsupported_link.
   const hay = JSON.stringify(j.error !== undefined ? j.error : j).toLowerCase();
   const map = [
     ['not_public', 'not_public'],
+    ['google_doc', 'google_doc'],
+    ['unsupported_format', 'unsupported_format'],
+    ['unsupported_type', 'unsupported_format'],
     ['unsupported_link', 'unsupported_link'],
-    ['unsupported_type', 'unsupported_link'],
+    ['folder', 'folder'],
+    ['pdf_scanned', 'pdf_scanned'],
+    ['too_long_text', 'too_long_text'],
     ['too_large', 'too_large'],
     ['too_long', 'too_long'],
     ['timeout', 'download_failed'],
@@ -369,6 +376,7 @@ return [
         size_bytes: j.size_bytes == null ? null : j.size_bytes,
         mime: j.mime == null ? null : j.mime,
         duration_sec: j.duration_sec == null ? null : j.duration_sec,
+        pages: j.pages == null ? null : j.pages,
         resolved_kind: j.resolved_kind || null,
       },
     },
@@ -380,6 +388,7 @@ AFTER_UPLOAD_JS = r"""
 // Telegram download + /inbox/upload is the adapter's job (psy_08). Here we only accept what it handed over:
 //  - inbox path (effect.inbox_path | adapter inbox_path | event.file.ref that already looks like inbox/...)
 //  - for .txt/.md (as_text): text content (effect.text | adapter file_text | event.text)
+//  - pdf/docx: never UTF-8 decode; pass document flag through for extract_text
 const st = $('__SW__').first().json;
 const eff = (st.effects || [])[0] || {};
 const file = eff.file || (st.event && st.event.file) || {};
@@ -403,8 +412,55 @@ if (eff.as_text) {
     size_bytes: file.size_bytes == null ? null : file.size_bytes,
     mime: file.mime || null,
   };
+  if (eff.document) res.document = eff.document;
 }
 return [{ json: { effect_result: res } }];
+""".strip()
+
+MAP_EXTRACT_JS = r"""
+const j = items[0].json || {};
+const failed = j.error !== undefined || !(typeof j.text === 'string' && j.text.length > 0);
+if (failed) {
+  const hay = JSON.stringify(j.error !== undefined ? j.error : j).toLowerCase();
+  const map = [
+    ['pdf_scanned', 'pdf_scanned'],
+    ['too_long_text', 'too_long_text'],
+    ['text_too_short', 'text_too_short'],
+    ['unsupported_format', 'unsupported_format'],
+    ['unsupported_type', 'unsupported_format'],
+    ['unsupported_link', 'unsupported_link'],
+    ['folder', 'folder'],
+    ['google_doc', 'google_doc'],
+    ['not_public', 'not_public'],
+    ['too_large', 'too_large'],
+    ['timeout', 'download_failed'],
+    ['download_failed', 'download_failed'],
+  ];
+  let error = 'download_failed';
+  for (const [needle, code] of map) {
+    if (hay.includes(needle)) {
+      error = code;
+      break;
+    }
+  }
+  return [{ json: { effect_result: { type: 'extract_text', ok: false, error } } }];
+}
+return [
+  {
+    json: {
+      effect_result: {
+        type: 'extract_text',
+        ok: true,
+        text: j.text,
+        chars: j.chars == null ? null : j.chars,
+        pages: j.pages == null ? null : j.pages,
+        name: j.name == null ? null : j.name,
+        mime: j.mime == null ? null : j.mime,
+        resolved_kind: j.resolved_kind || null,
+      },
+    },
+  },
+];
 """.strip()
 
 MAP_CREATE_JS = r"""
@@ -524,7 +580,8 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
     """One effect round. Returns (switch_name, apply_name)."""
     sfx = "" if rnd == 1 else f" {rnd}"
     sw_name = f"Run — Switch Effect{sfx}"
-    rows = [y0 + i * 150 for i in range(7)]
+    # 8 rows: probe, upload, extract, create, confirm, cancel, status, skip
+    rows = [y0 + i * 150 for i in range(8)]
     xh, xm, xa = x0 + 260, x0 + 520, x0 + 800
 
     sw = switch_effect(sw_name, x0, y0 + 360)
@@ -539,7 +596,7 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
             url="={{ ($json.constants && $json.constants.whisper_base) || '" + WHISPER_BASE + "' }}/source/probe",
             x=xh,
             y=rows[0],
-            body="={{ JSON.stringify({ kind: $json.effects[0].source_kind, url: $json.effects[0].url }) }}",
+            body="={{ JSON.stringify({ kind: $json.effects[0].source_kind || $json.effects[0].kind, url: $json.effects[0].url }) }}",
             auth="genericCredentialType",
             generic_auth="httpBearerAuth",
             creds=WHISPER,
@@ -549,12 +606,34 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
     n_after_probe = code(f"Run — After Probe{sfx}", MAP_PROBE_JS, xm, rows[0])
     n_after_upload = code(f"Run — After Upload{sfx}", AFTER_UPLOAD_JS.replace("__SW__", sw_name), xm, rows[1])
 
+    # extract-text: path (inbox) OR kind+url — built from effect fields
+    extract_body = (
+        "={{ (() => { const e = $json.effects[0] || {}; "
+        "if (e.path) return JSON.stringify({ path: e.path }); "
+        "return JSON.stringify({ kind: e.kind || e.source_kind, url: e.url }); })() }}"
+    )
+    n_extract = harden(
+        http(
+            f"HTTP — Extract Text{sfx}",
+            method="POST",
+            url="={{ ($json.constants && $json.constants.whisper_base) || '" + WHISPER_BASE + "' }}/source/extract-text",
+            x=xh,
+            y=rows[2],
+            body=extract_body,
+            auth="genericCredentialType",
+            generic_auth="httpBearerAuth",
+            creds=WHISPER,
+            timeout_ms=180000,
+        )
+    )
+    n_after_extract = code(f"Run — After Extract{sfx}", MAP_EXTRACT_JS, xm, rows[2])
+
     n_create = harden(
         pg(
             f"DB — Create Request{sfx}",
             "SELECT * FROM psy.create_lecture_request($1::uuid, $2::text, $3::uuid, $4::text, $5::text, $6::jsonb)",
             xh,
-            rows[2],
+            rows[3],
             """={{ [
   $json.user_id,
   $json.ctx.to.channel,
@@ -565,14 +644,14 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
 ] }}""",
         )
     )
-    n_after_create = code(f"Run — After Create{sfx}", MAP_CREATE_JS, xm, rows[2])
+    n_after_create = code(f"Run — After Create{sfx}", MAP_CREATE_JS, xm, rows[3])
 
     n_confirm = harden(
         pg(
             f"DB — Confirm Request{sfx}",
             "SELECT * FROM psy.confirm_lecture_request($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::int)",
             xh,
-            rows[3],
+            rows[4],
             """={{ [
   $json.effects[0].request_id,
   $json.user_id,
@@ -582,18 +661,18 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
 ] }}""",
         )
     )
-    n_after_confirm = code(f"Run — After Confirm{sfx}", MAP_CONFIRM_JS, xm, rows[3])
+    n_after_confirm = code(f"Run — After Confirm{sfx}", MAP_CONFIRM_JS, xm, rows[4])
 
     n_cancel = harden(
         pg(
             f"DB — Cancel Request{sfx}",
             "SELECT * FROM psy.cancel_lecture_request($1::uuid, $2::uuid)",
             xh,
-            rows[4],
+            rows[5],
             "={{ [ $json.effects[0].request_id, $json.user_id ] }}",
         )
     )
-    n_after_cancel = code(f"Run — After Cancel{sfx}", MAP_CANCEL_JS.replace("__SW__", sw_name), xm, rows[4])
+    n_after_cancel = code(f"Run — After Cancel{sfx}", MAP_CANCEL_JS.replace("__SW__", sw_name), xm, rows[5])
 
     n_status = harden(
         pg(
@@ -604,13 +683,13 @@ WHERE lr.user_id = $1::uuid AND lr.status IN ('queued', 'processing')
 ORDER BY lr.created_at DESC
 LIMIT 1""",
             xh,
-            rows[5],
+            rows[6],
             "={{ [ $json.user_id ] }}",
         )
     )
-    n_after_status = code(f"Run — After Status{sfx}", MAP_STATUS_JS, xm, rows[5])
+    n_after_status = code(f"Run — After Status{sfx}", MAP_STATUS_JS, xm, rows[6])
 
-    n_skip = code(f"Run — Skip Effect{sfx}", SKIP_JS, xm, rows[6])
+    n_skip = code(f"Run — Skip Effect{sfx}", SKIP_JS, xm, rows[7])
     n_apply = code(f"Run — Apply Effect Result{sfx}", APPLY_JS.replace("__LIBS__", libs).replace("__SW__", sw_name), xa, y0 + 360)
 
     nodes.extend(
@@ -618,6 +697,8 @@ LIMIT 1""",
             n_probe,
             n_after_probe,
             n_after_upload,
+            n_extract,
+            n_after_extract,
             n_create,
             n_after_create,
             n_confirm,
@@ -631,19 +712,31 @@ LIMIT 1""",
         ]
     )
 
+    # Switch outputs follow EFFECT_CASES order; fallback → skip
     link(conn, sw_name, n_probe["name"], 0)
     link(conn, sw_name, n_after_upload["name"], 1)
-    link(conn, sw_name, n_create["name"], 2)
-    link(conn, sw_name, n_confirm["name"], 3)
-    link(conn, sw_name, n_cancel["name"], 4)
-    link(conn, sw_name, n_status["name"], 5)
-    link(conn, sw_name, n_skip["name"], 6)  # fallback
+    link(conn, sw_name, n_extract["name"], 2)
+    link(conn, sw_name, n_create["name"], 3)
+    link(conn, sw_name, n_confirm["name"], 4)
+    link(conn, sw_name, n_cancel["name"], 5)
+    link(conn, sw_name, n_status["name"], 6)
+    link(conn, sw_name, n_skip["name"], 7)  # fallback
     link(conn, n_probe["name"], n_after_probe["name"])
+    link(conn, n_extract["name"], n_after_extract["name"])
     link(conn, n_create["name"], n_after_create["name"])
     link(conn, n_confirm["name"], n_after_confirm["name"])
     link(conn, n_cancel["name"], n_after_cancel["name"])
     link(conn, n_status["name"], n_after_status["name"])
-    for n in (n_after_probe, n_after_upload, n_after_create, n_after_confirm, n_after_cancel, n_after_status, n_skip):
+    for n in (
+        n_after_probe,
+        n_after_upload,
+        n_after_extract,
+        n_after_create,
+        n_after_confirm,
+        n_after_cancel,
+        n_after_status,
+        n_skip,
+    ):
         link(conn, n["name"], n_apply["name"])
     return sw_name, n_apply["name"]
 
@@ -678,14 +771,14 @@ def build() -> tuple[str, list, dict]:
     nodes.append(
         sticky(
             "NOTE — Effects",
-            "## Effects (2 rounds, linear)\nSwitch on `effects[0].type`: probe → HTTP `/source/probe`; upload → adapter hand-over; "
-            "create/confirm/cancel → `psy.*` SQL; status → Load. Results go through `onEffectResult`. "
-            "Round 2 handles follow-ups (probe→create, confirm fail→cancel). Anything left after round 2 is dropped.\n"
-            "HTTP/SQL: `onError: continueRegularOutput` → human text.",
+            "## Effects (3 rounds, linear)\nSwitch on `effects[0].type`: probe → `/source/probe`; upload → adapter hand-over; "
+            "extract_text → `/source/extract-text` (PDF/DOCX/txt-by-link); create/confirm/cancel → `psy.*` SQL; status → Load. "
+            "Chain: probe|upload → extract_text → create_request. Round 3 covers the last hop. Leftover after round 3 is dropped.\n"
+            "HTTP/SQL: `onError: continueRegularOutput` → human text. New error codes stay distinct (no collapse to unsupported_link).",
             1520,
             -260,
-            1900,
-            200,
+            2400,
+            220,
             color=4,
         )
     )
@@ -693,7 +786,7 @@ def build() -> tuple[str, list, dict]:
         sticky(
             "NOTE — Out",
             "## Session / Out\nUpsert or DELETE `psy.intake_sessions`; output `{outgoing: [...]}` (one item).",
-            3520,
+            4700,
             -260,
             760,
             200,
@@ -729,21 +822,26 @@ def build() -> tuple[str, list, dict]:
     link(conn, "Run — Reduce Step", "IF — Has Effects")
 
     sw1, apply1 = build_round(nodes, conn, 1, 1500, -60, libs, ("IF — Has Effects", 0))
-    n_more = if_bool("IF — More Effects", "={{ ($json.effects || []).length > 0 }}", 2420, 300)
+    n_more = if_bool("IF — More Effects", "={{ ($json.effects || []).length > 0 }}", 2500, 300)
     nodes.append(n_more)
     link(conn, apply1, "IF — More Effects")
-    sw2, apply2 = build_round(nodes, conn, 2, 2700, -60, libs, ("IF — More Effects", 0))
+    sw2, apply2 = build_round(nodes, conn, 2, 2780, -60, libs, ("IF — More Effects", 0))
+    n_more2 = if_bool("IF — More Effects 2", "={{ ($json.effects || []).length > 0 }}", 3780, 300)
+    nodes.append(n_more2)
+    link(conn, apply2, "IF — More Effects 2")
+    sw3, apply3 = build_round(nodes, conn, 3, 4060, -60, libs, ("IF — More Effects 2", 0))
 
-    n_final = code("Run — Final State", FINAL_STATE_JS, 3560, 300)
+    n_final = code("Run — Final State", FINAL_STATE_JS, 5060, 300)
     n_upsert = harden(
-        pg("DB — Upsert Session", UPSERT_SESSION_SQL, 3800, 300, UPSERT_SESSION_PARAMS)
+        pg("DB — Upsert Session", UPSERT_SESSION_SQL, 5300, 300, UPSERT_SESSION_PARAMS)
     )
-    n_collect = code("Run — Collect Outgoing", COLLECT_JS, 4040, 300)
+    n_collect = code("Run — Collect Outgoing", COLLECT_JS, 5540, 300)
     nodes.extend([n_final, n_upsert, n_collect])
 
     link(conn, "IF — Has Effects", "Run — Final State", 1)
     link(conn, "IF — More Effects", "Run — Final State", 1)
-    link(conn, apply2, "Run — Final State")
+    link(conn, "IF — More Effects 2", "Run — Final State", 1)
+    link(conn, apply3, "Run — Final State")
     link(conn, "Run — Final State", "DB — Upsert Session")
     link(conn, "DB — Upsert Session", "Run — Collect Outgoing")
 

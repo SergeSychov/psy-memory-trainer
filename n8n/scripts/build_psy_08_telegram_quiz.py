@@ -344,8 +344,11 @@ const MIME_EXT = {
   'audio/flac': 'flac', 'audio/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov',
   'video/webm': 'webm', 'video/x-matroska': 'mkv', 'video/mpeg': 'mpeg', 'text/plain': 'txt',
   'text/markdown': 'md', 'text/x-markdown': 'md',
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
 };
 const DEFAULT_EXT = { voice: 'ogg', audio: 'mp3', video: 'mp4', document: 'bin' };
+// Only UTF-8 text files are decoded here. PDF/DOCX go to /inbox/upload → psy_09 extract-text (never decode as text).
 const TEXT_EXT = ['txt', 'md', 'markdown'];
 const TEXT_MIME = ['text/plain', 'text/markdown', 'text/x-markdown'];
 const updateId = raw.update_id != null ? String(raw.update_id) : null;
@@ -2263,7 +2266,8 @@ RETURNING id, status;
             "## /new adapter\nRun — Route -> `lecture_intake` -> (optional getFile + whisper /inbox/upload) -> "
             "Execute psy_09_lecture_core (wait) -> Render -> Out.\n"
             "psy_09 id from `psy_09_lecture_core.id` (`local` until first import).\n"
-            "Media: upload to inbox/. .txt/.md: decoded to text event (never extract/ffmpeg).",
+            "Media + PDF/DOCX: upload to inbox/ (core calls /source/extract-text). "
+            ".txt/.md: decoded to text event (never extract/ffmpeg).",
             1200,
             y0 - 260,
             900,

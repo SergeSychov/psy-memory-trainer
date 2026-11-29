@@ -5,7 +5,7 @@ n8n ffmpeg не содержит, поэтому и нарезка, и расп�
 Большие лекции сервис качает из Google Drive сам (/drive/fetch), n8n видео в память не берёт.
 Публичные ссылки (Яндекс Диск, Drive «по ссылке», прямой https) обслуживают /source/probe
 и /source/fetch (sources.py + safe_http.py, с защитой от SSRF); малые файлы из чата
-принимает /inbox/upload.
+принимает /inbox/upload. Текст PDF/DOCX/txt достаёт /source/extract-text (documents.py, без LLM и OCR).
 Модель в память попадает на первом /transcribe и выгружается после простоя
 (WHISPER_IDLE_UNLOAD_SEC). Процесс при этом живёт дальше.
 Длинный файл в модель целиком не отдаётся: распознавание идёт окнами
@@ -25,6 +25,7 @@ import gc
 import hashlib
 import json
 import logging
+import mimetypes
 import re
 import shutil
 import signal
@@ -34,6 +35,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -50,6 +52,7 @@ from chunking import (
     plan_pieces,
     window_ffmpeg_args,
 )
+import documents
 import safe_http
 import sources
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -89,6 +92,7 @@ INBOX_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 _job = threading.Lock()
 _probe_slots = threading.Semaphore(SOURCE_PROBE_MAX_CONCURRENT)
+_extract_slots = threading.Semaphore(documents.extract_max_concurrent())
 _model = None
 _model_key: tuple[str, str, str] | None = None
 _last_activity = time.monotonic()
@@ -1272,6 +1276,71 @@ def source_probe_route(body: SourceProbeRequest) -> dict[str, object]:
             raise HTTPException(exc.status, exc.code) from None
     finally:
         _probe_slots.release()
+
+
+@app.post("/source/extract-text", dependencies=[Depends(require_token_strict)])
+def source_extract_text_route(body: SourceProbeRequest) -> dict[str, object]:
+    """Текст из PDF/DOCX/txt/md без LLM и OCR. Вход: {path} из inbox/ или {kind, url}.
+
+    Общий job-lock НЕ занимает; одновременно не больше SOURCE_EXTRACT_MAX_CONCURRENT (по умолчанию 2).
+    По ссылке файл сначала скачивается во временный файл в inbox/ (лимит документа по ссылке)
+    и удаляется после извлечения. Ответ: {text, chars, pages, name, mime, resolved_kind}.
+    """
+    if not _extract_slots.acquire(blocking=False):
+        raise HTTPException(409, "busy")
+    temp: Path | None = None
+    started = time.monotonic()
+    touch_activity()
+    try:
+        settings = load_settings()
+        try:
+            if body.path is not None:
+                src = resolve_inbox_path(body.path, settings.data_dir, flat=False)
+                if not src.is_file():
+                    raise HTTPException(404, "file not found")
+                name: str | None = src.name
+                mime: str | None = mimetypes.guess_type(src.name)[0]
+                kind = documents.detect_document(path=src, mime=mime, name=name)
+                if kind is None and sources.classify_media(mime or "", name) == "text":
+                    kind = "text"
+            else:
+                assert body.kind is not None and body.url is not None
+                inbox = settings.data_dir.resolve() / INBOX_DIR
+                temp = inbox / f"xt-{uuid.uuid4().hex}.bin"
+                fetched = sources.fetch_url(
+                    body.kind,
+                    body.url,
+                    temp,
+                    documents.doc_max_bytes(),
+                    source_config(settings),
+                    source_policy(),
+                    disk_free_mb=disk_free_mb,
+                    touch=touch_activity,
+                )
+                src = temp
+                name = fetched["name"]  # type: ignore[assignment]
+                mime = fetched["mime"]  # type: ignore[assignment]
+                kind = fetched["resolved_kind"]  # type: ignore[assignment]
+            if kind not in ("pdf", "docx", "text"):
+                raise safe_http.SourceError("unsupported_format", 400, "not_a_text_source")
+            result = documents.extract_file(src, str(kind))
+        except safe_http.SourceError as exc:
+            raise HTTPException(exc.status, exc.code) from None
+        log.info(
+            "source extract-text tag=%s kind=%s chars=%s pages=%s elapsed=%.3f",
+            path_tag(src),
+            kind,
+            result["chars"],
+            result["pages"],
+            time.monotonic() - started,
+        )
+        return {**result, "name": name, "mime": mime, "resolved_kind": kind}
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+            temp.with_name(temp.name + ".part").unlink(missing_ok=True)
+        touch_activity()
+        _extract_slots.release()
 
 
 @app.post("/source/fetch", dependencies=[Depends(require_token_strict)])

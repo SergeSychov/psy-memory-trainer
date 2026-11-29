@@ -14,6 +14,8 @@ test('LIMITS has the agreed numbers and is frozen', () => {
   assert.equal(LIMITS.link_max_bytes, 4 * 1024 * 1024 * 1024);
   assert.equal(LIMITS.text_min_chars, 2000);
   assert.equal(LIMITS.text_max_chars, 250000);
+  assert.equal(LIMITS.doc_link_max_bytes, 40 * 1024 * 1024);
+  assert.equal(LIMITS.doc_max_pages, 300);
   assert.equal(LIMITS.daily_cap, 10);
   assert.equal(LIMITS.max_failures_24h, 5);
   assert.equal(LIMITS.monthly_budget_usd, 5);
@@ -106,12 +108,29 @@ test('gdrive: file/d/<id>/view, open?id=, uc?id= all give canonical file link', 
   }
 });
 
-test('gdrive: folders, docs.google.com, bad ids are refused', () => {
+test('gdrive: folders get their own code (folder), not unsupported_link', () => {
+  for (const u of [`https://drive.google.com/drive/folders/${GID}`, `https://drive.google.com/drive/u/0/folders/${GID}?usp=sharing`]) {
+    const r = classifySource(u);
+    assert.equal(r.error, 'folder', u);
+    assert.equal(r.kind, null);
+    assert.equal(r.canonical, null);
+  }
+});
+
+test('docs.google.com / sheets / slides / forms get their own code (google_doc)', () => {
   for (const u of [
-    `https://drive.google.com/drive/folders/${GID}`,
-    `https://drive.google.com/drive/u/0/folders/${GID}`,
     `https://docs.google.com/document/d/${GID}/edit`,
     `https://docs.google.com/spreadsheets/d/${GID}`,
+    `https://sheets.google.com/x/${GID}`,
+    `https://slides.google.com/x/${GID}`,
+    `https://forms.google.com/x/${GID}`,
+  ]) {
+    assert.equal(classifySource(u).error, 'google_doc', u);
+  }
+});
+
+test('gdrive: bad ids are refused', () => {
+  for (const u of [
     'https://drive.google.com/file/d/short/view',
     'https://drive.google.com/open',
     'https://drive.google.com/open?id=bad%20id%20with%20spaces',
@@ -271,6 +290,37 @@ test('checkLimits: text 2000..250000 chars', () => {
   assert.deepEqual(checkLimits({ kind: 'text', text_chars: 1999 }), { ok: false, error: 'text_too_short' });
   assert.equal(checkLimits({ kind: 'text', text_chars: 2000 }).ok, true);
   assert.equal(checkLimits({ kind: 'text', text_chars: 250000 }).ok, true);
-  assert.deepEqual(checkLimits({ kind: 'text', text_chars: 250001 }), { ok: false, error: 'too_large' });
   assert.equal(checkLimits({ kind: 'text' }).error, 'text_too_short');
+});
+
+test('checkLimits: text over 250000 chars is too_long_text (length), never too_large (file size)', () => {
+  assert.deepEqual(checkLimits({ kind: 'text', text_chars: 250001 }), { ok: false, error: 'too_long_text' });
+  assert.deepEqual(checkLimits({ kind: 'text', text_chars: 5e6 }), { ok: false, error: 'too_long_text' });
+  assert.notEqual(checkLimits({ kind: 'text', text_chars: 250001 }).error, 'too_large');
+  // size_bytes is used as the fallback measure only for kind=text without text_chars
+  assert.equal(checkLimits({ kind: 'text', size_bytes: 250001 }).error, 'too_long_text');
+});
+
+test('checkLimits: documents by link <= 40 MiB (pdf/docx/text), media keeps 4 GiB, chat stays 20 MiB', () => {
+  const MiB = 1024 * 1024;
+  for (const resolved_kind of ['pdf', 'docx', 'text']) {
+    assert.equal(checkLimits({ kind: 'gdrive_public', resolved_kind, size_bytes: 40 * MiB }).ok, true, resolved_kind);
+    assert.deepEqual(checkLimits({ kind: 'gdrive_public', resolved_kind, size_bytes: 40 * MiB + 1 }), { ok: false, error: 'too_large' });
+  }
+  // media by link is unaffected
+  assert.equal(checkLimits({ kind: 'yandex_public', resolved_kind: 'video', size_bytes: 100 * MiB }).ok, true);
+  assert.equal(checkLimits({ kind: 'yandex_public', size_bytes: 100 * MiB }).ok, true);
+  // chat files: 20 MiB regardless of kind
+  assert.equal(checkLimits({ kind: 'chat_file', resolved_kind: 'pdf', size_bytes: 20 * MiB }).ok, true);
+  assert.equal(checkLimits({ kind: 'chat_file', resolved_kind: 'pdf', size_bytes: 20 * MiB + 1 }).error, 'too_large');
+});
+
+test('checkLimits: more than 300 pages is too_long_text; 300 passes; unknown pages pass', () => {
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: 300 }).ok, true);
+  assert.deepEqual(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: 301 }), { ok: false, error: 'too_long_text' });
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf' }).ok, true);
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: null }).ok, true);
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: NaN }).ok, true);
+  // size beats pages when both are over
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: 999, size_bytes: 1e10 }).error, 'too_large');
 });

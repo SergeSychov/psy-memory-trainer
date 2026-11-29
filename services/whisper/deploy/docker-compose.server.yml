@@ -1,7 +1,7 @@
 # Прод-раскладка на сервере Dokploy (вне приложений Dokploy, отдельный compose-проект):
 #   /opt/psy-whisper/docker-compose.yml  <- этот файл
 #   /opt/psy-whisper/src/                <- ВСЕ файлы из Dockerfile COPY:
-#        Dockerfile, requirements.txt, app.py, chunking.py, safe_http.py, sources.py
+#        Dockerfile, requirements.txt, app.py, chunking.py, documents.py, safe_http.py, sources.py
 #   /opt/psy-whisper/data/               <- медиа (inbox/, audio/); общий volume контейнера
 #   /opt/psy-whisper/.env                <- WHISPER_TOKEN=... обязателен и непустой
 #                                          (chmod 600, в git не класть; значение не логировать)

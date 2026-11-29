@@ -119,6 +119,8 @@ JSON-экспорт и `.id` файлы. Деплой: `python3 n8n/scripts/pull
 
 Чистые функции (без n8n/DB): `n8n/lib/source_links.js`, `channel_core.js`, `lecture_intake.js`. Миграция `0008_lecture_sources_quota.sql` и эндпоинты whisper `/source/probe`, `/source/fetch`, `/inbox/upload` — в PR-A. Workflow `psy_09_lecture_core`, `psy_10_pipeline_dispatcher`, патч `psy_02` и адаптер `/new` в `psy_08` (v3) — **отдельный PR-B**, после «ок» на миграцию и деплой whisper. JSON собран локально (`--local`, `active=false`, без `webhookId`, `.id` = `local`). **В живой n8n не импортированы.** Адаптер `/new` в `psy_08` (v3) собран локально, квиз не меняет.
 
+**Шаг 2c (PDF/DOCX, ветка `feat/step2c-pdf-docx`):** `lecture_intake.js` получил эффект `extract_text` (вход: `{kind, url}` или `{path}` из `inbox/`) и цепочку `probe_source`/`upload_inbox` → `extract_text` → `create_request` (`source_kind='text'`, текст в `source.text`). Для неё в `psy_09` нужен **третий раунд** эффектов (копия `build_round`; сейчас в билдере 2) и ветка `extract_text` → `POST /source/extract-text` whisper; в `psy_08` pdf/docx из чата уходят в `/inbox/upload` файлом (не декодируются как UTF-8), ядру передаётся `inbox_path` и признак документа (`document=pdf|docx` в эффекте `upload_inbox`). Коды отказов: `unsupported_format`, `unsupported_link`, `folder`, `google_doc`, `pdf_scanned`, `too_long_text`, `too_large`, `too_long`, `not_public`, `download_failed`, `text_too_short` — у каждого своя фраза. Миграция `0009_lecture_doc_error_codes.sql` (маппинг кодов для `finalize_pending_requests`). Билдеры `psy_08`/`psy_09` и whisper — отдельные изменения; в живую n8n ничего не импортировано.
+
 ## psy_09_lecture_core
 
 | | |

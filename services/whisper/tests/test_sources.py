@@ -996,5 +996,6 @@ def test_existing_routes_still_registered():
         "/drive/fetch",
         "/source/probe",
         "/source/fetch",
+        "/source/extract-text",
         "/inbox/upload",
     } <= paths

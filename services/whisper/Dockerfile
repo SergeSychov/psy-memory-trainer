@@ -19,13 +19,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     WHISPER_IDLE_UNLOAD_SEC=900
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py chunking.py safe_http.py sources.py .
+COPY app.py chunking.py documents.py safe_http.py sources.py .
 
 EXPOSE 8080
 VOLUME ["/models", "/data"]

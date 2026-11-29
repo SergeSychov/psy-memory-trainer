@@ -407,6 +407,25 @@ test('help and welcome texts list /new for every variant', () => {
   assert.ok(welcomeText({ joinedCourse: true, courseTitle: 'Тест' }).includes(line));
 });
 
+test('helpText mentions PDF/DOCX for /new (one line, link or file up to 20 MB, not scans)', () => {
+  for (const ownsCourses of [false, true]) {
+    const h = helpText({ ownsCourses });
+    const lines = h.split('\n').filter((l) => /PDF/.test(l));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /DOCX/);
+    assert.match(lines[0], /20 МБ/);
+    assert.match(lines[0], /скан/);
+    assert.match(lines[0], /\/new/);
+    assert.ok(h.length < 4096);
+  }
+  // existing command lines are intact and the PDF line follows /new
+  const h = helpText({ ownsCourses: false });
+  assert.ok(h.indexOf('/new — добавить лекцию') < h.indexOf('PDF'));
+  assert.ok(h.includes('Ответы — кнопками A–D.'));
+  // welcome stays short: PDF/DOCX are listed only in /help
+  assert.doesNotMatch(welcomeText({ isNew: true }), /PDF/);
+});
+
 test('invite course/revoke callbacks stay within 64 bytes', () => {
   assert.deepEqual(parseCallback(`inv:course:${UUID}`), {
     kind: 'inv_course',

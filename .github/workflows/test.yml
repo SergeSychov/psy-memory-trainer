@@ -23,6 +23,7 @@ jobs:
           n8n/lib/channel_core.test.js
           n8n/lib/lecture_intake.test.js
           n8n/lib/migration_0008.test.js
+          n8n/lib/migration_0009.test.js
 
   whisper:
     runs-on: ubuntu-latest
@@ -32,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: system packages
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng poppler-utils
       - name: python packages
         run: python -m pip install -r services/whisper/requirements.txt -r services/whisper/requirements-dev.txt
       - name: pytest
@@ -113,6 +114,9 @@ jobs:
           echo "=== db/migrations/0008_lecture_sources_quota.sql ==="
           psql -v ON_ERROR_STOP=1 -f db/migrations/0008_lecture_sources_quota.sql
 
+          echo "=== db/migrations/0009_lecture_doc_error_codes.sql ==="
+          psql -v ON_ERROR_STOP=1 -f db/migrations/0009_lecture_doc_error_codes.sql
+
           # DML grants for CI role (migrations grant IF role exists; ensure schema USAGE).
           psql -v ON_ERROR_STOP=1 <<'SQL'
           GRANT USAGE ON SCHEMA psy TO psy_n8n;
@@ -122,3 +126,5 @@ jobs:
           SQL
       - name: SQL quota tests under psy_n8n
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/step2_quota.sql
+      - name: SQL error-code tests under psy_n8n (step 2c)
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/step2c_error_codes.sql

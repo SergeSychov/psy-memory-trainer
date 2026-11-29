@@ -26,6 +26,9 @@ const LIMITS = Object.freeze({
   duration_tolerance_sec: 60,
   chat_file_max_bytes: 20 * MiB,
   link_max_bytes: 4 * GiB,
+  // documents (PDF / DOCX, step 2c): by link up to 40 MiB (chat files stay at 20 MiB)
+  doc_link_max_bytes: 40 * MiB,
+  doc_max_pages: 300,
   // text lecture
   text_min_chars: 2000,
   text_max_chars: 250000,
@@ -57,7 +60,14 @@ const ERR = Object.freeze({
   TOO_LARGE: 'too_large',
   TOO_LONG: 'too_long',
   TEXT_TOO_SHORT: 'text_too_short',
+  // step 2c: documents (never merged into unsupported_link)
+  TOO_LONG_TEXT: 'too_long_text',
+  FOLDER: 'folder',
+  GOOGLE_DOC: 'google_doc',
 });
+
+/** `resolved_kind` values of /source/probe that are read as text (no ASR). */
+const DOC_RESOLVED_KINDS = Object.freeze(['pdf', 'docx', 'text']);
 
 const TRACKING_PARAMS = new Set([
   'fbclid',
@@ -190,6 +200,7 @@ function classifyYandex(u) {
 
 function classifyGdrive(u) {
   const parts = u.pathname.split('/').filter(Boolean);
+  if (parts[0] === 'drive' && parts.includes('folders')) return fail(ERR.FOLDER);
   let id = null;
   if (parts[0] === 'file' && parts[1] === 'd' && parts.length >= 3) {
     id = parts[2];
@@ -232,7 +243,7 @@ function classifySource(url) {
   const host = u.hostname.replace(/\.$/, '');
   if (YANDEX_HOSTS.has(host)) return classifyYandex(u);
   if (host === GDRIVE_HOST) return classifyGdrive(u);
-  if (GOOGLE_DOCS_HOST_RE.test(host)) return fail(ERR.UNSUPPORTED_LINK);
+  if (GOOGLE_DOCS_HOST_RE.test(host)) return fail(ERR.GOOGLE_DOC);
   return classifyDirect(u);
 }
 
@@ -243,7 +254,10 @@ function finiteNumber(n) {
 /**
  * Check size / duration against product limits. Unknown values pass here
  * (they are re-checked after probe / ffprobe).
- * @param {{size_bytes?: number, duration_sec?: number, kind?: string, text_chars?: number}} p
+ * Text over `text_max_chars` is `too_long_text` (length of the text), never `too_large`
+ * (that one is the file size). `resolved_kind` pdf|docx|text selects the 40 MiB
+ * document ceiling for links; `pages` over `doc_max_pages` is also `too_long_text`.
+ * @param {{size_bytes?: number, duration_sec?: number, kind?: string, text_chars?: number, resolved_kind?: string, pages?: number}} p
  * @returns {{ok: boolean, error?: string}}
  */
 function checkLimits(p = {}) {
@@ -251,12 +265,17 @@ function checkLimits(p = {}) {
   if (kind === 'text') {
     const chars = finiteNumber(p.text_chars != null ? p.text_chars : p.size_bytes);
     if (chars == null || chars < LIMITS.text_min_chars) return { ok: false, error: ERR.TEXT_TOO_SHORT };
-    if (chars > LIMITS.text_max_chars) return { ok: false, error: ERR.TOO_LARGE };
+    if (chars > LIMITS.text_max_chars) return { ok: false, error: ERR.TOO_LONG_TEXT };
     return { ok: true };
   }
   const size = finiteNumber(p.size_bytes);
-  const maxBytes = kind === 'chat_file' ? LIMITS.chat_file_max_bytes : LIMITS.link_max_bytes;
+  const isDoc = DOC_RESOLVED_KINDS.includes(p.resolved_kind);
+  let maxBytes = LIMITS.link_max_bytes;
+  if (kind === 'chat_file') maxBytes = LIMITS.chat_file_max_bytes;
+  else if (isDoc) maxBytes = LIMITS.doc_link_max_bytes;
   if (size != null && size > maxBytes) return { ok: false, error: ERR.TOO_LARGE };
+  const pages = finiteNumber(p.pages);
+  if (pages != null && pages > LIMITS.doc_max_pages) return { ok: false, error: ERR.TOO_LONG_TEXT };
   const dur = finiteNumber(p.duration_sec);
   if (dur != null && dur > LIMITS.max_duration_sec + LIMITS.duration_tolerance_sec) {
     return { ok: false, error: ERR.TOO_LONG };
@@ -267,6 +286,7 @@ function checkLimits(p = {}) {
 module.exports = {
   LIMITS,
   ERR,
+  DOC_RESOLVED_KINDS,
   extractUrls,
   classifySource,
   checkLimits,
