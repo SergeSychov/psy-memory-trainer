@@ -397,6 +397,16 @@ test('welcomeText and helpText owner lines depend on ownsCourses', () => {
   assert.ok(Buffer.byteLength('Abcd1234_xy', 'utf8') <= 64);
 });
 
+test('help and welcome texts list /new for every variant', () => {
+  const line = '/new — добавить лекцию';
+  assert.ok(helpText({ ownsCourses: false }).includes(line));
+  assert.ok(helpText({ ownsCourses: true }).includes(line));
+  assert.ok(welcomeText({ isNew: true }).includes(line));
+  assert.ok(welcomeText({ isNew: false, ownsCourses: false }).includes(line));
+  assert.ok(welcomeText({ isNew: false, ownsCourses: true }).includes(line));
+  assert.ok(welcomeText({ joinedCourse: true, courseTitle: 'Тест' }).includes(line));
+});
+
 test('invite course/revoke callbacks stay within 64 bytes', () => {
   assert.deepEqual(parseCallback(`inv:course:${UUID}`), {
     kind: 'inv_course',

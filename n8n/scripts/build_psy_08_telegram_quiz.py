@@ -14,16 +14,31 @@ import sys
 from pathlib import Path
 
 from _env import WORKFLOWS, api_request
-from build_psy_01_03 import PG, code, ensure_workflow, iff, link, nid, pg, save_local, sticky
+from build_psy_01_03 import (
+    PG,
+    WHISPER,
+    WHISPER_BASE,
+    code,
+    ensure_workflow,
+    iff,
+    link,
+    nid,
+    pg,
+    save_local,
+    sticky,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "n8n" / "lib"
 
 TG = {"telegramApi": {"id": "xxaZ5HTQ7zihMvte", "name": "TelegramStudy"}}
 WF_NAME = "psy_08_telegram_quiz"
-WF_VER = "psy_08_telegram_quiz_v2"
+WF_VER = "psy_08_telegram_quiz_v3"
 SLUG = "psy_08_telegram_quiz"
 BOT_USERNAME = "natasha_study_bot"
+# psy_09_lecture_core id: `local` until the first import writes the real n8n id into the .id file.
+PSY_09_SLUG = "psy_09_lecture_core"
+TG_FILE_MAX_BYTES = 20 * 1024 * 1024  # Bot API getFile ceiling; bigger files go to psy_09 undownloaded
 
 
 def load_quiz_js() -> str:
@@ -321,6 +336,83 @@ if (command === '/start') {
       : { kind: 'bad_code' };
   }
 }
+
+// ---- lecture intake (/new): channel_core IncomingEvent + raw Telegram file info ----
+const MIME_EXT = {
+  'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a', 'audio/m4a': 'm4a', 'audio/aac': 'aac', 'audio/wav': 'wav', 'audio/x-wav': 'wav',
+  'audio/flac': 'flac', 'audio/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov',
+  'video/webm': 'webm', 'video/x-matroska': 'mkv', 'video/mpeg': 'mpeg', 'text/plain': 'txt',
+  'text/markdown': 'md', 'text/x-markdown': 'md',
+};
+const DEFAULT_EXT = { voice: 'ogg', audio: 'mp3', video: 'mp4', document: 'bin' };
+const TEXT_EXT = ['txt', 'md', 'markdown'];
+const TEXT_MIME = ['text/plain', 'text/markdown', 'text/x-markdown'];
+const updateId = raw.update_id != null ? String(raw.update_id) : null;
+const msgId = msg && msg.message_id != null ? String(msg.message_id) : null;
+const chatIdStr = chat.id != null ? String(chat.id) : from.id != null ? String(from.id) : null;
+const userIdStr = from.id != null ? String(from.id) : null;
+const eventId = updateId || (callback_query_id ? 'cb:' + callback_query_id : null) || (msgId ? 'msg:' + chatIdStr + ':' + msgId : null);
+
+let incoming_file = null;
+if (msg && !cq) {
+  const pick = msg.document ? ['document', msg.document]
+    : msg.audio ? ['audio', msg.audio]
+    : msg.voice ? ['voice', msg.voice]
+    : msg.video ? ['video', msg.video]
+    : null;
+  if (pick && pick[1] && pick[1].file_id) {
+    const [tgKind, f] = pick;
+    const mime = f.mime_type ? String(f.mime_type).toLowerCase() : (tgKind === 'voice' ? 'audio/ogg' : null);
+    const given = f.file_name ? String(f.file_name) : null;
+    const nameExt = given && given.includes('.') ? given.split('.').pop().toLowerCase() : '';
+    const ext = /^[a-z0-9]{1,5}$/.test(nameExt) ? nameExt : (MIME_EXT[mime] || DEFAULT_EXT[tgKind]);
+    // channel_core file.kind is audio|video|document: Telegram voice notes are audio.
+    const coreKind = tgKind === 'voice' ? 'audio' : tgKind;
+    const name = given || ((tgKind === 'voice' ? 'voice' : tgKind) + '_' + (updateId || msgId || 'file') + '.' + ext);
+    incoming_file = {
+      file_id: String(f.file_id),
+      telegram_kind: tgKind,
+      kind: coreKind,
+      name,
+      mime,
+      size_bytes: f.file_size == null ? null : Number(f.file_size),
+      ext,
+      is_text: TEXT_EXT.includes(ext) || (mime ? TEXT_MIME.includes(mime) : false),
+      // Opaque inbox name: no user file name reaches whisper; chat+update id keeps it unique.
+      safe_name: ('tg_' + chatIdStr + '_' + (updateId || msgId || 'x') + '.' + ext).replace(/[^A-Za-z0-9._-]/g, '_'),
+    };
+  }
+}
+
+let incoming_event = null;
+if (userIdStr && chatIdStr && eventId) {
+  const base = {
+    channel: 'telegram',
+    external_user_id: userIdStr,
+    external_chat_id: chatIdStr,
+    event_id: eventId,
+  };
+  const display = [from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || '';
+  if (display) base.display_name = display;
+  if (cq) {
+    if (callback_data) incoming_event = { ...base, kind: 'button', button_id: callback_data };
+  } else if (incoming_file) {
+    const file = { ref: incoming_file.file_id, kind: incoming_file.kind, name: incoming_file.name };
+    if (incoming_file.mime) file.mime = incoming_file.mime;
+    if (incoming_file.size_bytes != null && Number.isFinite(incoming_file.size_bytes)) file.size_bytes = incoming_file.size_bytes;
+    incoming_event = { ...base, kind: 'file', file };
+    const caption = ((msg && msg.caption) || '').trim();
+    if (caption) incoming_event.text = caption;
+  } else if (command) {
+    incoming_event = { ...base, kind: 'command', command: command.slice(1) };
+    const args = text.split(/\s+/).slice(1).join(' ');
+    if (args) incoming_event.text = args;
+  } else if (text) {
+    incoming_event = { ...base, kind: 'text', text };
+  }
+}
+
 return [{
   json: {
     update_type: cq ? 'callback' : 'message',
@@ -334,6 +426,10 @@ return [{
     callback_query_id,
     from_username: from.username || null,
     from_name: [from.first_name, from.last_name].filter(Boolean).join(' ') || null,
+    update_id: raw.update_id == null ? null : raw.update_id,
+    caption: (msg && msg.caption) || '',
+    incoming_event,
+    incoming_file,
   }
 }];
 """
@@ -344,7 +440,9 @@ def route_js(quiz_lib: str) -> str:
 {quiz_lib}
 
 const norm = $('Run — Normalize').first().json;
-const userRow = $input.first().json;
+const userRow = $('Load — User Session').first().json;
+// Intake session comes from the adjacent "Load — Intake Session" (may be empty/errored if psy.intake_sessions is absent).
+const intakeRow = ($input.first().json && !$input.first().json.error) ? $input.first().json : {{}};
 const known = !!(userRow.user_id);
 const userId = userRow.user_id || null;
 const displayName = userRow.display_name || null;
@@ -412,6 +510,34 @@ if (!known) {{
     return reply('noop', '');
   }}
   return reply('help', 'Напишите /start');
+}}
+
+// ---- lecture intake (/new): routed BEFORE the quiz branches to psy_09_lecture_core ----
+// Does NOT touch quiz callbacks (q:, course:, lec:, page:, ans:, ...): only `new:` buttons.
+const intakeExpMs = intakeRow.intake_expires_at ? new Date(intakeRow.intake_expires_at).getTime() : null;
+const intakeOpen = !!intakeRow.intake_session_id && (
+  intakeRow.intake_open === true || intakeRow.intake_open === 't' ||
+  (intakeRow.intake_open == null && (intakeExpMs == null || intakeExpMs > Date.now()))
+);
+const ev = norm.incoming_event || null;
+const intakeCmd = ['/new', '/cancel', '/status'].includes(norm.command);
+const intakeBtn = norm.update_type === 'callback' && String(norm.callback_data || '').startsWith('new:');
+const intakeFlow = intakeOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
+if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
+  const f = norm.incoming_file || null;
+  // Download only when the dialog waits for a source and Bot API getFile can serve it (<= 20 MB).
+  const canDownload = !!(f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
+    (f.size_bytes == null || f.size_bytes <= {TG_FILE_MAX_BYTES}));
+  return reply('lecture_intake', '', {{
+    incoming_event: ev,
+    intake_open: intakeOpen,
+    intake_session_id: intakeRow.intake_session_id || null,
+    intake_step: intakeRow.intake_step || null,
+    intake_download: canDownload ? 'true' : 'false',
+    intake_file_id: canDownload ? f.file_id : null,
+    intake_is_text: canDownload ? !!f.is_text : false,
+    intake_inbox_name: canDownload ? f.safe_name : null,
+  }});
 }}
 
 if (norm.command === '/start') {{
@@ -523,7 +649,7 @@ if (norm.update_type === 'callback') {{
 }}
 
 return reply('help',
-  'Не понял сообщение. Команды: /start, /quiz, /stop, /help');
+  'Не понял сообщение. Команды: /start, /quiz, /new, /stop, /help');
 """
 
 
@@ -731,6 +857,257 @@ return [{{ json: {{
 """
 
 
+
+# --------------------------------------------------------------------------- lecture intake adapter (/new)
+
+def read_psy_09_id() -> str:
+    """Id of psy_09_lecture_core from n8n/workflows/psy_09_lecture_core.id.
+
+    `local` until psy_09 is imported once (the real n8n id is then written to that .id file;
+    re-run this builder afterwards so the Execute Workflow node points at it).
+    """
+    id_path = WORKFLOWS / f"{PSY_09_SLUG}.id"
+    return id_path.read_text(encoding="utf-8").strip() if id_path.exists() else "local"
+
+
+def tg_get_file(name: str, x: int, y: int) -> dict:
+    """Telegram getFile with binary download (Bot API limit 20 MB)."""
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [x, y],
+        "credentials": TG,
+        "parameters": {
+            "resource": "file",
+            "operation": "get",
+            "fileId": "={{ $('Run — Route').first().json.intake_file_id }}",
+            "download": True,
+        },
+        "onError": "continueRegularOutput",
+    }
+
+
+def http_upload_inbox(name: str, x: int, y: int) -> dict:
+    """POST raw binary (property `data` from getFile) to whisper /inbox/upload. Bearer by credential name only."""
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [x, y],
+        "parameters": {
+            "method": "POST",
+            "url": (
+                "=" + WHISPER_BASE + "/inbox/upload?path=inbox/"
+                "{{ $('Run — Route').first().json.intake_inbox_name }}"
+            ),
+            "authentication": "genericCredentialType",
+            "genericAuthType": "httpBearerAuth",
+            "sendBody": True,
+            "contentType": "binaryData",
+            "inputDataFieldName": "data",
+            "options": {"timeout": 120000},
+        },
+        "credentials": WHISPER,
+        "onError": "continueRegularOutput",
+    }
+
+
+def exec_psy_09(name: str, workflow_id: str, x: int, y: int) -> dict:
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.2,
+        "position": [x, y],
+        "parameters": {
+            "workflowId": {"__rl": True, "mode": "id", "value": workflow_id},
+            "options": {"waitForSubWorkflow": True},
+        },
+        "onError": "continueRegularOutput",
+    }
+
+
+INTAKE_DIRECT_JS = r"""
+// No download needed (command / text / button / oversized or out-of-step file): hand the event to psy_09 as is.
+const route = $('Run — Route').first().json;
+return [{ json: { incoming_event: route.incoming_event } }];
+""".strip()
+
+INTAKE_DECODE_TEXT_JS = r"""
+// .txt/.md from chat: decode UTF-8 and turn the event into kind='text' so the core creates a `text` request.
+// Never send these files to extract/ffmpeg.
+const route = $('Run — Route').first().json;
+const ev = route.incoming_event;
+let buf = null;
+try {
+  buf = await this.helpers.getBinaryDataBuffer(0, 'data');
+} catch (_e) {
+  buf = null;
+}
+if (!buf || !buf.length) {
+  // download failed: core still answers (reducer reports the problem)
+  return [{ json: { incoming_event: ev } }];
+}
+let file_text = buf.toString('utf8');
+if (file_text.charCodeAt(0) === 0xfeff) file_text = file_text.slice(1);
+const textEvent = { ...ev, kind: 'text', text: file_text };
+delete textEvent.file;
+return [{ json: { incoming_event: textEvent, file_text } }];
+""".strip()
+
+INTAKE_ATTACH_INBOX_JS = r"""
+// Result of /inbox/upload: success => pass the inbox path (always inbox/<safe name>) to psy_09.
+const route = $('Run — Route').first().json;
+const up = $input.first().json || {};
+const name = route.intake_inbox_name || '';
+const ok = !up.error && !!name && (up.size_bytes != null || !!up.path);
+const out = { incoming_event: route.incoming_event };
+if (ok) out.inbox_path = 'inbox/' + name;
+return [{ json: out }];
+""".strip()
+
+INTAKE_RENDER_JS = r"""
+// psy_09 -> { outgoing: OutgoingMessage[] }. One item per message, Telegram HTML-escaped.
+// keyboard_variant mirrors the lecture_intake button shapes (see Switch "IF — Intake Kb").
+const route = $('Run — Route').first().json;
+const res = $input.first().json || {};
+const escapeHtml = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fallbackChat = route.chat_id == null ? null : String(route.chat_id);
+
+function variantOf(rows) {
+  if (!rows.length) return 'none';
+  const shape = rows.map((r) => r.length).join(',');
+  if (shape === '1') return 'cancel';
+  if (shape === '2') return 'pair';
+  let i = 0;
+  let k = 0;
+  while (i < rows.length && rows[i].length === 1 && String(rows[i][0].id).startsWith('new:course:')) { k += 1; i += 1; }
+  if (k < 1 || k > 4) return 'plain';
+  let nav = 'none';
+  if (i < rows.length && rows[i].length >= 1 && rows[i].every((b) => String(b.id).startsWith('new:page:'))) {
+    const prev = rows[i].some((b) => String(b.label).includes('◀'));
+    const next = rows[i].some((b) => String(b.label).includes('▶'));
+    nav = rows[i].length === 2 ? 'both' : prev ? 'prev' : next ? 'next' : 'plain';
+    if (nav === 'plain') return 'plain';
+    i += 1;
+  }
+  const last = rows[i];
+  if (i === rows.length - 1 && last.length === 2 && last[0].id === 'new:newcourse' && last[1].id === 'new:cancel') {
+    return k + '/' + nav;
+  }
+  return 'plain';
+}
+
+let list;
+if (Array.isArray(res.outgoing)) {
+  list = res.outgoing;
+} else if (fallbackChat) {
+  list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text: 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.' }];
+} else {
+  list = [];
+}
+const out = [];
+for (const m of list) {
+  if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;
+  const chat_id = (m.to && m.to.external_chat_id != null ? String(m.to.external_chat_id) : fallbackChat);
+  if (!chat_id) continue;
+  let text = escapeHtml(m.text);
+  if (text.length > 4096) text = escapeHtml(m.text.slice(0, 3000));
+  const rows = Array.isArray(m.buttons)
+    ? m.buttons.filter((r) => Array.isArray(r) && r.length && r.every((b) => b && b.label && b.id))
+    : [];
+  const inline = rows.map((r) => r.map((b) => ({ text: String(b.label), callback_data: String(b.id) })));
+  let keyboard_variant = variantOf(rows);
+  out.push({
+    json: {
+      chat_id,
+      out_text: text,
+      keyboard: inline.length && keyboard_variant !== 'plain' ? { inline_keyboard: inline } : null,
+      keyboard_variant,
+      kb_rows: inline.length,
+    },
+  });
+}
+return out;
+""".strip()
+
+
+def _confirm_rows(item_expr: str, k: int, nav: str) -> dict:
+    """k item rows x1 [+ nav row 1-2 cols] + final 2-col row (Новый курс / Отмена)."""
+    rows = []
+    for r in range(k):
+        rows.append({"row": {"buttons": [_btn(item_expr, r, 0)]}})
+    idx = k
+    if nav != "none":
+        cols = 2 if nav == "both" else 1
+        rows.append({"row": {"buttons": [_btn(item_expr, idx, c) for c in range(cols)]}})
+        idx += 1
+    rows.append({"row": {"buttons": [_btn(item_expr, idx, c) for c in range(2)]}})
+    return {"rows": rows}
+
+
+def tg_send_intake_markup(name: str, x: int, y: int, *, inline: dict) -> dict:
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [x, y],
+        "credentials": TG,
+        "parameters": {
+            "resource": "message",
+            "operation": "sendMessage",
+            "chatId": "={{ $json.chat_id }}",
+            "text": "={{ $json.out_text }}",
+            "additionalFields": {"appendAttribution": False, "parse_mode": "HTML"},
+            "replyMarkup": "inlineKeyboard",
+            "inlineKeyboard": inline,
+        },
+        "onError": "continueRegularOutput",
+    }
+
+
+def append_intake_keyboard_outs(
+    nodes: list, connections: dict, *, x: int, y: int, switch_from: str
+) -> str:
+    """Switch `IF — Intake Kb` by keyboard_variant -> Telegram outs. Returns the switch name.
+
+    Variants: cancel (1 btn) · pair (1 row, 2 btns: confirm card / new course+cancel) ·
+    `k/nav` k=1..4 course rows (page_size 4, like Lectures) × nav none|next|prev|both,
+    always followed by the 2-btn row «Новый курс / Отмена». Anything else -> plain text.
+    """
+    navs = ["none", "next", "prev", "both"]
+    cases = ["cancel", "pair"] + [f"{k}/{nav}" for k in range(1, 5) for nav in navs]
+    sw = switch_keyboard_variant("IF — Intake Kb", x, y, cases)
+    nodes.append(sw)
+    link(connections, switch_from, sw["name"])
+    for idx, case in enumerate(cases):
+        dy = idx * 100
+        if case == "cancel":
+            inline = _rows_from_kb("$json", 1, 1)
+        elif case == "pair":
+            inline = _rows_from_kb("$json", 1, 2)
+        else:
+            k_s, nav = case.split("/", 1)
+            inline = _confirm_rows("$json", int(k_s), nav)
+        out = tg_send_intake_markup(f"Out — Intake ({case})", x + 220, y + dy, inline=inline)
+        nodes.append(out)
+        link(connections, sw["name"], out["name"], src_output=idx)
+    plain = tg_send(
+        "Out — Intake Plain",
+        x + 220,
+        y + len(cases) * 100,
+        text="={{ $json.out_text }}",
+        chat_id="={{ $json.chat_id }}",
+    )
+    nodes.append(plain)
+    link(connections, sw["name"], plain["name"], src_output=len(cases))
+    return sw["name"]
+
+
 def build() -> str:
     quiz_lib = load_quiz_js()
     nodes: list[dict] = []
@@ -739,7 +1116,7 @@ def build() -> str:
     nodes.append(
         sticky(
             "NOTE — Quiz",
-            f"## {WF_NAME}\n`{WF_VER}`\nSelf-serve /start + workspaces/invites.\nНет LLM. Activate only this WF.",
+            f"## {WF_NAME}\n`{WF_VER}`\nSelf-serve /start + workspaces/invites + /new (adapter → psy_09).\nНет LLM. Activate only this WF.",
             -400,
             200,
             420,
@@ -794,7 +1171,28 @@ LEFT JOIN LATERAL (
         )
     )
 
-    nodes.append(code("Run — Route", route_js(quiz_lib), 720, 300))
+    # Adjacent load (not folded into Load — User Session): if psy.intake_sessions is missing
+    # (0008 not applied yet) this node errors softly and the quiz path keeps working.
+    intake_load = pg(
+        "Load — Intake Session",
+        """
+SELECT
+  i.id AS intake_session_id,
+  i.step AS intake_step,
+  i.expires_at AS intake_expires_at,
+  (i.expires_at > now()) AS intake_open
+FROM psy.intake_sessions i
+WHERE i.user_id = NULLIF($1::text, '')::uuid
+LIMIT 1;
+""".strip(),
+        600,
+        300,
+        query_replacement="={{ [$('Load — User Session').first().json.user_id || ''] }}",
+    )
+    intake_load["alwaysOutputData"] = True
+    intake_load["onError"] = "continueRegularOutput"
+    nodes.append(intake_load)
+    nodes.append(code("Run — Route", route_js(quiz_lib), 840, 300))
 
     cases = [
         "welcome",
@@ -815,8 +1213,9 @@ LEFT JOIN LATERAL (
         "next",
         "stale",
         "noop",
+        "lecture_intake",  # appended last: keeps existing output indices stable
     ]
-    nodes.append(switch_action(960, 300, cases))
+    nodes.append(switch_action(1080, 300, cases))
 
     # Shared simple replies
     y_simple = 0
@@ -1855,10 +2254,74 @@ RETURNING id, status;
     link(connections, "Run — Switch Action", "Ack — Stale", src_output=cases.index("stale"))
     link(connections, "Run — Switch Action", "Ack — Noop", src_output=cases.index("noop"))
 
+    # lecture_intake (/new, /cancel, /status, new:* buttons, text/file while intake is open) -> psy_09
+    psy_09_id = read_psy_09_id()
+    y0 = 2800
+    nodes.append(
+        sticky(
+            "NOTE — Lecture intake",
+            "## /new adapter\nRun — Route -> `lecture_intake` -> (optional getFile + whisper /inbox/upload) -> "
+            "Execute psy_09_lecture_core (wait) -> Render -> Out.\n"
+            "psy_09 id from `psy_09_lecture_core.id` (`local` until first import).\n"
+            "Media: upload to inbox/. .txt/.md: decoded to text event (never extract/ffmpeg).",
+            1200,
+            y0 - 260,
+            900,
+            200,
+            4,
+        )
+    )
+    ack_intake = tg_ack("Ack — Intake", 1280, y0 - 60)
+    ack_intake["parameters"]["queryId"] = "={{ $('Run — Normalize').first().json.callback_query_id }}"
+    nodes.append(ack_intake)
+    nodes.append(
+        iff(
+            "IF — Intake Needs Download",
+            "={{ String($json.intake_download) }}",
+            "true",
+            1280,
+            y0,
+            op="equals",
+        )
+    )
+    nodes.append(tg_get_file("TG — Get File", 1520, y0))
+    nodes.append(
+        iff(
+            "IF — Intake File Is Text",
+            "={{ String($('Run — Route').first().json.intake_is_text) }}",
+            "true",
+            1760,
+            y0,
+            op="equals",
+        )
+    )
+    nodes.append(code("Run — Intake Decode Text", INTAKE_DECODE_TEXT_JS, 2000, y0 - 80))
+    nodes.append(http_upload_inbox("HTTP — Whisper Inbox Upload", 2000, y0 + 100))
+    nodes.append(code("Run — Intake Attach Inbox", INTAKE_ATTACH_INBOX_JS, 2240, y0 + 100))
+    nodes.append(code("Run — Intake Direct", INTAKE_DIRECT_JS, 1520, y0 + 260))
+    nodes.append(exec_psy_09("Exec — psy_09 Lecture Core", psy_09_id, 2480, y0))
+    nodes.append(code("Run — Intake Render", INTAKE_RENDER_JS, 2720, y0))
+    link(connections, "Run — Switch Action", "Ack — Intake", src_output=cases.index("lecture_intake"))
+    link(connections, "Run — Switch Action", "IF — Intake Needs Download", src_output=cases.index("lecture_intake"))
+    link(connections, "IF — Intake Needs Download", "TG — Get File", src_output=0)
+    link(connections, "IF — Intake Needs Download", "Run — Intake Direct", src_output=1)
+    link(connections, "TG — Get File", "IF — Intake File Is Text")
+    link(connections, "IF — Intake File Is Text", "Run — Intake Decode Text", src_output=0)
+    link(connections, "IF — Intake File Is Text", "HTTP — Whisper Inbox Upload", src_output=1)
+    link(connections, "HTTP — Whisper Inbox Upload", "Run — Intake Attach Inbox")
+    link(connections, "Run — Intake Decode Text", "Exec — psy_09 Lecture Core")
+    link(connections, "Run — Intake Attach Inbox", "Exec — psy_09 Lecture Core")
+    link(connections, "Run — Intake Direct", "Exec — psy_09 Lecture Core")
+    link(connections, "Exec — psy_09 Lecture Core", "Run — Intake Render")
+    append_intake_keyboard_outs(
+        nodes, connections, x=2960, y=y0 - 200, switch_from="Run — Intake Render"
+    )
+
     # Wire head
     link(connections, "In — Telegram", "Run — Normalize")
     link(connections, "Run — Normalize", "Load — User Session")
-    link(connections, "Load — User Session", "Run — Route")
+    link(connections, "Load — User Session", "Load — Intake Session")
+    link(connections, "Load — Intake Session", "Run — Route")
     link(connections, "Run — Route", "Run — Switch Action")
 
     for n in nodes:

@@ -104,16 +104,47 @@ JSON-экспорт и `.id` файлы. Деплой: `python3 n8n/scripts/pull
 | | |
 |---|---|
 | Триггер | `In — Telegram` (`message` + `callback_query`), credential **TelegramStudy** (`@natasha_study_bot`) |
-| Credentials | `TelegramStudy`, `psy Supabase (psy_n8n)` |
-| Логика | `n8n/lib/quiz_session.js` (встраивается при `build_psy_08_telegram_quiz.py`); без LLM |
+| Credentials | `TelegramStudy`, `psy Supabase (psy_n8n)`, `psy Whisper token` (только загрузка файла из чата в `/inbox/upload`) |
+| Логика | `n8n/lib/quiz_session.js` (встраивается при `build_psy_08_telegram_quiz.py`); без LLM. Диалог `/new` — в `psy_09` (адаптер здесь) |
 | Доступ | `/start` создаёт `users` + `workspaces`; курсы — свои (`workspace`) или `course_members`; приглашение `?start=<код>` |
-| Команды | `/start`, `/help`, `/quiz`, `/stop`; владельцу: `/invite`, `/invites` |
+| Команды | `/start`, `/help`, `/quiz`, `/stop`, **`/new`** (+ `/cancel`, `/status` — только для диалога загрузки лекции); владельцу: `/invite`, `/invites` |
 | Сессия | 10 MCQ; приоритет неотвеченных; A–D inline; «Дальше»; итог X/10 + подтемы с ошибками |
 | Пишет | `psy.users`/`workspaces` (ensure), `psy.invites`/`course_members`, `psy.quiz_sessions`, `psy.cards`, `psy.reviews` |
-| Зависимость | миграции `0006_quiz_sessions.sql`, `0007_workspaces_invites.sql` |
-| Версия | `psy_08_telegram_quiz_v2`; экспорт: `python3 n8n/scripts/build_psy_08_telegram_quiz.py --local` (без webhookId) |
+| Зависимость | миграции `0006_quiz_sessions.sql`, `0007_workspaces_invites.sql`; для `/new` — `0008_lecture_sources_quota.sql` (`psy.intake_sessions`; без неё `Load — Intake Session` мягко падает, квиз работает) и workflow **`psy_09_lecture_core`** (id в `psy_09_lecture_core.id`, `local` до первого импорта; после импорта пересобрать `psy_08 --local`) |
+| Адаптер `/new` | `Run — Normalize` → `incoming_event` (IncomingEvent: command/text/button/file; `voice`→`audio`) · `Load — Intake Session` · `Run — Route` отдаёт `lecture_intake` **до** старых веток: `/new`, `/cancel`, `/status`, `new:*`, текст/файл при открытой незаистёкшей `intake_sessions` (остальные callbacks квиза не трогаются; `/stop` — квиз; неизвестный пользователь → «Напишите /start») · файл ≤ 20 МБ на шаге `await_source`: `TG — Get File` → медиа: `HTTP — Whisper Inbox Upload` (`inbox/tg_<chat>_<update>.<ext>`), `.txt/.md`: декод UTF-8 → событие `kind=text` (мимо extract/ffmpeg) → `Exec — psy_09 Lecture Core` (wait) → `Run — Intake Render` (escapeHtml) → `IF — Intake Kb` (`cancel`, `pair`, `1..4/none\|next\|prev\|both`) / `Out — Intake Plain` |
+| Версия | `psy_08_telegram_quiz_v3`; экспорт: `python3 n8n/scripts/build_psy_08_telegram_quiz.py --local` (без webhookId) |
 | Активация | только этот workflow; импорт с сохранением active (как в PR #17); перед activate — `getWebhookInfo` |
 
-## Шаг 2 (загрузка лекции) — библиотеки готовы, workflow в PR-B
+## Шаг 2 (загрузка лекции) — библиотеки и workflow-билдеры
 
-Чистые функции (без n8n/DB): `n8n/lib/source_links.js`, `channel_core.js`, `lecture_intake.js`. Миграция `0008_lecture_sources_quota.sql` и эндпоинты whisper `/source/probe`, `/source/fetch`, `/inbox/upload` — в PR-A. Workflow `psy_09_lecture_core`, `psy_10_pipeline_dispatcher`, патч `psy_02` и адаптер `/new` в `psy_08` — **отдельный PR-B**, после «ок» на миграцию и деплой whisper. Пока `psy_08` поведение квиза не меняется.
+Чистые функции (без n8n/DB): `n8n/lib/source_links.js`, `channel_core.js`, `lecture_intake.js`. Миграция `0008_lecture_sources_quota.sql` и эндпоинты whisper `/source/probe`, `/source/fetch`, `/inbox/upload` — в PR-A. Workflow `psy_09_lecture_core`, `psy_10_pipeline_dispatcher`, патч `psy_02` и адаптер `/new` в `psy_08` (v3) — **отдельный PR-B**, после «ок» на миграцию и деплой whisper. JSON собран локально (`--local`, `active=false`, без `webhookId`, `.id` = `local`). **В живой n8n не импортированы.** Адаптер `/new` в `psy_08` (v3) собран локально, квиз не меняет.
+
+## psy_09_lecture_core
+
+| | |
+|---|---|
+| Триггер | `In — Execute` (только Execute Workflow; вызывает адаптер канала, `waitForSubWorkflow: true`) — **не активировать** |
+| Credentials | `psy Supabase (psy_n8n)`, `psy Whisper token` |
+| Вход | `IncomingEvent` или `{ incoming_event: {...} }`; допы адаптера (не входят в IncomingEvent): `inbox_path` (файл уже в `inbox/`), `file_text` (текст `.txt/.md`) |
+| Выход | один item `{ outgoing: OutgoingMessage[] }` |
+| Логика | `source_links.js` + `channel_core.js` + `lecture_intake.js` встраиваются при сборке (без `require`/`exports`); `step()` и `onEffectResult()` |
+| Читает | `psy.resolve_identity`, `psy.intake_sessions`, `psy.courses` (workspace), `workspace_quota_remaining`, `psy.lecture_requests` (active), `queue_position` |
+| Пишет | `psy.intake_sessions` (upsert/DELETE), через SQL-функции: `create_lecture_request`, `confirm_lecture_request`, `cancel_lecture_request` |
+| Эффекты | `Run — Switch Effect` по `effects[0].type`: `probe_source` (HTTP `/source/probe`) · `upload_inbox` (приём `inbox_path`/текста от адаптера, сам файл качает и заливает psy_08) · `create_request` · `confirm_request` · `cancel_request` · `show_status`. **2 раунда** (линейно, без циклов): `Run — Switch Effect` → `Run — Apply Effect Result` → `IF — More Effects` → `Run — Switch Effect 2` → … Остаток после 2-го раунда отбрасывается |
+| Ошибки | HTTP/SQL: `onError: continueRegularOutput`, человеческий текст из lib; ошибка редьюсера/контекста → «внутренняя ошибка» и сессия не трогается |
+| Версия | `psy_09_lecture_core_v1`; константы в `Run — Init Constants` (`monthly_budget_usd=5`, `stop_ratio=0.8`, `daily_cap=10`) |
+| Экспорт | `python3 n8n/scripts/build_psy_09_lecture_core.py --local` (без API). Без флага скрипт ничего не делает; `--deploy` — только после «ок» владельца |
+
+## psy_10_pipeline_dispatcher
+
+| | |
+|---|---|
+| Триггер | `In — Schedule`, каждые 2 мин. Единственный новый workflow шага 2, который активируется (после живой проверки и «ок») |
+| Credentials | `psy Supabase (psy_n8n)`, `psy Whisper token`, `TelegramStudy` |
+| Зачем | после `409 busy` psy_02/psy_03 возвращают job в `queued`, но никто не перезапускает; плюс `finalize` заявок и уведомления |
+| Шаги | `DB — Has Queued Jobs` (одна SELECT: queued `extract_audio\|transcribe\|konspekt\|terms` с `attempts<3`, активные/confirming заявки, outbox, уборка inbox) → `IF — Has Work` (нет работы → стоп) → `GET /health` → kick `psy_02`/`psy_03` (только если whisper не busy и есть queued) и `psy_04`/`psy_05` (whisper не нужен) — всё `wait=false`, `onError: continue` → `psy.finalize_pending_requests()` |
+| Уборка | строки finalize `outcome=cleanup` → `/files/delete` → `inbox_cleaned_at` |
+| Outbox | claim ≤ 20 строк (`attempts+1`, `SKIP LOCKED`, join `user_identities` telegram) → `renderNotification` → Telegram `sendMessage` (HTML + escape, без клавиатуры) → `sent`; при сбое — retry, после 3 попыток `failed` |
+| Пишет | `psy.outbox`, `psy.lecture_requests.inbox_cleaned_at`; остальное — внутри `finalize_pending_requests` (статус заявки, квота `+1` только по успеху) |
+| Workflow ids | `psy_02`/`03`/`04`/`05` берутся из `.id` при сборке |
+| Версия / экспорт | `psy_10_pipeline_dispatcher_v1`; `python3 n8n/scripts/build_psy_10_pipeline_dispatcher.py --local` (`--deploy` — только после «ок») |

@@ -2,7 +2,7 @@
   "name": "psy_02_extract_audio",
   "nodes": [
     {
-      "id": "0b9f4174-ca5c-483c-9476-969c14bba637",
+      "id": "bbf2c27c-987f-4013-96c3-6d47da8e1dbe",
       "name": "NOTE — Run",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "e17af2ad-5579-4268-953f-51bde80a9caf",
+      "id": "8cf27193-0dd5-4160-a3f8-486b5fc26041",
       "name": "NOTE — Audio",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -27,30 +27,30 @@
         40
       ],
       "parameters": {
-        "content": "## Audio\nHealth → Drive fetch → extract. 409 → requeue.",
-        "width": 320,
-        "height": 140,
+        "content": "## Audio\nHealth → source branch → probe duration ≤7260 → extract.\ndrive=legacy /drive/fetch; chat_file=inbox already; url=/source/fetch.",
+        "width": 360,
+        "height": 160,
         "color": 5
       }
     },
     {
-      "id": "752ce909-5578-43d8-a86d-894fee3edb70",
+      "id": "09be14f7-d633-4fd2-86b1-a2573bef79b9",
       "name": "NOTE — Fin",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1700,
+        2100,
         40
       ],
       "parameters": {
-        "content": "## Fin\nAudio ready + enqueue transcribe + kick psy_03. Fail path cleans inbox.",
+        "content": "## Fin\nAudio ready + enqueue transcribe + kick psy_03.\nFail / too_long → cleanup inbox.",
         "width": 340,
         "height": 140,
         "color": 5
       }
     },
     {
-      "id": "fac2ca08-9def-476c-9036-0bf5bb98f9b9",
+      "id": "0eb9dac9-fb1a-478f-be70-38124ee4788c",
       "name": "In — Manual",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
@@ -61,7 +61,7 @@
       "parameters": {}
     },
     {
-      "id": "3c3eb70f-e9a0-4557-ab58-fd5a437b378a",
+      "id": "bd9ca29f-ebc8-489b-bbd7-3c38c3be5eae",
       "name": "In — Execute",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1,
@@ -72,7 +72,7 @@
       "parameters": {}
     },
     {
-      "id": "d2a37192-5d47-48dc-b0f2-4aecbda8bb3e",
+      "id": "fc354435-796e-475c-a783-3f9453bad81a",
       "name": "Run — Init Constants",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -81,11 +81,11 @@
         360
       ],
       "parameters": {
-        "jsCode": "return items.map((item, index) => {\n  const constants = {\n    workflow_version: 'psy_02_extract_audio_v1',\n    whisper_base: 'http://psy-whisper:8080',\n    max_attempts: 3,\n    stale_running_hours: 4,\n  };\n  return { json: { ...item.json, constants }, pairedItem: index };\n});"
+        "jsCode": "return items.map((item, index) => {\n  const constants = {\n    workflow_version: 'psy_02_extract_audio_v2',\n    whisper_base: 'http://psy-whisper:8080',\n    max_attempts: 3,\n    stale_running_hours: 4,\n  };\n  return { json: { ...item.json, constants }, pairedItem: index };\n});"
       }
     },
     {
-      "id": "5fcfeea4-ccf3-415e-96da-b6a15c2776cb",
+      "id": "492ee29f-2cb5-4957-8c4e-19e743708161",
       "name": "Run — Create Job",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -108,7 +108,7 @@
       }
     },
     {
-      "id": "709a2345-ba8c-423b-a19c-ed752caa7d95",
+      "id": "f390c8ba-8b47-49de-bab7-35af19942af6",
       "name": "Run — Has Job",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -125,7 +125,7 @@
           },
           "conditions": [
             {
-              "id": "1aa5edff-d122-4164-b3ed-7a5a0ffba3e8",
+              "id": "b9df4854-0334-489d-902d-520603bd22b6",
               "leftValue": "={{ $json.id }}",
               "rightValue": "",
               "operator": {
@@ -139,7 +139,7 @@
       }
     },
     {
-      "id": "3dde65cb-c0e5-4a91-8c48-63322bbc5863",
+      "id": "89221c37-7574-4b62-9986-53c209f8edf3",
       "name": "Audio — Check Health",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -158,7 +158,7 @@
       }
     },
     {
-      "id": "4ea382a4-c4ff-4fd4-94a7-2f9a895028cb",
+      "id": "e9fd3a9d-a39a-4e62-b500-df0bc73668e6",
       "name": "Audio — Is Busy",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -175,7 +175,7 @@
           },
           "conditions": [
             {
-              "id": "e0c5f5f8-1a3f-4cd2-958e-a7a9db108a10",
+              "id": "4133b379-b7fd-4da7-a946-a2a529a420cd",
               "leftValue": "={{ String($json.busy) }}",
               "rightValue": "true",
               "operator": {
@@ -189,7 +189,7 @@
       }
     },
     {
-      "id": "5d791e4b-c2d6-4cf5-8674-14b8fe7c155c",
+      "id": "94cf49cf-dbd1-4641-b638-89e293176e9b",
       "name": "Audio — Requeue Busy",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -212,7 +212,7 @@
       }
     },
     {
-      "id": "d9119a80-a408-4947-9ebc-671fdc6ed30e",
+      "id": "0058dcac-c764-4a22-b5a3-41697a7268cb",
       "name": "Audio — Prep Paths",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -221,21 +221,109 @@
         360
       ],
       "parameters": {
-        "jsCode": "const job = $('Run — Create Job').item.json;\nconst constants = $('Run — Init Constants').first().json.constants;\nconst payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : (job.payload || {});\nconst ext = payload.ext || 'bin';\nconst lecture_id = job.lecture_id;\nconst inbox_path = `inbox/${lecture_id}.${ext}`;\nconst audio_path = `audio/${lecture_id}.16k.opus`;\nreturn [{\n  json: {\n    ...job,\n    constants,\n    payload,\n    file_id: payload.file_id,\n    ext,\n    lecture_id,\n    inbox_path,\n    audio_path,\n  },\n  pairedItem: 0,\n}];"
+        "jsCode": "const job = $('Run — Create Job').item.json;\nconst constants = $('Run — Init Constants').first().json.constants;\nconst payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : (job.payload || {});\nconst ext = payload.ext || 'bin';\nconst lecture_id = job.lecture_id;\nconst source_kind = payload.source_kind ? String(payload.source_kind) : '';\n// Legacy Drive jobs have no source_kind (or explicit drive). Text never arrives here.\nlet fetch_mode = 'drive';\nif (source_kind === 'chat_file') fetch_mode = 'chat_file';\nelse if (['yandex_public', 'gdrive_public', 'direct_url'].includes(source_kind)) fetch_mode = 'url';\nelse fetch_mode = 'drive';\nconst inbox_path = payload.inbox_path\n  ? String(payload.inbox_path)\n  : `inbox/${lecture_id}.${ext}`;\nconst audio_path = `audio/${lecture_id}.16k.opus`;\nconst max_duration_sec = Number(payload.max_duration_sec != null ? payload.max_duration_sec : 7200);\nconst duration_tolerance_sec = Number(payload.duration_tolerance_sec != null ? payload.duration_tolerance_sec : 60);\nconst max_duration_allowed = max_duration_sec + duration_tolerance_sec;\nconst max_bytes = Number(payload.max_bytes != null ? payload.max_bytes : 4294967296);\nreturn [{\n  json: {\n    ...job,\n    constants,\n    payload,\n    file_id: payload.file_id || null,\n    request_id: payload.request_id || null,\n    source_kind: source_kind || null,\n    fetch_mode,\n    ext,\n    lecture_id,\n    inbox_path,\n    audio_path,\n    max_bytes,\n    max_duration_allowed,\n  },\n  pairedItem: 0,\n}];"
       }
     },
     {
-      "id": "e715e262-e3b3-4d36-a7e2-5c852bcae35e",
-      "name": "Audio — Fetch From Drive",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "id": "89bb1526-a767-4c0f-96db-2e1733c771cd",
+      "name": "Audio — Switch Source",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
       "position": [
         1540,
         360
       ],
       "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "20cfc2d6-bc76-4728-bf94-2a39eb9a68df",
+                    "leftValue": "={{ $json.fetch_mode }}",
+                    "rightValue": "drive",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "drive"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "9171e44f-3dcf-4bcb-beac-b1bcbb0dfea9",
+                    "leftValue": "={{ $json.fetch_mode }}",
+                    "rightValue": "chat_file",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "chat_file"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "8859efa9-b54c-438c-9846-d3ce83c52737",
+                    "leftValue": "={{ $json.fetch_mode }}",
+                    "rightValue": "url",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "url"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "57fb075a-22ed-4134-b16a-6169d7745dc2",
+      "name": "Audio — Fetch From Drive",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1760,
+        200
+      ],
+      "parameters": {
         "method": "POST",
-        "url": "={{ $json.constants.whisper_base || 'http://psy-whisper:8080' }}/drive/fetch",
+        "url": "={{ $('Audio — Prep Paths').item.json.constants.whisper_base || 'http://psy-whisper:8080' }}/drive/fetch",
         "authentication": "predefinedCredentialType",
         "sendBody": true,
         "options": {
@@ -243,7 +331,7 @@
         },
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ file_id: $json.file_id, output_path: $json.inbox_path }) }}",
+        "jsonBody": "={{ JSON.stringify({ file_id: $('Audio — Prep Paths').item.json.file_id, output_path: $('Audio — Prep Paths').item.json.inbox_path }) }}",
         "nodeCredentialType": "googleDriveOAuth2Api"
       },
       "credentials": {
@@ -255,12 +343,152 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "7d765ef5-2bd6-4e86-8c42-940e779ca382",
+      "id": "72d5c419-ff3b-4f9e-a6b6-f6a51fe34e05",
+      "name": "Load — Source",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        360
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  lr.id AS request_id,\n  lr.source_kind,\n  lr.source->>'url' AS url,\n  COALESCE(lr.source->>'max_bytes', $2::text) AS max_bytes\nFROM psy.lecture_requests lr\nWHERE lr.id = $1::uuid\n  AND lr.lecture_id = $3::uuid",
+        "options": {
+          "queryReplacement": "={{ [\n  $('Audio — Prep Paths').item.json.request_id,\n  String($('Audio — Prep Paths').item.json.max_bytes),\n  $('Audio — Prep Paths').item.json.lecture_id\n] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      }
+    },
+    {
+      "id": "f59cc293-2249-454e-bbd3-401e6f802580",
+      "name": "Audio — Fetch From Source",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1980,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Audio — Prep Paths').item.json.constants.whisper_base || 'http://psy-whisper:8080' }}/source/fetch",
+        "authentication": "genericCredentialType",
+        "sendBody": true,
+        "options": {
+          "timeout": 3600000
+        },
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: $('Load — Source').item.json.source_kind || $('Audio — Prep Paths').item.json.source_kind, url: $('Load — Source').item.json.url, output_path: $('Audio — Prep Paths').item.json.inbox_path, max_bytes: Number($('Load — Source').item.json.max_bytes || $('Audio — Prep Paths').item.json.max_bytes) }) }}",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "WeUa8vWm5ugn7AeW",
+          "name": "psy Whisper token"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "8883743b-6a4b-45e4-9f9c-2a9041baa8e4",
+      "name": "Audio — Chat File Ready",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        520
+      ],
+      "parameters": {
+        "jsCode": "const prep = $('Audio — Prep Paths').item.json;\nreturn [{ json: { ...prep, fetch_ok: true }, pairedItem: 0 }];"
+      }
+    },
+    {
+      "id": "e6c17851-1a24-46b8-8d7e-daddea422128",
+      "name": "Audio — Probe Duration",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2200,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Audio — Prep Paths').item.json.constants.whisper_base || 'http://psy-whisper:8080' }}/source/probe",
+        "authentication": "genericCredentialType",
+        "sendBody": true,
+        "options": {
+          "timeout": 60000
+        },
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ path: $('Audio — Prep Paths').item.json.inbox_path }) }}",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "WeUa8vWm5ugn7AeW",
+          "name": "psy Whisper token"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b74ff5c8-316a-440f-8c04-18d9a08d2177",
+      "name": "Audio — Duration OK",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        360
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "f1331575-c5b2-45bf-91e9-98ffdbce9e8b",
+              "leftValue": "={{ Number($json.duration_sec != null ? $json.duration_sec : 0) }}",
+              "rightValue": "={{ Number($('Audio — Prep Paths').item.json.max_duration_allowed || 7260) }}",
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "8e028cbe-b67a-4eee-bf1d-4c987e6c55e4",
+      "name": "Fin — Too Long Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        560
+      ],
+      "parameters": {
+        "jsCode": "const prep = $('Audio — Prep Paths').item.json;\nconst job = $('Run — Create Job').item.json;\nreturn [{\n  json: {\n    job_id: job.id,\n    lecture_id: prep.lecture_id,\n    attempts: job.attempts,\n    inbox_path: prep.inbox_path,\n    status_code: 400,\n    error_message: 'too_long',\n    force_failed: true,\n    constants: prep.constants,\n  },\n  pairedItem: 0,\n}];"
+      }
+    },
+    {
+      "id": "385bd72a-70e4-46a4-a200-0b3ad60f76e1",
       "name": "Audio — Extract",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1760,
+        2640,
         300
       ],
       "parameters": {
@@ -285,12 +513,12 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "c8a4422a-1d57-4fa0-8418-5f959e7e05ce",
+      "id": "6abc5965-0eb4-4a19-8137-fd2a45dc3f1e",
       "name": "DB — Audio Ready",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1980,
+        2860,
         300
       ],
       "parameters": {
@@ -308,12 +536,12 @@
       }
     },
     {
-      "id": "2ea340b1-fd1b-46a4-b55d-a680378efe65",
+      "id": "b5bc8d24-98b6-48f7-9884-567eb4785814",
       "name": "Fin — Kick psy_03",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        2200,
+        3080,
         300
       ],
       "parameters": {
@@ -329,32 +557,32 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "89d82c97-f0b7-4b4a-99f2-4a39dd1360bd",
+      "id": "bba82bf5-74cf-4c00-9936-3852347517b2",
       "name": "Fin — Fail Context",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1760,
-        560
+        2640,
+        700
       ],
       "parameters": {
-        "jsCode": "const job = $('Run — Create Job').item.json;\nconst prep = (() => { try { return $('Audio — Prep Paths').item.json; } catch (e) { return {}; } })();\nconst errItem = items[0].json || {};\nconst statusCode = errItem.statusCode || errItem.httpCode || errItem.error?.status || null;\nconst message = errItem.message || errItem.error?.message || errItem.error || JSON.stringify(errItem).slice(0, 500);\nreturn [{\n  json: {\n    job_id: job.id,\n    lecture_id: job.lecture_id || prep.lecture_id,\n    attempts: job.attempts,\n    inbox_path: prep.inbox_path || null,\n    status_code: statusCode,\n    error_message: String(message),\n    constants: $('Run — Init Constants').first().json.constants,\n  },\n  pairedItem: 0,\n}];"
+        "jsCode": "const job = $('Run — Create Job').item.json;\nconst prep = (() => { try { return $('Audio — Prep Paths').item.json; } catch (e) { return {}; } })();\nconst errItem = items[0].json || {};\nconst statusCode = errItem.statusCode || errItem.httpCode || errItem.error?.status || null;\nconst message = errItem.message || errItem.error?.message || errItem.error || JSON.stringify(errItem).slice(0, 500);\nreturn [{\n  json: {\n    job_id: job.id,\n    lecture_id: job.lecture_id || prep.lecture_id,\n    attempts: job.attempts,\n    inbox_path: prep.inbox_path || null,\n    status_code: statusCode,\n    error_message: String(message),\n    force_failed: false,\n    constants: $('Run — Init Constants').first().json.constants,\n  },\n  pairedItem: 0,\n}];"
       }
     },
     {
-      "id": "7e405a91-f845-4669-b405-2f536c3e0bb9",
+      "id": "5226cd3a-59c7-4dad-9e3b-4584c3b54294",
       "name": "Fin — Fail Job",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1980,
-        560
+        2860,
+        700
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH j AS (\n  UPDATE psy.jobs\n  SET status = CASE\n        WHEN $2::int = 409 THEN 'queued'\n        WHEN attempts >= 3 THEN 'failed'\n        ELSE 'queued'\n      END,\n      attempts = CASE WHEN $2::int = 409 THEN GREATEST(attempts - 1, 0) ELSE attempts END,\n      error = $3,\n      finished_at = CASE WHEN $2::int <> 409 AND attempts >= 3 THEN now() ELSE NULL END,\n      started_at = CASE WHEN $2::int = 409 OR attempts < 3 THEN NULL ELSE started_at END\n  WHERE id = $1::uuid\n  RETURNING id, status, attempts, lecture_id\n), lec AS (\n  UPDATE psy.lectures\n  SET status = 'failed', error = $3\n  WHERE id = (SELECT lecture_id FROM j)\n    AND (SELECT status FROM j) = 'failed'\n  RETURNING id\n)\nSELECT * FROM j",
+        "query": "WITH j AS (\n  UPDATE psy.jobs\n  SET status = CASE\n        WHEN $4::boolean THEN 'failed'\n        WHEN $2::int = 409 THEN 'queued'\n        WHEN attempts >= 3 THEN 'failed'\n        ELSE 'queued'\n      END,\n      attempts = CASE\n        WHEN $4::boolean THEN 3\n        WHEN $2::int = 409 THEN GREATEST(attempts - 1, 0)\n        ELSE attempts\n      END,\n      error = $3,\n      finished_at = CASE\n        WHEN $4::boolean THEN now()\n        WHEN $2::int <> 409 AND attempts >= 3 THEN now()\n        ELSE NULL\n      END,\n      started_at = CASE\n        WHEN $4::boolean THEN started_at\n        WHEN $2::int = 409 OR attempts < 3 THEN NULL\n        ELSE started_at\n      END\n  WHERE id = $1::uuid\n  RETURNING id, status, attempts, lecture_id\n), lec AS (\n  UPDATE psy.lectures\n  SET status = 'failed', error = $3\n  WHERE id = (SELECT lecture_id FROM j)\n    AND (SELECT status FROM j) = 'failed'\n  RETURNING id\n)\nSELECT * FROM j",
         "options": {
-          "queryReplacement": "={{ [\n  $json.job_id,\n  Number($json.status_code || 0),\n  $json.error_message\n] }}"
+          "queryReplacement": "={{ [\n  $json.job_id,\n  Number($json.status_code || 0),\n  $json.error_message,\n  Boolean($json.force_failed)\n] }}"
         }
       },
       "credentials": {
@@ -365,17 +593,17 @@
       }
     },
     {
-      "id": "4f26285d-6a7c-4d83-9e81-0e74e00696ee",
+      "id": "90394282-6994-43f8-bd7b-9eec4d5ede38",
       "name": "Fin — Cleanup Inbox",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2200,
-        560
+        3080,
+        700
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $('Fin — Fail Context').item.json.constants.whisper_base || 'http://psy-whisper:8080' }}/files/delete",
+        "url": "={{ $('Audio — Prep Paths').item.json.constants.whisper_base || 'http://psy-whisper:8080' }}/files/delete",
         "authentication": "genericCredentialType",
         "sendBody": true,
         "options": {
@@ -383,7 +611,7 @@
         },
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ path: $('Fin — Fail Context').item.json.inbox_path }) }}",
+        "jsonBody": "={{ JSON.stringify({ path: $('Audio — Prep Paths').item.json.inbox_path }) }}",
         "genericAuthType": "httpBearerAuth"
       },
       "credentials": {
@@ -484,7 +712,32 @@
       "main": [
         [
           {
+            "node": "Audio — Switch Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio — Switch Source": {
+      "main": [
+        [
+          {
             "node": "Audio — Fetch From Drive",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audio — Chat File Ready",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Load — Source",
             "type": "main",
             "index": 0
           }
@@ -495,7 +748,7 @@
       "main": [
         [
           {
-            "node": "Audio — Extract",
+            "node": "Audio — Probe Duration",
             "type": "main",
             "index": 0
           }
@@ -503,6 +756,82 @@
         [
           {
             "node": "Fin — Fail Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio — Chat File Ready": {
+      "main": [
+        [
+          {
+            "node": "Audio — Probe Duration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load — Source": {
+      "main": [
+        [
+          {
+            "node": "Audio — Fetch From Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio — Fetch From Source": {
+      "main": [
+        [
+          {
+            "node": "Audio — Probe Duration",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fin — Fail Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio — Probe Duration": {
+      "main": [
+        [
+          {
+            "node": "Audio — Duration OK",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fin — Fail Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio — Duration OK": {
+      "main": [
+        [
+          {
+            "node": "Audio — Extract",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fin — Too Long Context",
             "type": "main",
             "index": 0
           }
@@ -532,6 +861,17 @@
         [
           {
             "node": "Fin — Kick psy_03",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fin — Too Long Context": {
+      "main": [
+        [
+          {
+            "node": "Fin — Fail Job",
             "type": "main",
             "index": 0
           }

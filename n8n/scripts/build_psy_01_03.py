@@ -16,7 +16,7 @@ WHISPER = {"httpBearerAuth": {"id": "WeUa8vWm5ugn7AeW", "name": "psy Whisper tok
 WHISPER_BASE = "http://psy-whisper:8080"
 WF_VER = {
     "psy_01": "psy_01_ingest_cloud_folder_v1",
-    "psy_02": "psy_02_extract_audio_v1",
+    "psy_02": "psy_02_extract_audio_v2",
     "psy_03": "psy_03_transcribe_v3",
 }
 
@@ -423,15 +423,89 @@ WHERE j.id = (
 RETURNING j.*"""
 
 
+def _switch_source_mode(x: int, y: int) -> dict:
+    """drive (legacy) | chat_file | url — after Prep Paths sets fetch_mode."""
+    cases = ["drive", "chat_file", "url"]
+    values = []
+    for case in cases:
+        values.append(
+            {
+                "conditions": {
+                    "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "loose"},
+                    "conditions": [
+                        {
+                            "id": nid(),
+                            "leftValue": "={{ $json.fetch_mode }}",
+                            "rightValue": case,
+                            "operator": {"type": "string", "operation": "equals"},
+                        }
+                    ],
+                    "combinator": "and",
+                },
+                "renameOutput": True,
+                "outputKey": case,
+            }
+        )
+    return {
+        "id": nid(),
+        "name": "Audio — Switch Source",
+        "type": "n8n-nodes-base.switch",
+        "typeVersion": 3.2,
+        "position": [x, y],
+        "parameters": {
+            "rules": {"values": values},
+            "options": {"fallbackOutput": "extra"},
+        },
+    }
+
+
 def build_psy_02(psy_03_id: str) -> tuple[str, list, dict]:
+    """extract_audio: legacy Drive unchanged; chat_file skips fetch; URL → /source/fetch.
+
+    Before extract: POST /source/probe on inbox path; duration > 7260 → fail too_long.
+    Text sources (source_kind=text) never reach this job — confirm routes them to konspekt.
+    """
     nodes = []
     conn: dict = {}
     nodes.append(sticky("NOTE — Run", "## Run\nClaim one extract_audio job (SKIP LOCKED).", -40, 40))
-    nodes.append(sticky("NOTE — Audio", "## Audio\nHealth → Drive fetch → extract. 409 → requeue.", 700, 40, 320))
-    nodes.append(sticky("NOTE — Fin", "## Fin\nAudio ready + enqueue transcribe + kick psy_03. Fail path cleans inbox.", 1700, 40, 340))
+    nodes.append(
+        sticky(
+            "NOTE — Audio",
+            "## Audio\nHealth → source branch → probe duration ≤7260 → extract.\n"
+            "drive=legacy /drive/fetch; chat_file=inbox already; url=/source/fetch.",
+            700,
+            40,
+            360,
+            160,
+        )
+    )
+    nodes.append(
+        sticky(
+            "NOTE — Fin",
+            "## Fin\nAudio ready + enqueue transcribe + kick psy_03.\nFail / too_long → cleanup inbox.",
+            2100,
+            40,
+            340,
+            140,
+        )
+    )
 
-    n_manual = {"id": nid(), "name": "In — Manual", "type": "n8n-nodes-base.manualTrigger", "typeVersion": 1, "position": [0, 300], "parameters": {}}
-    n_exec = {"id": nid(), "name": "In — Execute", "type": "n8n-nodes-base.executeWorkflowTrigger", "typeVersion": 1, "position": [0, 480], "parameters": {}}
+    n_manual = {
+        "id": nid(),
+        "name": "In — Manual",
+        "type": "n8n-nodes-base.manualTrigger",
+        "typeVersion": 1,
+        "position": [0, 300],
+        "parameters": {},
+    }
+    n_exec = {
+        "id": nid(),
+        "name": "In — Execute",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1,
+        "position": [0, 480],
+        "parameters": {},
+    }
     n_init = code("Run — Init Constants", INIT_JS_02, 220, 360)
     n_claim = pg(
         "Run — Create Job",
@@ -490,42 +564,161 @@ const constants = $('Run — Init Constants').first().json.constants;
 const payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : (job.payload || {});
 const ext = payload.ext || 'bin';
 const lecture_id = job.lecture_id;
-const inbox_path = `inbox/${lecture_id}.${ext}`;
+const source_kind = payload.source_kind ? String(payload.source_kind) : '';
+// Legacy Drive jobs have no source_kind (or explicit drive). Text never arrives here.
+let fetch_mode = 'drive';
+if (source_kind === 'chat_file') fetch_mode = 'chat_file';
+else if (['yandex_public', 'gdrive_public', 'direct_url'].includes(source_kind)) fetch_mode = 'url';
+else fetch_mode = 'drive';
+const inbox_path = payload.inbox_path
+  ? String(payload.inbox_path)
+  : `inbox/${lecture_id}.${ext}`;
 const audio_path = `audio/${lecture_id}.16k.opus`;
+const max_duration_sec = Number(payload.max_duration_sec != null ? payload.max_duration_sec : 7200);
+const duration_tolerance_sec = Number(payload.duration_tolerance_sec != null ? payload.duration_tolerance_sec : 60);
+const max_duration_allowed = max_duration_sec + duration_tolerance_sec;
+const max_bytes = Number(payload.max_bytes != null ? payload.max_bytes : 4294967296);
 return [{
   json: {
     ...job,
     constants,
     payload,
-    file_id: payload.file_id,
+    file_id: payload.file_id || null,
+    request_id: payload.request_id || null,
+    source_kind: source_kind || null,
+    fetch_mode,
     ext,
     lecture_id,
     inbox_path,
     audio_path,
+    max_bytes,
+    max_duration_allowed,
   },
   pairedItem: 0,
 }];""",
         1320,
         360,
     )
-    n_fetch = http(
+    n_switch = _switch_source_mode(1540, 360)
+
+    # --- legacy Drive path (unchanged contract: /drive/fetch + GDrive OAuth) ---
+    n_fetch_drive = http(
         "Audio — Fetch From Drive",
         method="POST",
-        url=f"={{{{ $json.constants.whisper_base || '{WHISPER_BASE}' }}}}/drive/fetch",
-        x=1540,
-        y=360,
-        body="={{ JSON.stringify({ file_id: $json.file_id, output_path: $json.inbox_path }) }}",
+        url=f"={{{{ $('Audio — Prep Paths').item.json.constants.whisper_base || '{WHISPER_BASE}' }}}}/drive/fetch",
+        x=1760,
+        y=200,
+        body="={{ JSON.stringify({ file_id: $('Audio — Prep Paths').item.json.file_id, output_path: $('Audio — Prep Paths').item.json.inbox_path }) }}",
         auth="predefinedCredentialType",
         node_cred_type="googleDriveOAuth2Api",
         creds=GDRIVE,
         timeout_ms=3600000,
         on_error="continueErrorOutput",
     )
+
+    # --- URL path: load link from lecture_requests.source, then /source/fetch ---
+    n_load_source = pg(
+        "Load — Source",
+        """SELECT
+  lr.id AS request_id,
+  lr.source_kind,
+  lr.source->>'url' AS url,
+  COALESCE(lr.source->>'max_bytes', $2::text) AS max_bytes
+FROM psy.lecture_requests lr
+WHERE lr.id = $1::uuid
+  AND lr.lecture_id = $3::uuid""",
+        1760,
+        360,
+        """={{ [
+  $('Audio — Prep Paths').item.json.request_id,
+  String($('Audio — Prep Paths').item.json.max_bytes),
+  $('Audio — Prep Paths').item.json.lecture_id
+] }}""",
+    )
+    n_fetch_source = http(
+        "Audio — Fetch From Source",
+        method="POST",
+        url=f"={{{{ $('Audio — Prep Paths').item.json.constants.whisper_base || '{WHISPER_BASE}' }}}}/source/fetch",
+        x=1980,
+        y=360,
+        body="={{ JSON.stringify({ kind: $('Load — Source').item.json.source_kind || $('Audio — Prep Paths').item.json.source_kind, url: $('Load — Source').item.json.url, output_path: $('Audio — Prep Paths').item.json.inbox_path, max_bytes: Number($('Load — Source').item.json.max_bytes || $('Audio — Prep Paths').item.json.max_bytes) }) }}",
+        auth="genericCredentialType",
+        generic_auth="httpBearerAuth",
+        creds=WHISPER,
+        timeout_ms=3600000,
+        on_error="continueErrorOutput",
+    )
+
+    # chat_file: inbox already filled by psy_08/psy_09 — merge prep into stream
+    n_chat_ready = code(
+        "Audio — Chat File Ready",
+        """const prep = $('Audio — Prep Paths').item.json;
+return [{ json: { ...prep, fetch_ok: true }, pairedItem: 0 }];""",
+        1760,
+        520,
+    )
+
+    # Probe duration on local inbox path before extract (all branches).
+    n_probe = http(
+        "Audio — Probe Duration",
+        method="POST",
+        url=f"={{{{ $('Audio — Prep Paths').item.json.constants.whisper_base || '{WHISPER_BASE}' }}}}/source/probe",
+        x=2200,
+        y=360,
+        body="={{ JSON.stringify({ path: $('Audio — Prep Paths').item.json.inbox_path }) }}",
+        auth="genericCredentialType",
+        generic_auth="httpBearerAuth",
+        creds=WHISPER,
+        timeout_ms=60000,
+        on_error="continueErrorOutput",
+    )
+    n_dur_ok = {
+        "id": nid(),
+        "name": "Audio — Duration OK",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [2420, 360],
+        "parameters": {
+            "conditions": {
+                "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "loose"},
+                "conditions": [
+                    {
+                        "id": nid(),
+                        "leftValue": "={{ Number($json.duration_sec != null ? $json.duration_sec : 0) }}",
+                        "rightValue": "={{ Number($('Audio — Prep Paths').item.json.max_duration_allowed || 7260) }}",
+                        "operator": {"type": "number", "operation": "lte"},
+                    }
+                ],
+                "combinator": "and",
+            }
+        },
+    }
+    n_too_long = code(
+        "Fin — Too Long Context",
+        """const prep = $('Audio — Prep Paths').item.json;
+const job = $('Run — Create Job').item.json;
+return [{
+  json: {
+    job_id: job.id,
+    lecture_id: prep.lecture_id,
+    attempts: job.attempts,
+    inbox_path: prep.inbox_path,
+    status_code: 400,
+    error_message: 'too_long',
+    force_failed: true,
+    constants: prep.constants,
+  },
+  pairedItem: 0,
+}];""",
+        2420,
+        560,
+    )
+
     n_extract = http(
         "Audio — Extract",
         method="POST",
         url=f"={{{{ $('Audio — Prep Paths').item.json.constants.whisper_base || '{WHISPER_BASE}' }}}}/extract-audio",
-        x=1760,
+        x=2640,
         y=300,
         body="={{ JSON.stringify({ input_path: $('Audio — Prep Paths').item.json.inbox_path, output_path: $('Audio — Prep Paths').item.json.audio_path, delete_input: true }) }}",
         auth="genericCredentialType",
@@ -563,7 +756,7 @@ return [{
 SELECT (SELECT id FROM lec) AS lecture_id,
        (SELECT id FROM done_job) AS job_id,
        (SELECT id FROM enq) AS transcribe_job_id""",
-        1980,
+        2860,
         300,
         """={{ [
   $('Audio — Prep Paths').item.json.lecture_id,
@@ -578,7 +771,7 @@ SELECT (SELECT id FROM lec) AS lecture_id,
         "name": "Fin — Kick psy_03",
         "type": "n8n-nodes-base.executeWorkflow",
         "typeVersion": 1.2,
-        "position": [2200, 300],
+        "position": [3080, 300],
         "parameters": {
             "workflowId": {"__rl": True, "mode": "id", "value": psy_03_id},
             "options": {"waitForSubWorkflow": False},
@@ -600,26 +793,40 @@ return [{
     inbox_path: prep.inbox_path || null,
     status_code: statusCode,
     error_message: String(message),
+    force_failed: false,
     constants: $('Run — Init Constants').first().json.constants,
   },
   pairedItem: 0,
 }];""",
-        1760,
-        560,
+        2640,
+        700,
     )
     n_fail_sql = pg(
         "Fin — Fail Job",
         """WITH j AS (
   UPDATE psy.jobs
   SET status = CASE
+        WHEN $4::boolean THEN 'failed'
         WHEN $2::int = 409 THEN 'queued'
         WHEN attempts >= 3 THEN 'failed'
         ELSE 'queued'
       END,
-      attempts = CASE WHEN $2::int = 409 THEN GREATEST(attempts - 1, 0) ELSE attempts END,
+      attempts = CASE
+        WHEN $4::boolean THEN 3
+        WHEN $2::int = 409 THEN GREATEST(attempts - 1, 0)
+        ELSE attempts
+      END,
       error = $3,
-      finished_at = CASE WHEN $2::int <> 409 AND attempts >= 3 THEN now() ELSE NULL END,
-      started_at = CASE WHEN $2::int = 409 OR attempts < 3 THEN NULL ELSE started_at END
+      finished_at = CASE
+        WHEN $4::boolean THEN now()
+        WHEN $2::int <> 409 AND attempts >= 3 THEN now()
+        ELSE NULL
+      END,
+      started_at = CASE
+        WHEN $4::boolean THEN started_at
+        WHEN $2::int = 409 OR attempts < 3 THEN NULL
+        ELSE started_at
+      END
   WHERE id = $1::uuid
   RETURNING id, status, attempts, lecture_id
 ), lec AS (
@@ -630,21 +837,22 @@ return [{
   RETURNING id
 )
 SELECT * FROM j""",
-        1980,
-        560,
+        2860,
+        700,
         """={{ [
   $json.job_id,
   Number($json.status_code || 0),
-  $json.error_message
+  $json.error_message,
+  Boolean($json.force_failed)
 ] }}""",
     )
     n_cleanup = http(
         "Fin — Cleanup Inbox",
         method="POST",
-        url=f"={{{{ $('Fin — Fail Context').item.json.constants.whisper_base || '{WHISPER_BASE}' }}}}/files/delete",
-        x=2200,
-        y=560,
-        body="={{ JSON.stringify({ path: $('Fin — Fail Context').item.json.inbox_path }) }}",
+        url=f"={{{{ $('Audio — Prep Paths').item.json.constants.whisper_base || '{WHISPER_BASE}' }}}}/files/delete",
+        x=3080,
+        y=700,
+        body="={{ JSON.stringify({ path: $('Audio — Prep Paths').item.json.inbox_path }) }}",
         auth="genericCredentialType",
         generic_auth="httpBearerAuth",
         creds=WHISPER,
@@ -652,10 +860,33 @@ SELECT * FROM j""",
         on_error="continueRegularOutput",
     )
 
-    nodes.extend([
-        n_manual, n_exec, n_init, n_claim, n_has, n_health, n_busy, n_requeue_busy,
-        n_prep, n_fetch, n_extract, n_ready, n_kick, n_fail_ctx, n_fail_sql, n_cleanup,
-    ])
+    nodes.extend(
+        [
+            n_manual,
+            n_exec,
+            n_init,
+            n_claim,
+            n_has,
+            n_health,
+            n_busy,
+            n_requeue_busy,
+            n_prep,
+            n_switch,
+            n_fetch_drive,
+            n_load_source,
+            n_fetch_source,
+            n_chat_ready,
+            n_probe,
+            n_dur_ok,
+            n_too_long,
+            n_extract,
+            n_ready,
+            n_kick,
+            n_fail_ctx,
+            n_fail_sql,
+            n_cleanup,
+        ]
+    )
     link(conn, "In — Manual", "Run — Init Constants")
     link(conn, "In — Execute", "Run — Init Constants")
     link(conn, "Run — Init Constants", "Run — Create Job")
@@ -664,12 +895,28 @@ SELECT * FROM j""",
     link(conn, "Audio — Check Health", "Audio — Is Busy")
     link(conn, "Audio — Is Busy", "Audio — Requeue Busy", 0)
     link(conn, "Audio — Is Busy", "Audio — Prep Paths", 1)
-    link(conn, "Audio — Prep Paths", "Audio — Fetch From Drive")
-    link(conn, "Audio — Fetch From Drive", "Audio — Extract", 0)
+    link(conn, "Audio — Prep Paths", "Audio — Switch Source")
+    # drive (0): legacy path
+    link(conn, "Audio — Switch Source", "Audio — Fetch From Drive", 0)
+    link(conn, "Audio — Fetch From Drive", "Audio — Probe Duration", 0)
     link(conn, "Audio — Fetch From Drive", "Fin — Fail Context", 1)
+    # chat_file (1)
+    link(conn, "Audio — Switch Source", "Audio — Chat File Ready", 1)
+    link(conn, "Audio — Chat File Ready", "Audio — Probe Duration")
+    # url (2)
+    link(conn, "Audio — Switch Source", "Load — Source", 2)
+    link(conn, "Load — Source", "Audio — Fetch From Source")
+    link(conn, "Audio — Fetch From Source", "Audio — Probe Duration", 0)
+    link(conn, "Audio — Fetch From Source", "Fin — Fail Context", 1)
+    # probe / duration / extract
+    link(conn, "Audio — Probe Duration", "Audio — Duration OK", 0)
+    link(conn, "Audio — Probe Duration", "Fin — Fail Context", 1)
+    link(conn, "Audio — Duration OK", "Audio — Extract", 0)
+    link(conn, "Audio — Duration OK", "Fin — Too Long Context", 1)
     link(conn, "Audio — Extract", "DB — Audio Ready", 0)
     link(conn, "Audio — Extract", "Fin — Fail Context", 1)
     link(conn, "DB — Audio Ready", "Fin — Kick psy_03")
+    link(conn, "Fin — Too Long Context", "Fin — Fail Job")
     link(conn, "Fin — Fail Context", "Fin — Fail Job")
     link(conn, "Fin — Fail Job", "Fin — Cleanup Inbox")
     return "psy_02_extract_audio", nodes, conn
@@ -957,23 +1204,44 @@ SELECT * FROM j""",
 
 
 def main() -> None:
-    # Create/update in dependency order: 03 first (no kick), then 02, then 01
+    import sys
+
+    local_only = "--local" in sys.argv
+    only_02 = "--only-psy-02" in sys.argv
+
     psy_04_id_path = WORKFLOWS / "psy_04_konspekt.id"
     psy_04_id = psy_04_id_path.read_text(encoding="utf-8").strip() if psy_04_id_path.exists() else None
+    psy_03_id_path = WORKFLOWS / "psy_03_transcribe.id"
+    psy_03_id = psy_03_id_path.read_text(encoding="utf-8").strip() if psy_03_id_path.exists() else "local"
+
+    def emit(slug: str, nodes: list, conn: dict, wid: str | None = None) -> str:
+        for node in nodes:
+            node.pop("webhookId", None)
+        if local_only:
+            id_path = WORKFLOWS / f"{slug}.id"
+            workflow_id = wid or (id_path.read_text(encoding="utf-8").strip() if id_path.exists() else "local")
+            save_local(slug, workflow_id, slug, nodes, conn)
+            print(json.dumps({"action": "exported_local", "id": workflow_id, "name": slug, "nodes": len(nodes)}, ensure_ascii=False))
+            return workflow_id
+        workflow_id = ensure_workflow(slug, nodes, conn)
+        save_local(slug, workflow_id, slug, nodes, conn)
+        print(json.dumps({"action": "built", "id": workflow_id, "name": slug, "nodes": len(nodes)}, ensure_ascii=False))
+        return workflow_id
+
+    if only_02:
+        slug2, nodes2, conn2 = build_psy_02(psy_03_id)
+        emit(slug2, nodes2, conn2)
+        return
+
+    # Create/update in dependency order: 03 first (no kick), then 02, then 01
     slug3, nodes3, conn3 = build_psy_03(psy_04_id)
-    id3 = ensure_workflow(slug3, nodes3, conn3)
-    save_local(slug3, id3, slug3, nodes3, conn3)
-    print(json.dumps({"created": slug3, "id": id3}, ensure_ascii=False))
+    id3 = emit(slug3, nodes3, conn3)
 
     slug2, nodes2, conn2 = build_psy_02(id3)
-    id2 = ensure_workflow(slug2, nodes2, conn2)
-    save_local(slug2, id2, slug2, nodes2, conn2)
-    print(json.dumps({"created": slug2, "id": id2}, ensure_ascii=False))
+    id2 = emit(slug2, nodes2, conn2)
 
     slug1, nodes1, conn1 = build_psy_01(id2)
-    id1 = ensure_workflow(slug1, nodes1, conn1)
-    save_local(slug1, id1, slug1, nodes1, conn1)
-    print(json.dumps({"created": slug1, "id": id1}, ensure_ascii=False))
+    emit(slug1, nodes1, conn1)
 
 
 if __name__ == "__main__":
