@@ -217,7 +217,8 @@ def _open_yandex(url: str, cfg: SourceConfig, policy: Policy, deadline: float | 
     api = f"{cfg.yandex_api_base}/v1/disk/public/resources"
     meta = safe_http.read_json(f"{api}?public_key={key}", policy, timeout=cfg.timeout_sec, deadline=deadline)
     if meta.get("type") != "file":
-        raise _bad_link("yandex_not_file")  # папка
+        log.warning("source reject reason=yandex_not_file")
+        raise SourceError("folder", 400, "yandex_not_file")
     href = safe_http.read_json(
         f"{api}/download?public_key={key}", policy, timeout=cfg.timeout_sec, deadline=deadline
     ).get("href")

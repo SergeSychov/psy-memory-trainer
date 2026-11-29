@@ -343,7 +343,7 @@ def test_probe_yandex(client, web, policy, monkeypatch):
 def test_probe_yandex_folder_missing_and_foreign_host(client, web, policy):
     folder = probe(client, "yandex_public", "https://disk.yandex.ru/d/folder1")
     assert folder.status_code == 400
-    assert folder.json() == {"error": "unsupported_link"}
+    assert folder.json() == {"error": "folder"}
     missing = probe(client, "yandex_public", yandex("nokeyatall"))
     assert missing.status_code == 403
     assert missing.json() == {"error": "not_public"}
