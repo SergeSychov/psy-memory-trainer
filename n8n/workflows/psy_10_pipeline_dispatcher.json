@@ -1,0 +1,1032 @@
+{
+  "name": "psy_10_pipeline_dispatcher",
+  "nodes": [
+    {
+      "id": "2e7af361-f0d6-419c-9a77-083ccb95c566",
+      "name": "NOTE — In",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -300
+      ],
+      "parameters": {
+        "content": "## In / Gate\nSchedule every 2 min. One cheap SELECT: queued jobs, active/confirming requests, queued outbox, inbox cleanup. Nothing to do → stop.\n**Activate only after owner approval.**",
+        "width": 760,
+        "height": 200,
+        "color": 5
+      }
+    },
+    {
+      "id": "7d23c931-2fea-4f80-86ff-ab599fe0455e",
+      "name": "NOTE — Kick",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        760,
+        -300
+      ],
+      "parameters": {
+        "content": "## Kick\n`GET /health` (no auth). Whisper free → kick psy_02 (extract) / psy_03 (transcribe) when queued. psy_04/05 do not need whisper → kick when queued. All `wait=false`, `onError: continue`.",
+        "width": 1700,
+        "height": 200,
+        "color": 4
+      }
+    },
+    {
+      "id": "f4ca2384-b2c7-4ff8-93cc-1590a4b3ab9d",
+      "name": "NOTE — Finalize",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2480,
+        -300
+      ],
+      "parameters": {
+        "content": "## Finalize\n`psy.finalize_pending_requests()`: outcome by jobs (done → quota +1 once, failed → no charge), outbox rows. Runs on every non-idle tick, even with no queued jobs (the last job may have just finished).",
+        "width": 520,
+        "height": 200,
+        "color": 5
+      }
+    },
+    {
+      "id": "4c278cc0-674d-468b-b4ab-76a8cd6eeda1",
+      "name": "NOTE — Cleanup / Outbox",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3040,
+        -300
+      ],
+      "parameters": {
+        "content": "## Cleanup / Outbox\nA: `/files/delete` for `inbox_path` of closed requests, then `inbox_cleaned_at`.\nB: claim ≤20 outbox rows (attempts+1) → `renderNotification` → Telegram (no keyboard) → sent / retry (3 max) / failed.",
+        "width": 2300,
+        "height": 200,
+        "color": 5
+      }
+    },
+    {
+      "id": "ab0f7409-60c2-4fee-9f1f-54430d7385f7",
+      "name": "In — Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a53ef846-234e-4479-8312-009fb07b1213",
+      "name": "Run — Init",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const constants = {\n  workflow_version: 'psy_10_pipeline_dispatcher_v1',\n  whisper_base: 'http://psy-whisper:8080',\n  kick_workflows: {\"psy_02_extract_audio\": \"fGv2q7QmHtB3PzuL\", \"psy_03_transcribe\": \"tRGq7gzjUbO52oq1\", \"psy_04_konspekt\": \"bDdmCwefCNaPaY9F\", \"psy_05_terms_questions\": \"N48DV8uK9gJKckhi\"},\n};\nreturn [{ json: { constants } }];"
+      }
+    },
+    {
+      "id": "11c11ebf-05cd-4117-8f62-0c321a7e08d4",
+      "name": "DB — Has Queued Jobs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        480,
+        200
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  q.extract_audio,\n  q.transcribe,\n  q.konspekt,\n  q.terms,\n  q.total,\n  a.active_requests,\n  a.confirming,\n  a.outbox_queued,\n  a.cleanup_pending,\n  (\n    q.total > 0\n    OR a.active_requests > 0\n    OR a.confirming > 0\n    OR a.outbox_queued > 0\n    OR a.cleanup_pending > 0\n  ) AS has_work\nFROM (\n  SELECT\n    count(*) FILTER (WHERE j.step = 'extract_audio')::int AS extract_audio,\n    count(*) FILTER (WHERE j.step = 'transcribe')::int AS transcribe,\n    count(*) FILTER (WHERE j.step = 'konspekt')::int AS konspekt,\n    count(*) FILTER (WHERE j.step = 'terms')::int AS terms,\n    count(*)::int AS total\n  FROM psy.jobs j\n  WHERE j.status = 'queued'\n    AND j.step IN ('extract_audio', 'transcribe', 'konspekt', 'terms')\n    AND j.attempts < 3\n) q\nCROSS JOIN (\n  SELECT\n    (SELECT count(*) FROM psy.lecture_requests r WHERE r.status IN ('queued', 'processing'))::int AS active_requests,\n    (SELECT count(*) FROM psy.lecture_requests r WHERE r.status = 'confirming')::int AS confirming,\n    (\n      SELECT count(*)\n      FROM psy.outbox o\n      WHERE o.status = 'queued'\n        AND o.attempts < 3\n        AND EXISTS (\n          SELECT 1 FROM psy.user_identities ui\n          WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL\n        )\n    )::int AS outbox_queued,\n    (\n      SELECT count(*)\n      FROM psy.lecture_requests r\n      WHERE r.status IN ('cancelled', 'expired', 'failed')\n        AND r.inbox_cleaned_at IS NULL\n        AND COALESCE(r.source ->> 'inbox_path', '') <> ''\n    )::int AS cleanup_pending\n) a",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "cd1570b9-c292-46e9-b9e1-8d7cacf8ed7d",
+      "name": "IF — Has Work",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1c1a8e4-fd12-4a4d-9625-9ac529c6f2db",
+              "leftValue": "={{ $json.has_work === true || $json.has_work === 'true' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "01fa6d94-672b-4e87-a6e7-60b29afb2395",
+      "name": "HTTP — Whisper Health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Run — Init').first().json.constants.whisper_base }}/health",
+        "authentication": "none",
+        "sendBody": false,
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "15586237-74cc-4c8e-b71b-9b1ec911e725",
+      "name": "IF — Whisper Ready",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "52304637-8855-42e2-9b8a-4594f0605ec0",
+              "leftValue": "={{ $json.busy === false && !$json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "24200f57-6a03-42e7-9836-148eb389dc4c",
+      "name": "IF — Queued Extract",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b4875c42-8cef-42f4-b358-de7b0065c98c",
+              "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.extract_audio) > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "83285bb4-1536-4ef1-affb-6e58077a76ed",
+      "name": "Fin — Kick psy_02",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        -20
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "fGv2q7QmHtB3PzuL"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9929c3e9-554d-4df1-ac34-a7bb06ff9001",
+      "name": "IF — Queued Transcribe",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1920,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "5fb71d1f-95b2-4498-8a1d-4c1bf1dfa81c",
+              "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.transcribe) > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "46e03566-fd46-440e-ad0a-70cdf26c87a4",
+      "name": "Fin — Kick psy_03",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2160,
+        -20
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tRGq7gzjUbO52oq1"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9442c77b-85ab-4c58-968e-b12dd4c46ef9",
+      "name": "IF — Queued Konspekt",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "e064fdc0-8690-4094-a3a8-fbf3a6bc883a",
+              "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.konspekt) > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "73ddafaa-c7e7-46a9-a19b-268b83753e0e",
+      "name": "Fin — Kick psy_04",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2640,
+        220
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bDdmCwefCNaPaY9F"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "dcf47c96-8b82-4745-96d4-e7eb07d92ee8",
+      "name": "IF — Queued Terms",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "402006e3-a7f0-4ce9-9fff-45ce3807a5f5",
+              "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.terms) > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "1cfc2e87-6e67-45cd-bb0e-4a8f2d6ba12f",
+      "name": "Fin — Kick psy_05",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3120,
+        220
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "N48DV8uK9gJKckhi"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f5a391ee-e2d1-4f98-a449-b509b2ea48e2",
+      "name": "DB — Finalize",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3360,
+        320
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM psy.finalize_pending_requests()",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "b0e47f2f-3a44-468f-aaf5-8217641944e4",
+      "name": "IF — Is Cleanup",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3600,
+        560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "79e8ce5d-665c-46b5-b808-a38ff230ab6a",
+              "leftValue": "={{ $json.outcome === 'cleanup' && !!$json.inbox_path }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "5ac54dba-9765-4a78-8a28-4c4640de0098",
+      "name": "HTTP — Delete Inbox File",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3840,
+        560
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Run — Init').first().json.constants.whisper_base }}/files/delete",
+        "authentication": "genericCredentialType",
+        "sendBody": true,
+        "options": {
+          "timeout": 60000
+        },
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ path: $json.inbox_path }) }}",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "WeUa8vWm5ugn7AeW",
+          "name": "psy Whisper token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ad131c4f-e11f-42ae-8c4b-f9ffe029ba39",
+      "name": "DB — Mark Cleaned",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4080,
+        560
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE psy.lecture_requests\nSET inbox_cleaned_at = now()\nWHERE id = $1::uuid AND inbox_cleaned_at IS NULL AND $2::boolean\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [ $('IF — Is Cleanup').item.json.request_id, (!$json.error || /\\b4\\d\\d\\b/.test(String(($json.error && $json.error.message) || $json.error))) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3447e8f4-47f7-47ee-8f41-4d2483b9b858",
+      "name": "Run — Collapse Finalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        160
+      ],
+      "parameters": {
+        "jsCode": "// Finalize may return 0..N rows: collapse to exactly one item so the outbox step runs once.\nconst rows = items.map((i) => i.json || {}).filter((r) => r.outcome);\nconst by = {};\nfor (const r of rows) by[r.outcome] = (by[r.outcome] || 0) + 1;\nreturn [{ json: { finalized: rows.length, outcomes: by } }];"
+      }
+    },
+    {
+      "id": "6ab21a01-49e4-4e3e-abd1-ca798995dae1",
+      "name": "Load — Outbox Queued",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3840,
+        160
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH picked AS (\n  SELECT o.id\n  FROM psy.outbox o\n  WHERE o.status = 'queued'\n    AND o.attempts < 3\n    AND EXISTS (\n      SELECT 1 FROM psy.user_identities ui\n      WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL\n    )\n  ORDER BY o.created_at\n  LIMIT 20\n  FOR UPDATE SKIP LOCKED\n), claimed AS (\n  UPDATE psy.outbox o\n  SET attempts = o.attempts + 1\n  FROM picked\n  WHERE o.id = picked.id\n  RETURNING o.id, o.user_id, o.kind, o.payload, o.attempts\n)\nSELECT\n  c.id,\n  c.user_id,\n  c.kind,\n  c.payload || jsonb_build_object('lecture_title', l.title) AS payload,\n  c.attempts,\n  ui.channel,\n  ui.external_chat_id\nFROM claimed c\nJOIN LATERAL (\n  SELECT u.channel, u.external_chat_id\n  FROM psy.user_identities u\n  WHERE u.user_id = c.user_id AND u.channel = 'telegram' AND u.external_chat_id IS NOT NULL\n  ORDER BY u.last_seen_at DESC NULLS LAST\n  LIMIT 1\n) ui ON true\nLEFT JOIN psy.lectures l ON l.id = NULLIF(c.payload ->> 'lecture_id', '')::uuid\nORDER BY c.id",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3daa6472-476c-4d12-9642-79520774bf19",
+      "name": "Run — Render Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4080,
+        160
+      ],
+      "parameters": {
+        "jsCode": "// ---- source_links.js (embedded from n8n/lib) ----\n/**\n * Lecture source links: classification, canonicalisation, limits (step 2).\n * Pure functions — string in, value out. No network, no DB, no n8n.\n *\n * The sha256 of `canonical` is computed by the DB (sha256(convert_to(...))),\n * this module only normalises. URLs are never echoed in error values:\n * results carry machine codes (`error`) only.\n */\n\nconst MiB = 1024 * 1024;\nconst GiB = 1024 * MiB;\n\n/** Every magic number of the lecture-intake feature lives here. */\nconst LIMITS = Object.freeze({\n  // quota / throttling\n  default_quota: 2,\n  daily_cap: 10,\n  max_failures_24h: 5,\n  monthly_budget_usd: 5,\n  stop_ratio: 0.8,\n  request_timeout_hours: 8,\n  // media\n  max_duration_sec: 7200,\n  duration_tolerance_sec: 60,\n  chat_file_max_bytes: 20 * MiB,\n  link_max_bytes: 4 * GiB,\n  // text lecture\n  text_min_chars: 2000,\n  text_max_chars: 250000,\n  // dialog\n  session_ttl_min: 30,\n  course_title_min: 2,\n  course_title_max: 80,\n  course_page_size: 4,\n  // links\n  url_max_length: 2048,\n  max_urls_considered: 10,\n  // channel-agnostic message limits\n  button_id_max_bytes: 48,\n  button_label_max: 40,\n  max_button_rows: 6,\n  max_buttons_per_row: 2,\n  telegram_text_limit: 4096,\n  event_id_max: 128,\n  external_id_max: 128,\n  file_ref_max: 512,\n  file_name_max: 255,\n  mime_max: 127,\n  display_name_max: 64,\n  command_max: 32,\n});\n\nconst ERR = Object.freeze({\n  UNSUPPORTED_LINK: 'unsupported_link',\n  TOO_LARGE: 'too_large',\n  TOO_LONG: 'too_long',\n  TEXT_TOO_SHORT: 'text_too_short',\n});\n\nconst TRACKING_PARAMS = new Set([\n  'fbclid',\n  'gclid',\n  'dclid',\n  'yclid',\n  'ysclid',\n  'msclkid',\n  'igshid',\n  'mc_cid',\n  'mc_eid',\n  '_openstat',\n  'utm',\n  'ref_src',\n]);\n\nconst YANDEX_HOSTS = new Set(['disk.yandex.ru', 'disk.yandex.com', 'yadi.sk']);\nconst GDRIVE_HOST = 'drive.google.com';\nconst GOOGLE_DOCS_HOST_RE = /(^|\\.)(docs|sheets|slides|forms)\\.google\\.com$/;\nconst YANDEX_KEY_RE = /^[A-Za-z0-9_-]{6,128}$/;\nconst GDRIVE_ID_RE = /^[A-Za-z0-9_-]{10,200}$/;\nconst IPV4_RE = /^\\d{1,3}(\\.\\d{1,3}){3}$/;\nconst INTERNAL_SUFFIXES = [\n  '.local',\n  '.localhost',\n  '.internal',\n  '.localdomain',\n  '.lan',\n  '.home',\n  '.corp',\n  '.intranet',\n  '.home.arpa',\n];\n\nfunction fail(error) {\n  return { kind: null, canonical: null, error };\n}\n\nfunction isTrackingParam(name) {\n  const n = String(name).toLowerCase();\n  return n.startsWith('utm_') || TRACKING_PARAMS.has(n);\n}\n\n/**\n * Pull http(s)-looking links (and a few well-known bare hosts) out of free text.\n * Trailing punctuation is trimmed. Order of appearance is preserved.\n * @param {string} text\n * @returns {string[]}\n */\nfunction extractUrls(text) {\n  const src = typeof text === 'string' ? text : '';\n  const out = [];\n  const re =\n    /(?:[a-zA-Z][a-zA-Z0-9+.-]{1,15}:\\/\\/|(?:disk\\.yandex\\.(?:ru|com)|yadi\\.sk|drive\\.google\\.com)\\/)[^\\s<>\"'«»]+/g;\n  let m = re.exec(src);\n  while (m && out.length < LIMITS.max_urls_considered) {\n    let url = m[0].replace(/[.,;:!?)\\]}]+$/, '');\n    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\\/\\//.test(url)) url = `https://${url}`;\n    if (url) out.push(url);\n    m = re.exec(src);\n  }\n  return out;\n}\n\nfunction hasNonAscii(str) {\n  // eslint-disable-next-line no-control-regex\n  return /[^\\x00-\\x7f]/.test(str);\n}\n\nfunction hasControlOrSpace(str) {\n  // eslint-disable-next-line no-control-regex\n  return /[\\x00-\\x20\\x7f]/.test(str);\n}\n\nfunction isIpLiteralHost(hostname) {\n  if (hostname.startsWith('[') || hostname.includes(':')) return true;\n  if (IPV4_RE.test(hostname)) return true;\n  // WHATWG normalises 0x7f.1 / 2130706433 to dotted quads, but be defensive:\n  if (/^(0x[0-9a-f]+|\\d+)$/i.test(hostname)) return true;\n  const last = hostname.split('.').pop();\n  if (/^(0x[0-9a-f]+|\\d+)$/i.test(last)) return true; // numeric TLD is never a real host\n  return false;\n}\n\nfunction isInternalHost(hostname) {\n  if (hostname === 'localhost') return true;\n  if (!hostname.includes('.')) return true; // single-label (intranet) host\n  return INTERNAL_SUFFIXES.some((s) => hostname.endsWith(s));\n}\n\nfunction parseHttps(raw) {\n  if (typeof raw !== 'string') return null;\n  const s = raw.trim();\n  if (!s || s.length > LIMITS.url_max_length || hasControlOrSpace(s)) return null;\n  let u;\n  try {\n    u = new URL(s);\n  } catch (_e) {\n    return null;\n  }\n  if (u.protocol !== 'https:') return null;\n  if (u.username || u.password) return null;\n  if (u.port && u.port !== '443') return null;\n  return u;\n}\n\nfunction canonicalQuery(u) {\n  const kept = [];\n  for (const [k, v] of u.searchParams.entries()) {\n    if (!isTrackingParam(k)) kept.push([k, v]);\n  }\n  if (!kept.length) return '';\n  const p = new URLSearchParams();\n  for (const [k, v] of kept) p.append(k, v);\n  return `?${p.toString()}`;\n}\n\nfunction classifyYandex(u) {\n  const parts = u.pathname.split('/').filter(Boolean);\n  if (parts.length !== 2 || !['i', 'd'].includes(parts[0])) return fail(ERR.UNSUPPORTED_LINK);\n  if (!YANDEX_KEY_RE.test(parts[1])) return fail(ERR.UNSUPPORTED_LINK);\n  const host = u.hostname === 'yadi.sk' ? 'yadi.sk' : u.hostname;\n  return {\n    kind: 'yandex_public',\n    canonical: `https://${host}/${parts[0]}/${parts[1]}`,\n    // /d/<key> may be a folder: the service probe decides, v1 refuses folders.\n    maybe_folder: parts[0] === 'd',\n  };\n}\n\nfunction classifyGdrive(u) {\n  const parts = u.pathname.split('/').filter(Boolean);\n  let id = null;\n  if (parts[0] === 'file' && parts[1] === 'd' && parts.length >= 3) {\n    id = parts[2];\n  } else if (\n    (parts.length === 1 && (parts[0] === 'open' || parts[0] === 'uc')) ||\n    (parts.length === 3 && parts[0] === 'u' && /^\\d{1,2}$/.test(parts[1]) && (parts[2] === 'open' || parts[2] === 'uc'))\n  ) {\n    id = u.searchParams.get('id');\n  }\n  if (!id || !GDRIVE_ID_RE.test(id)) return fail(ERR.UNSUPPORTED_LINK);\n  return {\n    kind: 'gdrive_public',\n    canonical: `https://drive.google.com/file/d/${id}/view`,\n  };\n}\n\nfunction classifyDirect(u) {\n  const host = u.hostname.replace(/\\.$/, '');\n  if (!host || hasNonAscii(host) || host.includes('xn--')) return fail(ERR.UNSUPPORTED_LINK);\n  if (isIpLiteralHost(host) || isInternalHost(host)) return fail(ERR.UNSUPPORTED_LINK);\n  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host)) {\n    return fail(ERR.UNSUPPORTED_LINK);\n  }\n  return {\n    kind: 'direct_url',\n    canonical: `https://${host}${u.pathname}${canonicalQuery(u)}`,\n  };\n}\n\n/**\n * Classify a single URL string.\n * @param {string} url\n * @returns {{kind: ('yandex_public'|'gdrive_public'|'direct_url'|null), canonical: (string|null), error?: string, maybe_folder?: boolean}}\n */\nfunction classifySource(url) {\n  const raw = typeof url === 'string' ? url.trim() : '';\n  // Reject non-https schemes (javascript:, file:, http:, ftp:, data:) and unicode hosts up front.\n  const u = parseHttps(raw);\n  if (!u) return fail(ERR.UNSUPPORTED_LINK);\n  const host = u.hostname.replace(/\\.$/, '');\n  if (YANDEX_HOSTS.has(host)) return classifyYandex(u);\n  if (host === GDRIVE_HOST) return classifyGdrive(u);\n  if (GOOGLE_DOCS_HOST_RE.test(host)) return fail(ERR.UNSUPPORTED_LINK);\n  return classifyDirect(u);\n}\n\nfunction finiteNumber(n) {\n  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;\n}\n\n/**\n * Check size / duration against product limits. Unknown values pass here\n * (they are re-checked after probe / ffprobe).\n * @param {{size_bytes?: number, duration_sec?: number, kind?: string, text_chars?: number}} p\n * @returns {{ok: boolean, error?: string}}\n */\nfunction checkLimits(p = {}) {\n  const kind = p.kind;\n  if (kind === 'text') {\n    const chars = finiteNumber(p.text_chars != null ? p.text_chars : p.size_bytes);\n    if (chars == null || chars < LIMITS.text_min_chars) return { ok: false, error: ERR.TEXT_TOO_SHORT };\n    if (chars > LIMITS.text_max_chars) return { ok: false, error: ERR.TOO_LARGE };\n    return { ok: true };\n  }\n  const size = finiteNumber(p.size_bytes);\n  const maxBytes = kind === 'chat_file' ? LIMITS.chat_file_max_bytes : LIMITS.link_max_bytes;\n  if (size != null && size > maxBytes) return { ok: false, error: ERR.TOO_LARGE };\n  const dur = finiteNumber(p.duration_sec);\n  if (dur != null && dur > LIMITS.max_duration_sec + LIMITS.duration_tolerance_sec) {\n    return { ok: false, error: ERR.TOO_LONG };\n  }\n  return { ok: true };\n}\n\n// ---- channel_core.js (embedded from n8n/lib) ----\n/**\n * Channel-agnostic message types for lecture intake (step 2, §4.1).\n * Pure functions — no n8n, no DB, no network.\n *\n * IncomingEvent  — what any adapter (Telegram, MAX, web, app) hands to the core.\n * OutgoingMessage — what the core hands back; plain text, adapters escape/format.\n *\n * Error messages never contain field values (they may hold URLs or ids).\n */\n\n\nconst CHANNEL_RE = /^[a-z][a-z0-9_]{1,15}$/;\nconst COMMAND_RE = /^[a-z][a-z0-9_]*$/;\nconst EVENT_KINDS = ['command', 'text', 'button', 'file'];\nconst FILE_KINDS = ['audio', 'video', 'document'];\nconst EXPECT_VALUES = ['text', 'file', 'link', null];\n\nfunction bad(field) {\n  const err = new Error(`invalid_event: ${field}`);\n  err.code = 'invalid_event';\n  err.field = field;\n  return err;\n}\n\nfunction badOut(field) {\n  const err = new Error(`invalid_outgoing: ${field}`);\n  err.code = 'invalid_outgoing';\n  err.field = field;\n  return err;\n}\n\nfunction utf8Bytes(str) {\n  return Buffer.byteLength(String(str), 'utf8');\n}\n\nfunction codePointLength(str) {\n  return Array.from(String(str)).length;\n}\n\nfunction truncateCodePoints(str, max) {\n  const arr = Array.from(String(str));\n  return arr.length > max ? arr.slice(0, max).join('') : String(str);\n}\n\nfunction cleanLine(str, max) {\n  // eslint-disable-next-line no-control-regex\n  const s = String(str).replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim();\n  return truncateCodePoints(s, max);\n}\n\nfunction idString(value, field, max) {\n  if (typeof value === 'number' && Number.isFinite(value)) value = String(value);\n  if (typeof value !== 'string') throw bad(field);\n  const s = value.trim();\n  if (!s || s.length > max) throw bad(field);\n  // eslint-disable-next-line no-control-regex\n  if (/[\\x00-\\x1f\\x7f]/.test(s)) throw bad(field);\n  return s;\n}\n\nfunction normalizeFile(raw) {\n  if (!raw || typeof raw !== 'object') throw bad('file');\n  const ref = idString(raw.ref, 'file.ref', LIMITS.file_ref_max);\n  if (!FILE_KINDS.includes(raw.kind)) throw bad('file.kind');\n  const file = { ref, kind: raw.kind };\n  if (typeof raw.name === 'string' && raw.name.trim()) file.name = cleanLine(raw.name, LIMITS.file_name_max);\n  if (typeof raw.mime === 'string' && raw.mime.trim()) {\n    file.mime = cleanLine(raw.mime, LIMITS.mime_max).toLowerCase();\n  }\n  if (raw.size_bytes != null) {\n    const n = Number(raw.size_bytes);\n    if (!Number.isFinite(n) || n < 0) throw bad('file.size_bytes');\n    file.size_bytes = Math.floor(n);\n  }\n  return file;\n}\n\n/**\n * Validate and trim a raw adapter event. Throws Error{code:'invalid_event'}.\n * @param {object} raw\n * @returns {object} IncomingEvent\n */\nfunction normalizeIncoming(raw) {\n  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('event');\n  if (typeof raw.channel !== 'string' || !CHANNEL_RE.test(raw.channel)) throw bad('channel');\n  if (!EVENT_KINDS.includes(raw.kind)) throw bad('kind');\n\n  const ev = {\n    channel: raw.channel,\n    external_user_id: idString(raw.external_user_id, 'external_user_id', LIMITS.external_id_max),\n    external_chat_id: idString(raw.external_chat_id, 'external_chat_id', LIMITS.external_id_max),\n    event_id: idString(raw.event_id, 'event_id', LIMITS.event_id_max),\n    kind: raw.kind,\n  };\n\n  if (raw.kind === 'command') {\n    if (typeof raw.command !== 'string') throw bad('command');\n    // \"/new@SomeBot\" -> \"new\"\n    const cmd = raw.command.trim().replace(/^\\//, '').split('@')[0].toLowerCase();\n    if (!cmd || cmd.length > LIMITS.command_max || !COMMAND_RE.test(cmd)) throw bad('command');\n    ev.command = cmd;\n  }\n\n  if (raw.kind === 'text') {\n    if (typeof raw.text !== 'string') throw bad('text');\n    // keep one char over the lecture-text ceiling so \"too large\" stays detectable\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  } else if (typeof raw.text === 'string' && raw.text.trim()) {\n    // caption on a file, args after a command\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  }\n\n  if (raw.kind === 'button') {\n    if (typeof raw.button_id !== 'string' || !raw.button_id) throw bad('button_id');\n    if (utf8Bytes(raw.button_id) > LIMITS.button_id_max_bytes) throw bad('button_id');\n    ev.button_id = raw.button_id;\n  }\n\n  if (raw.kind === 'file') ev.file = normalizeFile(raw.file);\n\n  if (typeof raw.display_name === 'string' && raw.display_name.trim()) {\n    ev.display_name = cleanLine(raw.display_name, LIMITS.display_name_max);\n  }\n  return ev;\n}\n\nfunction validateButton(btn, seen) {\n  if (!btn || typeof btn !== 'object') throw badOut('button');\n  if (typeof btn.label !== 'string' || !btn.label.trim()) throw badOut('button.label');\n  if (codePointLength(btn.label) > LIMITS.button_label_max) throw badOut('button.label');\n  if (typeof btn.id !== 'string' || !btn.id) throw badOut('button.id');\n  if (utf8Bytes(btn.id) > LIMITS.button_id_max_bytes) throw badOut('button.id');\n  if (seen.has(btn.id)) throw badOut('button.id_duplicate');\n  seen.add(btn.id);\n}\n\n/**\n * Check an OutgoingMessage against channel-agnostic limits. Throws on violation,\n * returns the message unchanged when it is valid.\n * @param {object} msg\n * @param {{max_text?: number}} [opts] max_text defaults to the Telegram limit\n */\nfunction validateOutgoing(msg, opts = {}) {\n  if (!msg || typeof msg !== 'object') throw badOut('message');\n  const to = msg.to;\n  if (!to || typeof to !== 'object') throw badOut('to');\n  if (typeof to.channel !== 'string' || !CHANNEL_RE.test(to.channel)) throw badOut('to.channel');\n  if (typeof to.external_chat_id !== 'string' || !to.external_chat_id) throw badOut('to.external_chat_id');\n  if (typeof msg.text !== 'string' || !msg.text.trim()) throw badOut('text');\n  const maxText = opts.max_text == null ? LIMITS.telegram_text_limit : opts.max_text;\n  if (msg.text.length > maxText) throw badOut('text_too_long');\n  if (msg.expect !== undefined && !EXPECT_VALUES.includes(msg.expect)) throw badOut('expect');\n\n  if (msg.buttons !== undefined && msg.buttons !== null) {\n    if (!Array.isArray(msg.buttons)) throw badOut('buttons');\n    if (msg.buttons.length > LIMITS.max_button_rows) throw badOut('buttons.rows');\n    const seen = new Set();\n    for (const row of msg.buttons) {\n      if (!Array.isArray(row) || !row.length) throw badOut('buttons.row');\n      if (row.length > LIMITS.max_buttons_per_row) throw badOut('buttons.per_row');\n      for (const btn of row) validateButton(btn, seen);\n    }\n  }\n  return msg;\n}\n\n/**\n * Split text into chunks of at most `limit` UTF-16 units (Telegram counts that\n * way), preferring paragraph, then line, then word boundaries. Never splits a\n * surrogate pair. Whitespace at chunk edges is trimmed.\n * @param {string} text\n * @param {number} [limit]\n * @returns {string[]}\n */\nfunction splitText(text, limit = LIMITS.telegram_text_limit) {\n  const src = text == null ? '' : String(text);\n  const max = Math.max(1, Math.floor(Number(limit) || LIMITS.telegram_text_limit));\n  if (src.length <= max) return src.trim() ? [src] : [];\n  const out = [];\n  let rest = src;\n  while (rest.length > max) {\n    let cut = -1;\n    const window = rest.slice(0, max + 1);\n    for (const sep of ['\\n\\n', '\\n', ' ']) {\n      const idx = window.lastIndexOf(sep);\n      if (idx > 0) {\n        cut = idx;\n        break;\n      }\n    }\n    if (cut <= 0) {\n      cut = max;\n      const code = rest.charCodeAt(cut - 1);\n      if (code >= 0xd800 && code <= 0xdbff && cut > 1) cut -= 1; // keep surrogate pair whole\n    }\n    const piece = rest.slice(0, cut).trim();\n    if (piece) out.push(piece);\n    rest = rest.slice(cut).replace(/^\\s+/, '');\n  }\n  if (rest.trim()) out.push(rest);\n  return out;\n}\n\n// ---- lecture_intake.js (embedded from n8n/lib) ----\n/**\n * Lecture intake dialog (step 2, §4.3): a pure, channel-agnostic reducer.\n *\n *   step(session, event, ctx)            -> { session', outgoing[], effects[] }\n *   onEffectResult(session, result, ctx) -> { session', outgoing[], effects[] }\n *\n * No side effects: SQL and HTTP (whisper probe / upload) are performed by n8n\n * from the returned `effects`; their outcome is fed back through\n * `onEffectResult`. `session' === null` means \"delete the session row\".\n *\n * Session:  { step, data, last_event_id, expires_at }\n *   step:   pick_course | new_course_title | await_source | confirm\n *   data:   { to, courses[{id,title}], offset, course_id, course_title,\n *             new_course_title, source{kind,url}, card, request_id, pending }\n *   The user's link lives only in session.data.source (and later in\n *   lecture_requests.source); it is never put into any message text.\n *\n * ctx:      { now, courses[{id,title}], quota_remaining (number|null=unlimited),\n *             active_request {request_id,status,queue_position}|null,\n *             to {channel, external_chat_id} }\n *\n * Effects:  create_request | probe_source | upload_inbox | confirm_request |\n *           cancel_request | show_status\n *\n * Button ids (opaque, <= 48 bytes, prefix `new:`):\n *   new:course:<idx>  new:newcourse  new:page:<offset>  new:ok  new:cancel\n *\n * All user-facing text is plain Russian text (no HTML — adapters escape).\n */\n\n\nconst STEPS = Object.freeze(['pick_course', 'new_course_title', 'await_source', 'confirm']);\nconst PREFIX = 'new:';\nconst BTN = Object.freeze({\n  OK: 'new:ok',\n  CANCEL: 'new:cancel',\n  NEW_COURSE: 'new:newcourse',\n  course: (idx) => `new:course:${idx}`,\n  page: (offset) => `new:page:${offset}`,\n});\n\nconst MAX_STORED_COURSES = 100;\nconst MEDIA_EXT = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wma', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3gp'];\nconst TEXT_EXT = ['txt', 'md', 'markdown'];\nconst TEXT_MIME = ['text/plain', 'text/markdown', 'text/x-markdown'];\n\n// ---------------------------------------------------------------- formatting\n\nfunction formatSize(bytes) {\n  if (bytes == null || bytes === '') return null;\n  const n = Number(bytes);\n  if (!Number.isFinite(n) || n < 0) return null;\n  const KB = 1024;\n  const MB = KB * 1024;\n  const GB = MB * 1024;\n  const dec = (v) => (Math.round(v * 10) / 10).toString().replace('.', ',');\n  if (n >= GB) return `${dec(n / GB)} ГБ`;\n  if (n >= MB) return `${dec(n / MB)} МБ`;\n  if (n >= KB) return `${Math.round(n / KB)} КБ`;\n  return `${Math.round(n)} Б`;\n}\n\nfunction formatDuration(sec) {\n  if (sec == null || sec === '') return null;\n  const n = Number(sec);\n  if (!Number.isFinite(n) || n < 0) return null;\n  const minutes = Math.round(n / 60);\n  if (minutes < 1) return 'меньше минуты';\n  const h = Math.floor(minutes / 60);\n  const m = minutes % 60;\n  if (h && m) return `${h} ч ${m} мин`;\n  if (h) return `${h} ч`;\n  return `${m} мин`;\n}\n\n/**\n * Make a user-supplied string safe to show: links are replaced with «…»,\n * angle brackets and control characters removed, whitespace collapsed.\n */\nfunction sanitizeText(str, max) {\n  let s = String(str == null ? '' : str)\n    .replace(/[a-zA-Z][a-zA-Z0-9+.-]*:\\/\\/\\S+/g, '…')\n    .replace(/\\b(?:www\\.|(?:disk\\.yandex\\.(?:ru|com)|yadi\\.sk|drive\\.google\\.com)\\/)\\S*/gi, '…')\n    .replace(/\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)+\\/\\S*/gi, '…');\n  // eslint-disable-next-line no-control-regex\n  s = s.replace(/[\\x00-\\x1f\\x7f]+/g, ' ').replace(/[<>]/g, '').replace(/\\s+/g, ' ').trim();\n  return max ? truncateCodePoints(s, max) : s;\n}\n\nfunction plural(n, one, few, many) {\n  const a = Math.abs(n) % 100;\n  const b = a % 10;\n  if (a > 10 && a < 20) return many;\n  if (b > 1 && b < 5) return few;\n  if (b === 1) return one;\n  return many;\n}\n\n// -------------------------------------------------------------------- texts\n\nconst MAX_MIN = Math.round(LIMITS.max_duration_sec / 3600);\nconst CHAT_MB = Math.round(LIMITS.chat_file_max_bytes / (1024 * 1024));\nconst LINK_GB = Math.round(LIMITS.link_max_bytes / (1024 * 1024 * 1024));\n\nconst ERROR_TEXTS = Object.freeze({\n  not_public:\n    'Не получилось открыть файл: похоже, доступ по ссылке закрыт. Откройте доступ «всем, у кого есть ссылка» и пришлите ссылку ещё раз.',\n  unsupported_link:\n    'Эта ссылка не подходит. Нужна ссылка на один файл: публичная ссылка Яндекс Диска или Google Диска («доступ по ссылке») либо прямая https-ссылка на аудио или видео. Папки и документы Google пока не поддерживаются.',\n  too_large: `Файл слишком большой: по ссылке можно до ${LINK_GB} ГБ, из чата — до ${CHAT_MB} МБ.`,\n  too_long: `Запись длиннее ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}: такие пока не обрабатываем. Разделите запись на части и добавьте их по отдельности.`,\n  download_failed:\n    'Не удалось скачать файл по ссылке. Проверьте, что ссылка открывается без входа в аккаунт, и попробуйте ещё раз чуть позже.',\n  no_speech: 'В записи не нашлось речи, которую можно расшифровать.',\n  empty_transcript: 'В записи не нашлось речи, которую можно расшифровать.',\n  budget: 'Достигнут месячный лимит сервиса. Попробуйте добавить лекцию в начале следующего месяца.',\n  timeout: 'Обработка заняла слишком много времени и была остановлена.',\n  pipeline_failed: 'При обработке лекции что-то пошло не так.',\n  internal: 'Произошла внутренняя ошибка. Попробуйте ещё раз чуть позже.',\n  text_too_short: `Текста маловато: для лекции нужно не меньше ${LIMITS.text_min_chars} символов.`,\n});\n\nconst CONFIRM_FAIL_TEXTS = Object.freeze({\n  bad_state: 'Эта заявка уже недоступна. Чтобы начать заново, отправьте /new.',\n  not_owner: 'Эта заявка недоступна. Чтобы начать заново, отправьте /new.',\n  no_quota: 'Бесплатные лекции в квоте закончились, добавить новую пока нельзя.',\n  busy_user: 'У вас уже есть лекция в обработке. Новую можно добавить, когда она будет готова (/status).',\n  budget_stop: 'Достигнут месячный лимит сервиса. Попробуйте добавить лекцию в начале следующего месяца.',\n  daily_cap: 'Сегодня сервис принял максимум лекций. Попробуйте завтра.',\n  too_many_failures:\n    'За последние сутки слишком много неудачных попыток. Попробуйте позже или напишите владельцу сервиса.',\n});\n\nconst CREATE_FAIL_TEXTS = Object.freeze({\n  duplicate: 'Такая лекция у вас уже есть (в очереди или обработана). Пришлите другой источник.',\n  no_quota: 'Бесплатные лекции в квоте закончились, добавить новую пока нельзя.',\n  busy_user: 'У вас уже есть лекция в обработке. Новую можно добавить, когда она будет готова (/status).',\n  bad_course: 'Курс не найден. Чтобы начать заново, отправьте /new.',\n});\n\nfunction errorText(code) {\n  return ERROR_TEXTS[code] || ERROR_TEXTS.pipeline_failed;\n}\n\nconst T = Object.freeze({\n  pickCourse: 'Выберите курс, в который добавить лекцию, или создайте новый.',\n  askCourseTitle: `Как назвать новый курс? Напишите название сообщением (от ${LIMITS.course_title_min} до ${LIMITS.course_title_max} символов, без ссылок).`,\n  noCoursesYet: 'У вас пока нет курсов — создадим первый.',\n  courseTitleBad: `Название должно быть от ${LIMITS.course_title_min} до ${LIMITS.course_title_max} символов и без ссылок. Попробуйте ещё раз.`,\n  noQuota: 'Бесплатные лекции в квоте закончились, добавить новую пока нельзя.',\n  nothingToCancel: 'Сейчас нечего отменять.',\n  cancelled: 'Добавление лекции отменено. Квота не затронута.',\n  cannotCancelProcessing: 'Эту лекцию уже обрабатывают — отменить нельзя. Я напишу, когда она будет готова.',\n  cancelRequestOk: 'Заявка отменена. Квота не списана.',\n  cancelRequestNo: 'Не получилось отменить: лекция уже обрабатывается. Я напишу, когда она будет готова.',\n  sessionExpired: `Время ожидания (${LIMITS.session_ttl_min} мин) вышло. Чтобы начать заново, отправьте /new.`,\n  noSession: 'Чтобы добавить лекцию, отправьте /new.',\n  staleButton: 'Эта кнопка устарела. Чтобы начать заново, отправьте /new.',\n  unknownCommand: 'Не знаю такую команду. Добавить лекцию — /new, отменить — /cancel, статус — /status.',\n  pressButtons: 'Выберите вариант кнопками ниже или отмените: /cancel.',\n  pressConfirm: 'Нажмите «Начать», чтобы поставить лекцию в очередь, или «Отмена».',\n  checkingLink: 'Проверяю ссылку, это займёт несколько секунд…',\n  multipleLinks: 'В сообщении несколько ссылок — беру первую, остальные пропускаю.',\n  uploadingFile: 'Принимаю файл, это займёт несколько секунд…',\n  fileTooBig: `Файл больше ${CHAT_MB} МБ — через чат такой не отправить. Пришлите ссылку на файл (Яндекс Диск, Google Диск или прямую ссылку).`,\n  fileUnsupported: `Такой файл не подходит. Пришлите аудио или видео (до ${CHAT_MB} МБ), текстовый файл .txt или .md, ссылку или сам текст лекции.`,\n  needSource: `Не вижу ссылки. Пришлите ссылку на файл, небольшой файл (аудио или видео до ${CHAT_MB} МБ) или текст лекции — не короче ${LIMITS.text_min_chars} символов.`,\n  textTooShort: (n) =>\n    `Текста маловато: ${n} ${plural(n, 'символ', 'символа', 'символов')}, а для лекции нужно не меньше ${LIMITS.text_min_chars}. Пришлите ссылку, файл или текст подлиннее.`,\n  textTooLong: `Текст слишком длинный: максимум ${LIMITS.text_max_chars} символов.`,\n  queued: (pos) =>\n    `Лекция принята и поставлена в очередь.${pos > 0 ? ` Перед вами: ${pos}.` : ''} Я напишу, когда она будет готова. Квота спишется, только если обработка завершится успешно. Статус — /status.`,\n  statusNone: (quota) =>\n    `Сейчас у вас нет лекций в обработке.${quotaLine(quota)} Добавить лекцию — /new.`,\n  statusQueued: (pos) =>\n    `Лекция в очереди.${pos > 0 ? ` Перед вами: ${pos}.` : ' Скоро начнём.'} Я напишу, когда она будет готова. Отменить — /cancel.`,\n  statusProcessing: 'Лекция обрабатывается: это может занять от нескольких минут до часа. Я напишу, когда она будет готова.',\n  busyNew: 'Новую лекцию можно добавить, когда текущая будет готова.',\n});\n\nfunction quotaLine(quota) {\n  if (quota === undefined) return '';\n  if (quota === null) return ' Квота без ограничений.';\n  return ` Осталось лекций в квоте: ${quota}.`;\n}\n\n// ---------------------------------------------------------------- messages\n\nfunction mk(to, text, opts = {}) {\n  const m = { to: { channel: to.channel, external_chat_id: to.external_chat_id }, text };\n  if (opts.buttons) m.buttons = opts.buttons;\n  if (opts.expect !== undefined) m.expect = opts.expect;\n  return m;\n}\n\nfunction cancelRow() {\n  return [{ id: BTN.CANCEL, label: 'Отмена' }];\n}\n\nfunction courseLabel(title) {\n  const t = String(title);\n  return codePointLength(t) > LIMITS.button_label_max ? `${truncateCodePoints(t, LIMITS.button_label_max - 1)}…` : t;\n}\n\nfunction courseButtons(courses, offset) {\n  const size = LIMITS.course_page_size;\n  const start = Math.max(0, Math.min(Number(offset) || 0, Math.max(0, courses.length - 1)));\n  const rows = [];\n  for (let i = start; i < Math.min(courses.length, start + size); i += 1) {\n    rows.push([{ id: BTN.course(i), label: courseLabel(courses[i].title) }]);\n  }\n  const nav = [];\n  if (start > 0) nav.push({ id: BTN.page(Math.max(0, start - size)), label: '◀ Назад' });\n  if (start + size < courses.length) nav.push({ id: BTN.page(start + size), label: 'Ещё ▶' });\n  if (nav.length) rows.push(nav);\n  rows.push([{ id: BTN.NEW_COURSE, label: '➕ Новый курс' }, ...cancelRow()]);\n  return rows;\n}\n\nfunction pickCourseMessage(to, courses, offset) {\n  return mk(to, T.pickCourse, { buttons: courseButtons(courses, offset), expect: null });\n}\n\nfunction askTitleMessage(to, hasCourses) {\n  const text = hasCourses ? T.askCourseTitle : `${T.noCoursesYet}\\n${T.askCourseTitle}`;\n  return mk(to, text, { buttons: [cancelRow()], expect: 'text' });\n}\n\nfunction sourcePromptMessage(to, courseTitle, isNew) {\n  const lines = [\n    `Курс: «${courseTitle}»${isNew ? ' (новый)' : ''}.`,\n    'Пришлите лекцию одним из способов:',\n    '• ссылкой на файл: публичная ссылка Яндекс Диска или Google Диска («доступ по ссылке») либо прямая https-ссылка;',\n    `• небольшим файлом: аудио или видео до ${CHAT_MB} МБ;`,\n    `• текстом лекции (от ${LIMITS.text_min_chars} символов): сообщением или файлом .txt/.md.`,\n    `Длительность записи — не больше ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}.`,\n  ];\n  return mk(to, lines.join('\\n'), { buttons: [cancelRow()], expect: 'link' });\n}\n\nconst SOURCE_LABELS = Object.freeze({\n  yandex_public: 'ссылка на Яндекс Диск',\n  gdrive_public: 'ссылка на Google Диск',\n  direct_url: 'прямая ссылка',\n  chat_file: 'файл из чата',\n  text: 'текст лекции',\n});\n\n/** Confirmation card: course, source summary, remaining quota, \"charged only on success\". */\nfunction confirmationText(card, quotaRemaining) {\n  const c = card || {};\n  const lines = ['Всё проверено. Вот что получится:'];\n  const course = c.course_title ? `«${c.course_title}»${c.is_new_course ? ' (новый курс)' : ''}` : null;\n  if (course) lines.push(`Курс: ${course}`);\n  lines.push(`Источник: ${SOURCE_LABELS[c.source_kind] || 'лекция'}`);\n  if (c.name) lines.push(`Название: ${c.name}`);\n  if (c.chars != null) lines.push(`Объём: ${c.chars} ${plural(c.chars, 'символ', 'символа', 'символов')}`);\n  const size = formatSize(c.size_bytes);\n  if (size) lines.push(`Размер: ${size}`);\n  const dur = formatDuration(c.duration_sec);\n  if (dur) lines.push(`Длительность: ${dur}`);\n  if (quotaRemaining !== undefined) {\n    lines.push(quotaRemaining === null ? 'Квота: без ограничений.' : `Осталось лекций в квоте: ${quotaRemaining}.`);\n  }\n  lines.push('Квота списывается только если лекция успешно обработана. Если не получится — квота останется.');\n  lines.push('Нажмите «Начать», чтобы поставить лекцию в очередь.');\n  return lines.join('\\n');\n}\n\nfunction confirmationMessage(to, card, quotaRemaining) {\n  return mk(to, confirmationText(card, quotaRemaining), {\n    buttons: [[{ id: BTN.OK, label: '▶ Начать' }, ...cancelRow()]],\n    expect: null,\n  });\n}\n\nfunction statusMessage(to, active, quota) {\n  if (active && active.status === 'processing') return mk(to, T.statusProcessing);\n  if (active && active.status === 'queued') return mk(to, T.statusQueued(Number(active.queue_position) || 0));\n  return mk(to, T.statusNone(quota));\n}\n\n// ------------------------------------------------------------------ session\n\nfunction toMs(value) {\n  if (value instanceof Date) return value.getTime();\n  if (typeof value === 'number' && Number.isFinite(value)) return value;\n  if (typeof value === 'string') {\n    const t = Date.parse(value);\n    if (!Number.isNaN(t)) return t;\n  }\n  return null;\n}\n\nfunction ctxNow(ctx) {\n  const t = ctx ? toMs(ctx.now) : null;\n  return t == null ? Date.now() : t;\n}\n\nfunction expiresIso(nowMs) {\n  return new Date(nowMs + LIMITS.session_ttl_min * 60 * 1000).toISOString();\n}\n\nfunction makeSession(stepName, data, eventId, nowMs) {\n  return { step: stepName, data, last_event_id: eventId == null ? null : String(eventId), expires_at: expiresIso(nowMs) };\n}\n\nfunction result(session, outgoing, effects) {\n  const out = (outgoing || []).map((m) => validateOutgoing(m));\n  return { session: session || null, outgoing: out, effects: effects || [] };\n}\n\nfunction cancelEffect(requestId, notify) {\n  return { type: 'cancel_request', request_id: requestId, notify: !!notify };\n}\n\nfunction parseButton(id) {\n  if (typeof id !== 'string' || !id.startsWith(PREFIX)) return null;\n  if (id === BTN.OK) return { action: 'ok' };\n  if (id === BTN.CANCEL) return { action: 'cancel' };\n  if (id === BTN.NEW_COURSE) return { action: 'newcourse' };\n  const m = /^new:(course|page):(\\d{1,6})$/.exec(id);\n  if (!m) return null;\n  return m[1] === 'course' ? { action: 'course', idx: Number(m[2]) } : { action: 'page', offset: Number(m[2]) };\n}\n\nfunction normalizeCourses(list) {\n  const out = [];\n  for (const c of Array.isArray(list) ? list : []) {\n    if (!c || c.id == null) continue;\n    const title = sanitizeText(c.title, LIMITS.course_title_max) || 'Курс';\n    out.push({ id: String(c.id), title });\n    if (out.length >= MAX_STORED_COURSES) break;\n  }\n  return out;\n}\n\nfunction fileClass(file) {\n  const name = String(file.name || '').toLowerCase();\n  const ext = name.includes('.') ? name.split('.').pop() : '';\n  const mime = String(file.mime || '').toLowerCase();\n  if (TEXT_EXT.includes(ext) || TEXT_MIME.includes(mime)) return 'text';\n  if (file.kind === 'audio' || file.kind === 'video') return 'media';\n  if (mime.startsWith('audio/') || mime.startsWith('video/') || MEDIA_EXT.includes(ext)) return 'media';\n  return null;\n}\n\n// ---------------------------------------------------------------- the reducer\n\nfunction courseRef(data) {\n  return { course_id: data.course_id || null, new_course_title: data.new_course_title || null };\n}\n\nfunction cardBase(data, extra) {\n  return {\n    course_title: data.course_title || data.new_course_title || null,\n    is_new_course: !data.course_id,\n    ...extra,\n  };\n}\n\nfunction startNew(env) {\n  const { to, ctx, event, now, session } = env;\n  const active = ctx.active_request;\n  if (active && (active.status === 'queued' || active.status === 'processing')) {\n    return result(session, [statusMessage(to, active, ctx.quota_remaining), mk(to, T.busyNew)], []);\n  }\n  if (typeof ctx.quota_remaining === 'number' && ctx.quota_remaining <= 0) {\n    return result(session, [mk(to, T.noQuota)], []);\n  }\n  const effects = [];\n  if (session && session.data && session.data.request_id) effects.push(cancelEffect(session.data.request_id, false));\n  const courses = normalizeCourses(ctx.courses);\n  const data = { to, courses, offset: 0, pending: null };\n  if (!courses.length) {\n    return result(makeSession('new_course_title', data, event.event_id, now), [askTitleMessage(to, false)], effects);\n  }\n  return result(makeSession('pick_course', data, event.event_id, now), [pickCourseMessage(to, courses, 0)], effects);\n}\n\nfunction cancelFlow(env, { announce = true } = {}) {\n  const { to, session } = env;\n  const effects = [];\n  if (session && session.data && session.data.request_id) effects.push(cancelEffect(session.data.request_id, false));\n  return result(null, announce ? [mk(to, T.cancelled)] : [], effects);\n}\n\nfunction handleCommand(env) {\n  const { event, to, ctx, session } = env;\n  switch (event.command) {\n    case 'new':\n      return startNew(env);\n    case 'cancel': {\n      if (session) return cancelFlow(env);\n      const active = ctx.active_request;\n      if (active && active.status === 'queued' && active.request_id) {\n        return result(null, [], [cancelEffect(active.request_id, true)]);\n      }\n      if (active && active.status === 'processing') return result(null, [mk(to, T.cannotCancelProcessing)], []);\n      return result(null, [mk(to, T.nothingToCancel)], []);\n    }\n    case 'status': {\n      const effects = ctx.active_request === undefined ? [{ type: 'show_status' }] : [];\n      const outgoing = ctx.active_request === undefined ? [] : [statusMessage(to, ctx.active_request, ctx.quota_remaining)];\n      return result(session, outgoing, effects);\n    }\n    default:\n      return result(session, [mk(to, T.unknownCommand)], []);\n  }\n}\n\nfunction sessionBump(env, patchData, stepName) {\n  const { session, event, now } = env;\n  return makeSession(stepName || session.step, { ...session.data, ...(patchData || {}) }, event.event_id, now);\n}\n\nfunction handleButton(env) {\n  const { event, to, session } = env;\n  const b = parseButton(event.button_id);\n  if (!b) return result(session, [mk(to, T.staleButton)], []);\n  if (b.action === 'cancel') return cancelFlow(env);\n\n  const data = session.data || {};\n  if (session.step === 'pick_course') {\n    const courses = data.courses || [];\n    if (b.action === 'page') {\n      const offset = Math.min(b.offset, Math.max(0, courses.length - 1));\n      return result(sessionBump(env, { offset }), [pickCourseMessage(to, courses, offset)], []);\n    }\n    if (b.action === 'newcourse') {\n      return result(sessionBump(env, {}, 'new_course_title'), [askTitleMessage(to, true)], []);\n    }\n    if (b.action === 'course') {\n      const course = courses[b.idx];\n      if (!course) return result(sessionBump(env, {}), [mk(to, T.staleButton)], []);\n      const next = sessionBump(env, { course_id: course.id, course_title: course.title, new_course_title: null }, 'await_source');\n      return result(next, [sourcePromptMessage(to, course.title, false)], []);\n    }\n  }\n  if (session.step === 'confirm' && b.action === 'ok') {\n    if (!data.request_id) return result(sessionBump(env, {}), [mk(to, T.staleButton)], []);\n    if (data.pending === 'confirm') return result(session, [], []); // double tap\n    return result(sessionBump(env, { pending: 'confirm' }), [], [{ type: 'confirm_request', request_id: data.request_id }]);\n  }\n  return result(session, [mk(to, T.staleButton)], []);\n}\n\nfunction handleCourseTitle(env) {\n  const { event, to } = env;\n  const raw = String(event.text || '');\n  const hadUrl = extractUrls(raw).length > 0;\n  const title = sanitizeText(raw, LIMITS.course_title_max + 1);\n  const len = codePointLength(title);\n  if (hadUrl || title.includes('…') || len < LIMITS.course_title_min || len > LIMITS.course_title_max) {\n    return result(sessionBump(env, {}), [mk(to, T.courseTitleBad, { buttons: [cancelRow()], expect: 'text' })], []);\n  }\n  const next = sessionBump(env, { new_course_title: title, course_id: null, course_title: title }, 'await_source');\n  return result(next, [sourcePromptMessage(to, title, true)], []);\n}\n\nfunction startCreate(env, sourceKind, source, card) {\n  const { session } = env;\n  const data = session.data;\n  const effect = { type: 'create_request', source_kind: sourceKind, source, ...courseRef(data) };\n  const next = sessionBump(env, { pending: 'create', card: cardBase(data, { source_kind: sourceKind, ...card }) });\n  return result(next, [], [effect]);\n}\n\nfunction handleSourceText(env) {\n  const { event, to, session } = env;\n  const text = String(event.text || '');\n  const chars = codePointLength(text);\n\n  if (chars >= LIMITS.text_min_chars) {\n    const lim = checkLimits({ kind: 'text', text_chars: chars });\n    if (!lim.ok) return result(sessionBump(env, {}), [mk(to, T.textTooLong, { buttons: [cancelRow()], expect: 'link' })], []);\n    return startCreate(env, 'text', { text, chars }, { chars });\n  }\n\n  const urls = extractUrls(text);\n  if (urls.length) {\n    const cls = classifySource(urls[0]);\n    if (cls.error) {\n      return result(sessionBump(env, {}), [mk(to, errorText(cls.error), { buttons: [cancelRow()], expect: 'link' })], []);\n    }\n    const outgoing = [mk(to, T.checkingLink)];\n    if (urls.length > 1) outgoing.unshift(mk(to, T.multipleLinks));\n    const next = sessionBump(env, { pending: 'probe', source: { kind: cls.kind, url: cls.canonical } });\n    return result(next, outgoing, [{ type: 'probe_source', source_kind: cls.kind, url: cls.canonical, maybe_folder: !!cls.maybe_folder }]);\n  }\n\n  const hint = chars >= 200 ? T.textTooShort(chars) : T.needSource;\n  return result(sessionBump(env, {}), [mk(to, hint, { buttons: [cancelRow()], expect: 'link' })], []);\n}\n\nfunction handleSourceFile(env) {\n  const { event, to } = env;\n  const file = event.file;\n  const retry = (text) => result(sessionBump(env, {}), [mk(to, text, { buttons: [cancelRow()], expect: 'link' })], []);\n  const cls = fileClass(file);\n  if (!cls) return retry(T.fileUnsupported);\n  if (!checkLimits({ kind: 'chat_file', size_bytes: file.size_bytes }).ok) return retry(T.fileTooBig);\n  const asText = cls === 'text';\n  const next = sessionBump(env, { pending: 'upload', upload_as_text: asText });\n  return result(next, [mk(to, T.uploadingFile)], [{ type: 'upload_inbox', file, as_text: asText }]);\n}\n\n/**\n * Reduce one incoming event.\n * @param {object|null} session\n * @param {object} rawEvent IncomingEvent (see channel_core)\n * @param {object} [ctx]\n */\nfunction step(session, rawEvent, ctx = {}) {\n  const event = normalizeIncoming(rawEvent);\n  const to = { channel: event.channel, external_chat_id: event.external_chat_id };\n  const now = ctxNow(ctx);\n\n  // webhook retry: same event already applied to this session\n  if (session && session.last_event_id != null && String(session.last_event_id) === event.event_id) {\n    return result(session, [], []);\n  }\n\n  const expiresAt = session ? toMs(session.expires_at) : null;\n  const expired = !!session && expiresAt != null && expiresAt <= now;\n  const live = session && !expired ? session : null;\n  const env = { event, to, ctx, now, session: live };\n\n  if (event.kind === 'command') {\n    if (expired && event.command !== 'new') {\n      const effects = session.data && session.data.request_id ? [cancelEffect(session.data.request_id, false)] : [];\n      if (event.command === 'cancel') return result(null, [mk(to, T.nothingToCancel)], effects);\n      return handleCommand({ ...env, session: null });\n    }\n    return handleCommand(env);\n  }\n\n  if (!live) {\n    const effects = expired && session.data && session.data.request_id ? [cancelEffect(session.data.request_id, false)] : [];\n    return result(null, [mk(to, expired ? T.sessionExpired : event.kind === 'button' ? T.staleButton : T.noSession)], effects);\n  }\n\n  if (event.kind === 'button') return handleButton(env);\n\n  const bump = (text, opts) => result(sessionBump(env, {}), [mk(to, text, opts)], []);\n  switch (live.step) {\n    case 'pick_course':\n      return bump(T.pressButtons, { buttons: courseButtons(live.data.courses || [], live.data.offset || 0), expect: null });\n    case 'new_course_title':\n      return event.kind === 'text' ? handleCourseTitle(env) : bump(T.courseTitleBad, { buttons: [cancelRow()], expect: 'text' });\n    case 'await_source':\n      if (live.data.pending) return result(live, [], []); // probe/upload in flight\n      return event.kind === 'file' ? handleSourceFile(env) : handleSourceText(env);\n    case 'confirm':\n      return bump(T.pressConfirm, { buttons: [[{ id: BTN.OK, label: '▶ Начать' }, ...cancelRow()]], expect: null });\n    default:\n      return result(null, [mk(to, T.noSession)], []);\n  }\n}\n\n// ------------------------------------------------------- effect results\n\nfunction stray(session, res) {\n  // user cancelled while a request was being created: release it\n  if (res && res.type === 'create_request' && res.ok && res.request_id) {\n    return result(session, [], [cancelEffect(res.request_id, false)]);\n  }\n  return result(session, [], []);\n}\n\nfunction backToSource(session, extra) {\n  const data = { ...session.data, pending: null, source: null, ...(extra || {}) };\n  return { ...session, step: 'await_source', data };\n}\n\nfunction sourceError(session, to, text) {\n  return result(backToSource(session), [mk(to, text, { buttons: [cancelRow()], expect: 'link' })], []);\n}\n\nfunction onProbe(session, res, to) {\n  if (res.ok === false || res.ok == null) {\n    return sourceError(session, to, errorText(res.error || 'download_failed'));\n  }\n  const kind = session.data.source && session.data.source.kind;\n  const lim = checkLimits({ kind, size_bytes: res.size_bytes, duration_sec: res.duration_sec });\n  if (!lim.ok) return sourceError(session, to, errorText(lim.error));\n  const url = session.data.source.url;\n  const source = {\n    url,\n    name: res.name ? sanitizeText(res.name, 120) : null,\n    size_bytes: res.size_bytes == null ? null : res.size_bytes,\n    duration_sec: res.duration_sec == null ? null : res.duration_sec,\n    mime: res.mime || null,\n  };\n  const data = session.data;\n  const effect = { type: 'create_request', source_kind: kind, source, ...courseRef(data) };\n  const card = cardBase(data, {\n    source_kind: kind,\n    name: source.name,\n    size_bytes: source.size_bytes,\n    duration_sec: source.duration_sec,\n  });\n  return result({ ...session, data: { ...data, pending: 'create', card } }, [], [effect]);\n}\n\nfunction onUpload(session, res, to) {\n  if (!res.ok) return sourceError(session, to, errorText(res.error || 'internal'));\n  const data = session.data;\n  const name = res.name ? sanitizeText(res.name, 120) : null;\n  if (data.upload_as_text || res.as_text) {\n    const text = String(res.text == null ? '' : res.text);\n    const chars = codePointLength(text);\n    const lim = checkLimits({ kind: 'text', text_chars: chars });\n    if (!lim.ok) {\n      return sourceError(session, to, lim.error === 'text_too_short' ? T.textTooShort(chars) : T.textTooLong);\n    }\n    const effect = { type: 'create_request', source_kind: 'text', source: { text, chars, name }, ...courseRef(data) };\n    const card = cardBase(data, { source_kind: 'text', name, chars });\n    return result({ ...session, data: { ...data, pending: 'create', card, upload_as_text: false } }, [], [effect]);\n  }\n  const source = {\n    inbox_path: res.inbox_path || null,\n    name,\n    size_bytes: res.size_bytes == null ? null : res.size_bytes,\n    mime: res.mime || null,\n  };\n  const effect = { type: 'create_request', source_kind: 'chat_file', source, ...courseRef(data) };\n  const card = cardBase(data, { source_kind: 'chat_file', name, size_bytes: source.size_bytes });\n  return result({ ...session, data: { ...data, pending: 'create', card } }, [], [effect]);\n}\n\nfunction onCreate(session, res, to, ctx) {\n  const data = session.data;\n  if (!res.ok) {\n    const text = CREATE_FAIL_TEXTS[res.error] || errorText('internal');\n    if (res.error === 'no_quota' || res.error === 'busy_user' || res.error === 'bad_course') {\n      return result(null, [mk(to, text)], []);\n    }\n    return sourceError(session, to, text);\n  }\n  if (!res.request_id) return sourceError(session, to, errorText('internal'));\n  const quota = res.quota_remaining !== undefined ? res.quota_remaining : ctx.quota_remaining;\n  const next = { ...session, step: 'confirm', data: { ...data, pending: null, request_id: res.request_id, source: null } };\n  return result(next, [confirmationMessage(to, data.card, quota)], []);\n}\n\nfunction onConfirm(session, res, to) {\n  const data = session.data;\n  if (res.ok) return result(null, [mk(to, T.queued(Number(res.queue_position) || 0))], []);\n  const reason = res.reason;\n  const text = CONFIRM_FAIL_TEXTS[reason] || errorText('internal');\n  const effects = reason === 'bad_state' || reason === 'not_owner' ? [] : [cancelEffect(data.request_id, false)];\n  return result(null, [mk(to, text)], effects);\n}\n\n/**\n * Feed the outcome of an effect back into the dialog.\n * @param {object|null} session\n * @param {{type: string, ok?: boolean}} res\n * @param {object} [ctx] { to, quota_remaining }\n */\nfunction onEffectResult(session, res, ctx = {}) {\n  if (!res || typeof res !== 'object') return result(session, [], []);\n  const to = ctx.to || (session && session.data && session.data.to);\n\n  if (res.type === 'cancel_request') {\n    if (!res.notify || !to) return result(session, [], []);\n    return result(session, [mk(to, res.ok ? T.cancelRequestOk : T.cancelRequestNo)], []);\n  }\n  if (!session || !session.data || !to) return stray(session, res);\n\n  const pending = session.data.pending;\n  if (res.type === 'probe_source' && pending === 'probe') return onProbe(session, res, to);\n  if (res.type === 'upload_inbox' && pending === 'upload') return onUpload(session, res, to);\n  if (res.type === 'create_request' && pending === 'create') return onCreate(session, res, to, ctx);\n  if (res.type === 'confirm_request' && pending === 'confirm') return onConfirm(session, res, to);\n  return stray(session, res);\n}\n\n// ------------------------------------------------------------ notifications\n\n/**\n * Render an outbox notification into plain Russian text (no HTML, no URLs).\n * @param {'request_done'|'request_failed'|'request_expired'} kind\n * @param {object} [payload] { lecture_title, course_title, error_code, quota_remaining }\n * @returns {string}\n */\nfunction renderNotification(kind, payload) {\n  const p = payload && typeof payload === 'object' ? payload : {};\n  const title = p.lecture_title ? sanitizeText(p.lecture_title, 120) : '';\n  const named = title ? ` «${title}»` : '';\n  switch (kind) {\n    case 'request_done': {\n      const q = quotaLine(p.quota_remaining);\n      return `Лекция${named} готова! Можно проходить квиз: /quiz.${q}`;\n    }\n    case 'request_failed':\n      return `Не получилось обработать лекцию${named}. ${errorText(p.error_code)} Квота не списана. Попробовать снова — /new.`;\n    case 'request_expired':\n      return 'Заявка на лекцию ждала подтверждения слишком долго и закрыта. Квота не списана. Чтобы начать заново, отправьте /new.';\n    default: {\n      const err = new Error('unknown_notification_kind');\n      err.code = 'unknown_notification_kind';\n      throw err;\n    }\n  }\n}\n\n// ------------------------------------------------ render outbox rows (plain text -> Telegram HTML)\nconst esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn items.map((item, index) => {\n  const o = item.json || {};\n  let payload = o.payload;\n  if (typeof payload === 'string') {\n    try {\n      payload = JSON.parse(payload);\n    } catch (e) {\n      payload = {};\n    }\n  }\n  try {\n    const text = renderNotification(o.kind, payload || {});\n    return { json: { outbox_id: o.id, chat_id: String(o.external_chat_id), text: esc(text) }, pairedItem: index };\n  } catch (e) {\n    const why = String((e && e.code) || (e && e.message) || 'render_failed').slice(0, 120);\n    return { json: { outbox_id: o.id, render_error: why }, pairedItem: index };\n  }\n});"
+      }
+    },
+    {
+      "id": "10352ee0-1e7a-4f4b-b0f7-15f89c678512",
+      "name": "IF — Render OK",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4320,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "8aee92ad-b184-4b64-bb8c-05e7e408ac60",
+              "leftValue": "={{ !$json.render_error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "2920780e-c198-4a5d-a2df-2a189386b916",
+      "name": "Out — Telegram Send",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4560,
+        80
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "xxaZ5HTQ7zihMvte",
+          "name": "TelegramStudy"
+        }
+      },
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        },
+        "replyMarkup": "none"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "27338999-7b9d-46f3-b98d-96dc49fc147e",
+      "name": "IF — Sent OK",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4800,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "39da4417-1915-49c3-8ee5-94f182d772ea",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "1787055e-b0da-4831-92de-0a33f6c5fc71",
+      "name": "DB — Mark Sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        5040,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE psy.outbox\nSET status = 'sent', sent_at = now(), last_error = NULL\nWHERE id = $1::uuid AND status = 'queued'\nRETURNING id, status",
+        "options": {
+          "queryReplacement": "={{ [ $('Run — Render Notification').item.json.outbox_id ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "88670840-09e8-44bd-9da2-14609ce4932b",
+      "name": "DB — Mark Failed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        5040,
+        240
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE psy.outbox\nSET last_error = left($2::text, 300),\n    status = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END\nWHERE id = $1::uuid AND status = 'queued'\nRETURNING id, status, attempts",
+        "options": {
+          "queryReplacement": "={{ [ $('Run — Render Notification').item.json.outbox_id, String($json.render_error || ($json.error && $json.error.message) || $json.error || 'send_failed') ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "In — Schedule": {
+      "main": [
+        [
+          {
+            "node": "Run — Init",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Init": {
+      "main": [
+        [
+          {
+            "node": "DB — Has Queued Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB — Has Queued Jobs": {
+      "main": [
+        [
+          {
+            "node": "IF — Has Work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Has Work": {
+      "main": [
+        [
+          {
+            "node": "HTTP — Whisper Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Whisper Health": {
+      "main": [
+        [
+          {
+            "node": "IF — Whisper Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Whisper Ready": {
+      "main": [
+        [
+          {
+            "node": "IF — Queued Extract",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF — Queued Konspekt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Queued Extract": {
+      "main": [
+        [
+          {
+            "node": "Fin — Kick psy_02",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF — Queued Transcribe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fin — Kick psy_02": {
+      "main": [
+        [
+          {
+            "node": "IF — Queued Transcribe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Queued Transcribe": {
+      "main": [
+        [
+          {
+            "node": "Fin — Kick psy_03",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF — Queued Konspekt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fin — Kick psy_03": {
+      "main": [
+        [
+          {
+            "node": "IF — Queued Konspekt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Queued Konspekt": {
+      "main": [
+        [
+          {
+            "node": "Fin — Kick psy_04",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF — Queued Terms",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fin — Kick psy_04": {
+      "main": [
+        [
+          {
+            "node": "IF — Queued Terms",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Queued Terms": {
+      "main": [
+        [
+          {
+            "node": "Fin — Kick psy_05",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DB — Finalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fin — Kick psy_05": {
+      "main": [
+        [
+          {
+            "node": "DB — Finalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB — Finalize": {
+      "main": [
+        [
+          {
+            "node": "Run — Collapse Finalize",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF — Is Cleanup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Is Cleanup": {
+      "main": [
+        [
+          {
+            "node": "HTTP — Delete Inbox File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Delete Inbox File": {
+      "main": [
+        [
+          {
+            "node": "DB — Mark Cleaned",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Collapse Finalize": {
+      "main": [
+        [
+          {
+            "node": "Load — Outbox Queued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load — Outbox Queued": {
+      "main": [
+        [
+          {
+            "node": "Run — Render Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Render Notification": {
+      "main": [
+        [
+          {
+            "node": "IF — Render OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Render OK": {
+      "main": [
+        [
+          {
+            "node": "Out — Telegram Send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DB — Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Out — Telegram Send": {
+      "main": [
+        [
+          {
+            "node": "IF — Sent OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Sent OK": {
+      "main": [
+        [
+          {
+            "node": "DB — Mark Sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DB — Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
