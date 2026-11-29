@@ -2,7 +2,7 @@
   "name": "psy_10_pipeline_dispatcher",
   "nodes": [
     {
-      "id": "24ee8940-4a8f-4c46-aaf4-bc40923aeaf5",
+      "id": "2e7af361-f0d6-419c-9a77-083ccb95c566",
       "name": "NOTE — In",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "ccc29aa3-4cc9-468f-9fd9-c62633b65b72",
+      "id": "7d23c931-2fea-4f80-86ff-ab599fe0455e",
       "name": "NOTE — Kick",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -34,7 +34,7 @@
       }
     },
     {
-      "id": "8c9e5c9b-df5b-44a3-8da7-6642c095c4a8",
+      "id": "f4ca2384-b2c7-4ff8-93cc-1590a4b3ab9d",
       "name": "NOTE — Finalize",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -50,7 +50,7 @@
       }
     },
     {
-      "id": "478722e1-2b1b-4a76-baba-2a6b06bfb94f",
+      "id": "4c278cc0-674d-468b-b4ab-76a8cd6eeda1",
       "name": "NOTE — Cleanup / Outbox",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -66,7 +66,7 @@
       }
     },
     {
-      "id": "13095a74-10ee-4cc2-85f8-780966b9f233",
+      "id": "ab0f7409-60c2-4fee-9f1f-54430d7385f7",
       "name": "In — Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -86,7 +86,7 @@
       }
     },
     {
-      "id": "e8486b6d-7610-459d-ad41-6214d78d509d",
+      "id": "a53ef846-234e-4479-8312-009fb07b1213",
       "name": "Run — Init",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -99,7 +99,7 @@
       }
     },
     {
-      "id": "4b937ab4-7396-419e-9a88-40a19a16c73d",
+      "id": "11c11ebf-05cd-4117-8f62-0c321a7e08d4",
       "name": "DB — Has Queued Jobs",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -122,7 +122,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "009622ec-06b6-442e-9e7d-a877752d280c",
+      "id": "cd1570b9-c292-46e9-b9e1-8d7cacf8ed7d",
       "name": "IF — Has Work",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -139,7 +139,7 @@
           },
           "conditions": [
             {
-              "id": "81b99ce2-bc26-4fd6-a90e-745d58b26531",
+              "id": "c1c1a8e4-fd12-4a4d-9625-9ac529c6f2db",
               "leftValue": "={{ $json.has_work === true || $json.has_work === 'true' }}",
               "rightValue": "",
               "operator": {
@@ -154,7 +154,7 @@
       }
     },
     {
-      "id": "fb4efb6b-832c-4cf6-a1da-1a6ed55096d6",
+      "id": "01fa6d94-672b-4e87-a6e7-60b29afb2395",
       "name": "HTTP — Whisper Health",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -175,7 +175,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "387b6274-0a30-4df3-a8db-df2d291259ce",
+      "id": "15586237-74cc-4c8e-b71b-9b1ec911e725",
       "name": "IF — Whisper Ready",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -192,7 +192,7 @@
           },
           "conditions": [
             {
-              "id": "637cdc32-d927-469b-878b-6bbc2d3e211b",
+              "id": "52304637-8855-42e2-9b8a-4594f0605ec0",
               "leftValue": "={{ $json.busy === false && !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -207,7 +207,7 @@
       }
     },
     {
-      "id": "d967a742-c7f2-4c53-b3c2-6ee144ffe2f5",
+      "id": "24200f57-6a03-42e7-9836-148eb389dc4c",
       "name": "IF — Queued Extract",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -224,7 +224,7 @@
           },
           "conditions": [
             {
-              "id": "60652d83-1ddf-48a8-bbb3-0244a9dd6956",
+              "id": "b4875c42-8cef-42f4-b358-de7b0065c98c",
               "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.extract_audio) > 0 }}",
               "rightValue": "",
               "operator": {
@@ -239,7 +239,7 @@
       }
     },
     {
-      "id": "ca26e7d0-d10b-4f99-80ce-c4b4b0e6e00f",
+      "id": "83285bb4-1536-4ef1-affb-6e58077a76ed",
       "name": "Fin — Kick psy_02",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -260,7 +260,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "d68917bc-dc18-45ea-9dd4-2e52a03a2170",
+      "id": "9929c3e9-554d-4df1-ac34-a7bb06ff9001",
       "name": "IF — Queued Transcribe",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -277,7 +277,7 @@
           },
           "conditions": [
             {
-              "id": "f23ec502-8a4a-4811-a281-ea50b58fb150",
+              "id": "5fb71d1f-95b2-4498-8a1d-4c1bf1dfa81c",
               "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.transcribe) > 0 }}",
               "rightValue": "",
               "operator": {
@@ -292,7 +292,7 @@
       }
     },
     {
-      "id": "d2dcc9e8-f479-4074-b35e-dd4900d12584",
+      "id": "46e03566-fd46-440e-ad0a-70cdf26c87a4",
       "name": "Fin — Kick psy_03",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -313,7 +313,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "d99e2a4e-4469-429f-bd49-dece888b9bd0",
+      "id": "9442c77b-85ab-4c58-968e-b12dd4c46ef9",
       "name": "IF — Queued Konspekt",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -330,7 +330,7 @@
           },
           "conditions": [
             {
-              "id": "88e17ab5-0c6a-443f-8e56-315a48da65b5",
+              "id": "e064fdc0-8690-4094-a3a8-fbf3a6bc883a",
               "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.konspekt) > 0 }}",
               "rightValue": "",
               "operator": {
@@ -345,7 +345,7 @@
       }
     },
     {
-      "id": "3c061287-1304-40e3-9876-4c5847824014",
+      "id": "73ddafaa-c7e7-46a9-a19b-268b83753e0e",
       "name": "Fin — Kick psy_04",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -366,7 +366,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "5be79ec5-0bcf-472f-ab15-790e31fd2d6b",
+      "id": "dcf47c96-8b82-4745-96d4-e7eb07d92ee8",
       "name": "IF — Queued Terms",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -383,7 +383,7 @@
           },
           "conditions": [
             {
-              "id": "f6c5e3d1-e739-4fe2-b1c8-1568b1a4a370",
+              "id": "402006e3-a7f0-4ce9-9fff-45ce3807a5f5",
               "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.terms) > 0 }}",
               "rightValue": "",
               "operator": {
@@ -398,7 +398,7 @@
       }
     },
     {
-      "id": "bb50abba-fc41-4b0b-81d7-b0437ab3db2c",
+      "id": "1cfc2e87-6e67-45cd-bb0e-4a8f2d6ba12f",
       "name": "Fin — Kick psy_05",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -419,7 +419,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "5c6f4926-f294-4ff0-adec-752254170c26",
+      "id": "f5a391ee-e2d1-4f98-a449-b509b2ea48e2",
       "name": "DB — Finalize",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -442,7 +442,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "af03292f-d0a2-4a2f-950f-4d50d0eb1d8c",
+      "id": "b0e47f2f-3a44-468f-aaf5-8217641944e4",
       "name": "IF — Is Cleanup",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -459,7 +459,7 @@
           },
           "conditions": [
             {
-              "id": "0ce3fcbb-cce3-43c3-8e65-f02c1d20f28b",
+              "id": "79e8ce5d-665c-46b5-b808-a38ff230ab6a",
               "leftValue": "={{ $json.outcome === 'cleanup' && !!$json.inbox_path }}",
               "rightValue": "",
               "operator": {
@@ -474,7 +474,7 @@
       }
     },
     {
-      "id": "8a9fa180-8c97-42e4-ae89-58ed7085ad17",
+      "id": "5ac54dba-9765-4a78-8a28-4c4640de0098",
       "name": "HTTP — Delete Inbox File",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -504,7 +504,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "cc651170-5cd5-46e6-9292-5ef81369b86a",
+      "id": "ad131c4f-e11f-42ae-8c4b-f9ffe029ba39",
       "name": "DB — Mark Cleaned",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -528,7 +528,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "e8415290-0020-417e-8618-7bfc5626a05a",
+      "id": "3447e8f4-47f7-47ee-8f41-4d2483b9b858",
       "name": "Run — Collapse Finalize",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -541,7 +541,7 @@
       }
     },
     {
-      "id": "fdb0c9df-227e-4af0-b11d-3dfec274a534",
+      "id": "6ab21a01-49e4-4e3e-abd1-ca798995dae1",
       "name": "Load — Outbox Queued",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -563,7 +563,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "12676149-edd0-4c28-a75c-2cb9e277d2dc",
+      "id": "3daa6472-476c-4d12-9642-79520774bf19",
       "name": "Run — Render Notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -576,7 +576,7 @@
       }
     },
     {
-      "id": "0479ef33-0288-4d44-b6cb-3f8694183784",
+      "id": "10352ee0-1e7a-4f4b-b0f7-15f89c678512",
       "name": "IF — Render OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -593,7 +593,7 @@
           },
           "conditions": [
             {
-              "id": "37834206-7a64-4728-a4ae-934f1bcc1752",
+              "id": "8aee92ad-b184-4b64-bb8c-05e7e408ac60",
               "leftValue": "={{ !$json.render_error }}",
               "rightValue": "",
               "operator": {
@@ -608,7 +608,7 @@
       }
     },
     {
-      "id": "7e1333ca-a12e-471c-879e-537b063355f5",
+      "id": "2920780e-c198-4a5d-a2df-2a189386b916",
       "name": "Out — Telegram Send",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -636,7 +636,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "96f61ac7-edb1-4cd6-a49c-418f9f3eaa81",
+      "id": "27338999-7b9d-46f3-b98d-96dc49fc147e",
       "name": "IF — Sent OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -653,7 +653,7 @@
           },
           "conditions": [
             {
-              "id": "e53bae09-7e8f-43c6-99cd-02a491cdbb17",
+              "id": "39da4417-1915-49c3-8ee5-94f182d772ea",
               "leftValue": "={{ !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -668,7 +668,7 @@
       }
     },
     {
-      "id": "6c24362e-c494-4486-9d39-e399cc021568",
+      "id": "1787055e-b0da-4831-92de-0a33f6c5fc71",
       "name": "DB — Mark Sent",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -692,7 +692,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "2697df0f-f45a-42bf-b3f7-1d455d864084",
+      "id": "88670840-09e8-44bd-9da2-14609ce4932b",
       "name": "DB — Mark Failed",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
