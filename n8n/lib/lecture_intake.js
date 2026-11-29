@@ -35,7 +35,15 @@
  * All user-facing text is plain Russian text (no HTML — adapters escape).
  */
 
-const { LIMITS, DOC_RESOLVED_KINDS, extractUrls, classifySource, checkLimits } = require('./source_links');
+const {
+  LIMITS,
+  DOC_RESOLVED_KINDS,
+  collectSourceUrls,
+  stripInvisibleChars,
+  normalizeLinkText,
+  classifySource,
+  checkLimits,
+} = require('./source_links');
 const { normalizeIncoming, validateOutgoing, truncateCodePoints, codePointLength } = require('./channel_core');
 
 const STEPS = Object.freeze(['pick_course', 'new_course_title', 'await_source', 'confirm']);
@@ -490,7 +498,7 @@ function handleButton(env) {
 function handleCourseTitle(env) {
   const { event, to } = env;
   const raw = String(event.text || '');
-  const hadUrl = extractUrls(raw).length > 0;
+  const hadUrl = collectSourceUrls(raw, event.link_urls).length > 0;
   const title = sanitizeText(raw, LIMITS.course_title_max + 1);
   const len = codePointLength(title);
   if (hadUrl || title.includes('…') || len < LIMITS.course_title_min || len > LIMITS.course_title_max) {
@@ -510,7 +518,9 @@ function startCreate(env, sourceKind, source, card) {
 
 function handleSourceText(env) {
   const { event, to, session } = env;
-  const text = String(event.text || '');
+  // Strip invisible junk; trim only for URL detection (lecture body keeps edge spaces).
+  const rawText = String(event.text || '');
+  const text = stripInvisibleChars(rawText);
   const chars = codePointLength(text);
 
   if (chars >= LIMITS.text_min_chars) {
@@ -519,7 +529,7 @@ function handleSourceText(env) {
     return startCreate(env, 'text', { text, chars }, { chars });
   }
 
-  const urls = extractUrls(text);
+  const urls = collectSourceUrls(normalizeLinkText(text), event.link_urls);
   if (urls.length) {
     const cls = classifySource(urls[0]);
     if (cls.error) {

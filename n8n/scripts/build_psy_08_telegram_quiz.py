@@ -316,9 +316,28 @@ const msg = raw.message || (raw.callback_query && raw.callback_query.message) ||
 const cq = raw.callback_query || null;
 const from = (cq && cq.from) || (msg && msg.from) || {};
 const chat = (msg && msg.chat) || {};
-const text = ((msg && msg.text) || '').trim();
+const bodyText = (msg && msg.text) || '';
+const text = bodyText.trim();
 const callback_data = (cq && cq.data) || '';
 const callback_query_id = (cq && cq.id) || null;
+// Telegram entity offsets are UTF-16 units (same as JS string indices).
+function entityLinkUrls(message, rawText) {
+  const ents = (message && Array.isArray(message.entities) ? message.entities : [])
+    .concat(message && Array.isArray(message.caption_entities) ? message.caption_entities : []);
+  const out = [];
+  for (const e of ents) {
+    if (!e || e.offset == null || e.length == null) continue;
+    if (e.type === 'url') {
+      out.push(String(rawText).substring(e.offset, e.offset + e.length));
+    } else if (e.type === 'text_link' && e.url) {
+      out.push(String(e.url));
+    }
+  }
+  if (message && message.link_preview_options && message.link_preview_options.url) {
+    out.push(String(message.link_preview_options.url));
+  }
+  return out;
+}
 let command = '';
 if (text.startsWith('/')) {
   command = text.split(/\s+/)[0].split('@')[0].toLowerCase();
@@ -412,7 +431,10 @@ if (userIdStr && chatIdStr && eventId) {
     const args = text.split(/\s+/).slice(1).join(' ');
     if (args) incoming_event.text = args;
   } else if (text) {
-    incoming_event = { ...base, kind: 'text', text };
+    // Pass body (not only trimmed) so trailing ZWSP survive into lib normalizeLinkText.
+    incoming_event = { ...base, kind: 'text', text: bodyText || text };
+    const links = entityLinkUrls(msg, bodyText || text);
+    if (links.length) incoming_event.link_urls = links;
   }
 }
 

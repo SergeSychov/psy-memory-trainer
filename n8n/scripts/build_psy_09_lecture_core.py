@@ -53,7 +53,13 @@ def load_libs_js() -> str:
     for name in LIB_FILES:
         src = (LIB / name).read_text(encoding="utf-8")
         src = src.replace("'use strict';", "")
-        src = re.sub(r"^const\s*\{[^}]*\}\s*=\s*require\([^)]*\);[ \t]*\n?", "", src, flags=re.M)
+        # Single- or multi-line destructuring require (lecture_intake imports).
+        src = re.sub(
+            r"^const\s*\{[\s\S]*?\}\s*=\s*require\([^)]*\);[ \t]*\n?",
+            "",
+            src,
+            flags=re.M,
+        )
         src = re.sub(r"module\.exports\s*=\s*\{[\s\S]*?\};?", "", src)
         parts.append(f"// ---- {name} (embedded from n8n/lib) ----\n{src.strip()}")
     return "\n\n".join(parts)

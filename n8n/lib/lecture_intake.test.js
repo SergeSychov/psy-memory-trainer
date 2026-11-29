@@ -230,6 +230,19 @@ test('text instead of pressing a button in pick_course -> hint with buttons', ()
 
 // ----------------------------------------------------------- links
 
+test('Drive link with ZWSP / entity link_urls still probes in await_source', () => {
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const clean = `https://drive.google.com/file/d/${id}/view?usp=sharing`;
+  const dirty = `\u200B${clean}\u00A0`;
+  let r = run(toAwaitSource(), text(dirty));
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.effects[0].source_kind, 'gdrive_public');
+  assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
+  r = run(toAwaitSource(), { ...text('смотрите файл'), link_urls: [clean] });
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
+});
+
 test('link in await_source -> probe_source effect, nothing sent to the user but a progress note', () => {
   const r = run(toAwaitSource(), text('вот: https://yadi.sk/i/AbCdEf123_-x спасибо'));
   assert.equal(r.session.step, 'await_source');

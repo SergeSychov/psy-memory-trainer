@@ -91,6 +91,8 @@ const YANDEX_KEY_RE = /^[A-Za-z0-9_-]{6,128}$/;
 // Hyphen first so `_`/`-` stay literals in every JS engine/sandbox character class.
 const GDRIVE_ID_RE = /^[-A-Za-z0-9_]{10,200}$/;
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
+/** Invisible / awkward chars Telegram or copy-paste sometimes inject into a pasted link. */
+const LINK_INVISIBLE_RE = /[\u200B-\u200D\uFEFF\u00A0\u2028\u2029]/g;
 const INTERNAL_SUFFIXES = [
   '.local',
   '.localhost',
@@ -113,24 +115,135 @@ function isTrackingParam(name) {
 }
 
 /**
+ * Strip zero-width / NBSP / line-separator junk (no trim — lecture bodies may end with spaces).
+ * @param {string} s
+ * @returns {string}
+ */
+function stripInvisibleChars(s) {
+  if (typeof s !== 'string') return '';
+  return s.replace(LINK_INVISIBLE_RE, (ch) => (ch === '\u00A0' || ch === '\u2028' || ch === '\u2029' ? ' ' : ''));
+}
+
+/**
+ * Trim and strip invisible junk from pasted links.
+ * @param {string} s
+ * @returns {string}
+ */
+function normalizeLinkText(s) {
+  return stripInvisibleChars(s).trim();
+}
+
+/**
+ * Drive file id: A–Z a–z 0–9 _ - , length 10..200.
+ * Char-code loop (not only a regex) so sandboxed engines cannot mis-parse the class.
+ * @param {string} id
+ * @returns {boolean}
+ */
+function isGdriveId(id) {
+  if (typeof id !== 'string') return false;
+  const n = id.length;
+  if (n < 10 || n > 200) return false;
+  for (let i = 0; i < n; i += 1) {
+    const c = id.charCodeAt(i);
+    const ok =
+      (c >= 48 && c <= 57) ||
+      (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122) ||
+      c === 45 ||
+      c === 95;
+    if (!ok) return false;
+  }
+  return GDRIVE_ID_RE.test(id);
+}
+
+/**
  * Pull http(s)-looking links (and a few well-known bare hosts) out of free text.
  * Trailing punctuation is trimmed. Order of appearance is preserved.
  * @param {string} text
  * @returns {string[]}
  */
 function extractUrls(text) {
-  const src = typeof text === 'string' ? text : '';
+  const src = normalizeLinkText(typeof text === 'string' ? text : '');
   const out = [];
   const re =
     /(?:[a-zA-Z][a-zA-Z0-9+.-]{1,15}:\/\/|(?:disk\.yandex\.(?:ru|com)|yadi\.sk|drive\.google\.com)\/)[^\s<>"'«»]+/g;
   let m = re.exec(src);
   while (m && out.length < LIMITS.max_urls_considered) {
-    let url = m[0].replace(/[.,;:!?)\]}]+$/, '');
+    let url = normalizeLinkText(m[0].replace(/[.,;:!?)\]}]+$/, ''));
     if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(url)) url = `https://${url}`;
     if (url) out.push(url);
     m = re.exec(src);
   }
   return out;
+}
+
+/**
+ * Merge adapter-provided link URLs (e.g. Telegram entities) with links found in text.
+ * @param {string} text
+ * @param {string[]|null|undefined} linkUrls
+ * @returns {string[]}
+ */
+function collectSourceUrls(text, linkUrls) {
+  const out = [];
+  const seen = new Set();
+  const add = (raw) => {
+    const n = normalizeLinkText(raw);
+    if (!n || n.length > LIMITS.url_max_length || seen.has(n)) return;
+    seen.add(n);
+    out.push(n);
+  };
+  if (Array.isArray(linkUrls)) {
+    for (const u of linkUrls) {
+      if (out.length >= LIMITS.max_urls_considered) break;
+      add(u);
+    }
+  }
+  for (const u of extractUrls(text)) {
+    if (out.length >= LIMITS.max_urls_considered) break;
+    add(u);
+  }
+  return out;
+}
+
+/**
+ * Drive file link without relying on URL.pathname (sandbox-safe fast path).
+ * @param {string} raw already normalizeLinkText'd https URL
+ * @returns {{kind: string, canonical: string}|{error: string, kind: null, canonical: null}|null}
+ */
+function classifyGdriveFast(raw) {
+  const lower = raw.toLowerCase();
+  if (!lower.startsWith('https://drive.google.com/')) return null;
+  if (/^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\//i.test(raw)) {
+    return fail(ERR.FOLDER);
+  }
+  let id = null;
+  const file = raw.match(/^https:\/\/drive\.google\.com\/file\/(?:u\/\d+\/)?d\/([^/?#]+)(?:\/|\?|#|$)/i);
+  if (file) id = file[1];
+  if (!id) {
+    const open = raw.match(/^https:\/\/drive\.google\.com\/(?:u\/\d+\/)?(?:open|uc)(?:\?|#|$)/i);
+    if (open) {
+      const q = raw.indexOf('?');
+      if (q >= 0) {
+        const params = raw.slice(q + 1).split(/[#&]/);
+        for (const part of params) {
+          const eq = part.indexOf('=');
+          const k = eq >= 0 ? part.slice(0, eq) : part;
+          const v = eq >= 0 ? part.slice(eq + 1) : '';
+          if (k === 'id') {
+            try {
+              id = decodeURIComponent(v);
+            } catch (_e) {
+              id = v;
+            }
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (id == null) return fail(ERR.UNSUPPORTED_LINK);
+  if (!isGdriveId(id)) return fail(ERR.UNSUPPORTED_LINK);
+  return { kind: 'gdrive_public', canonical: `https://drive.google.com/file/d/${id}/view` };
 }
 
 function hasNonAscii(str) {
@@ -161,7 +274,7 @@ function isInternalHost(hostname) {
 
 function parseHttps(raw) {
   if (typeof raw !== 'string') return null;
-  const s = raw.trim();
+  const s = normalizeLinkText(raw);
   if (!s || s.length > LIMITS.url_max_length || hasControlOrSpace(s)) return null;
   let u;
   try {
@@ -211,7 +324,7 @@ function classifyGdrive(u) {
   ) {
     id = u.searchParams.get('id');
   }
-  if (!id || !GDRIVE_ID_RE.test(id)) return fail(ERR.UNSUPPORTED_LINK);
+  if (!id || !isGdriveId(id)) return fail(ERR.UNSUPPORTED_LINK);
   return {
     kind: 'gdrive_public',
     canonical: `https://drive.google.com/file/d/${id}/view`,
@@ -237,7 +350,10 @@ function classifyDirect(u) {
  * @returns {{kind: ('yandex_public'|'gdrive_public'|'direct_url'|null), canonical: (string|null), error?: string, maybe_folder?: boolean}}
  */
 function classifySource(url) {
-  const raw = typeof url === 'string' ? url.trim() : '';
+  const raw = normalizeLinkText(typeof url === 'string' ? url : '');
+  // Fast path: Drive file links without URL.pathname (avoids sandbox URL quirks).
+  const gfast = classifyGdriveFast(raw);
+  if (gfast) return gfast;
   // Reject non-https schemes (javascript:, file:, http:, ftp:, data:) and unicode hosts up front.
   const u = parseHttps(raw);
   if (!u) return fail(ERR.UNSUPPORTED_LINK);
@@ -288,7 +404,11 @@ module.exports = {
   LIMITS,
   ERR,
   DOC_RESOLVED_KINDS,
+  stripInvisibleChars,
+  normalizeLinkText,
+  isGdriveId,
   extractUrls,
+  collectSourceUrls,
   classifySource,
   checkLimits,
   isTrackingParam,

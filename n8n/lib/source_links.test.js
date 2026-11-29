@@ -118,6 +118,30 @@ test('gdrive: id with underscore is accepted (not unsupported_link)', () => {
   assert.equal(r.error, undefined);
 });
 
+test('normalizeLinkText + classify: ZWSP / NBSP / trim around Drive link', () => {
+  const { normalizeLinkText, collectSourceUrls, isGdriveId } = require('./source_links');
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const clean = `https://drive.google.com/file/d/${id}/view?usp=sharing`;
+  const dirty = `\uFEFF\u200B ${clean}\u00A0\u200C`;
+  assert.equal(normalizeLinkText(dirty), clean);
+  assert.equal(classifySource(dirty).kind, 'gdrive_public');
+  assert.equal(classifySource(dirty).canonical, `https://drive.google.com/file/d/${id}/view`);
+  const fromEntities = collectSourceUrls('смотрите файл', [dirty]);
+  assert.equal(fromEntities.length, 1);
+  assert.equal(classifySource(fromEntities[0]).kind, 'gdrive_public');
+  assert.equal(isGdriveId(id), true);
+  assert.equal(isGdriveId('short'), false);
+});
+
+test('collectSourceUrls: entities first, then text; dedupe', () => {
+  const { collectSourceUrls } = require('./source_links');
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const u = `https://drive.google.com/file/d/${id}/view`;
+  const urls = collectSourceUrls(`смотрите ${u}`, [u, `\u200B${u}`]);
+  assert.equal(urls.length, 1);
+  assert.equal(urls[0], u);
+});
+
 test('gdrive: folders get their own code (folder), not unsupported_link', () => {
   for (const u of [`https://drive.google.com/drive/folders/${GID}`, `https://drive.google.com/drive/u/0/folders/${GID}?usp=sharing`]) {
     const r = classifySource(u);
