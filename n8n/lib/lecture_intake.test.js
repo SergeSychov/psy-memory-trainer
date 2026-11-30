@@ -394,10 +394,24 @@ test('documents: audio/video accepted, text files as text, pdf/docx as document,
   assert.equal(doc('notes.MD', '').effects[0].as_text, true);
   for (const bad of [doc('old.doc', 'application/msword'), doc('slides.pptx', ''), doc('table.xlsx', ''), doc('blob.bin', 'application/octet-stream')]) {
     assert.deepEqual(bad.effects, []);
-    assert.match(allText(bad), /не подходит/);
-    assert.match(allText(bad), /PDF/);
+    assert.equal(allText(bad), ERROR_TEXTS.unsupported_format);
     assert.match(allText(bad), /\.doc/);
+    assert.match(allText(bad), /docx|PDF/i);
     assert.equal(bad.session.step, 'await_source');
+  }
+});
+
+test('chat .doc / msword refused before upload effect (unsupported_format)', () => {
+  for (const f of [
+    { kind: 'document', name: 'FACES-III.doc', mime: 'application/msword', size_bytes: 76288 },
+    { kind: 'document', name: 'old.doc', mime: 'application/msword', size_bytes: 1000 },
+    { kind: 'document', name: 'x.DOC', mime: '', size_bytes: 1000 },
+  ]) {
+    const r = run(toAwaitSource(), file(f));
+    assert.deepEqual(r.effects, []);
+    assert.equal(r.outgoing[0].text, ERROR_TEXTS.unsupported_format);
+    assert.match(r.outgoing[0].text, /Старый формат \.doc/);
+    assert.equal(r.session.step, 'await_source');
   }
 });
 
@@ -428,7 +442,7 @@ test('chat pdf / docx (<= chat_file_max_bytes) -> upload_inbox as a file, never 
     ['lec.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
     ['LEC.DOCX', '', 'docx'],
   ]) {
-    const r = run(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 40 * 1024 }));
+    const r = run(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 8 * 1024 }));
     assert.equal(r.effects.length, 1, name);
     assert.equal(r.effects[0].type, 'upload_inbox');
     assert.equal(r.effects[0].as_text, false);
@@ -685,8 +699,8 @@ test('error texts: meaning of each code (spec table)', () => {
   // unsupported_link: only about the link shape, no format list
   assert.match(ERROR_TEXTS.unsupported_link, /ссылк/);
   assert.ok(!/PDF|DOCX|аудио|видео|папк/i.test(ERROR_TEXTS.unsupported_link));
-  // unsupported_format: the list, no .doc
-  for (const w of [/аудио/, /видео/, /\.txt/, /\.md/, /PDF/, /DOCX/, /\.doc\b/]) assert.match(ERROR_TEXTS.unsupported_format, w);
+  // unsupported_format: refuse old .doc; point to docx/PDF/link
+  for (const w of [/Старый формат \.doc/, /docx/i, /PDF/, /ссылк/]) assert.match(ERROR_TEXTS.unsupported_format, w);
   assert.match(ERROR_TEXTS.folder, /папк/);
   assert.match(ERROR_TEXTS.folder, /один файл/);
   assert.match(ERROR_TEXTS.google_doc, /Google/);
@@ -715,7 +729,8 @@ test('hints mention PDF/DOCX (chat_file_max in KB, not scans, not whole books)',
   assert.match(prompt, /ссылкой на Диск/);
   assert.match(prompt, /250000/);
   const unsupported = allText(run(toAwaitSource(), file({ kind: 'document', name: 'a.doc', size_bytes: 10 })));
-  for (const w of [/PDF/, /DOCX/, new RegExp(`${chatKb} КБ`), /скан/, /книг/]) assert.match(unsupported, w);
+  assert.equal(unsupported, ERROR_TEXTS.unsupported_format);
+  assert.match(unsupported, /Старый формат \.doc/);
   assert.match(allText(run(toAwaitSource(), text('просто привет'))), new RegExp(`${chatKb} КБ`));
 });
 

@@ -134,7 +134,7 @@ const ERROR_TEXTS = Object.freeze({
   unsupported_link:
     'Эта ссылка не подходит. Нужна публичная ссылка на файл: Яндекс Диск или Google Диск («доступ по ссылке») либо прямая https-ссылка. Проверьте, что ссылка скопирована целиком.',
   unsupported_format:
-    'Этот формат не подходит. Принимаю аудио, видео, текстовые файлы (.txt, .md), PDF и DOCX. Старый Word (.doc), презентации и таблицы не читаю.',
+    'Старый формат .doc не поддерживается — сохраните как .docx или PDF, или пришлите ссылкой',
   folder: 'По этой ссылке открывается папка. Нужна ссылка на один файл: откройте сам файл и скопируйте ссылку на него.',
   google_doc:
     'Документы и таблицы Google в таком виде не принимаю. Скачайте лекцию файлом PDF, DOCX или .txt и пришлите ссылку на файл или сам файл.',
@@ -596,7 +596,8 @@ function handleSourceFile(env) {
   const file = event.file;
   const retry = (text) => result(sessionBump(env, {}), [mk(to, text, { buttons: [cancelRow()], expect: 'link' })], []);
   const cls = fileClass(file);
-  if (!cls) return retry(T.fileUnsupported);
+  // Refuse unsupported formats (e.g. .doc / msword) before any download/upload effect.
+  if (!cls) return retry(errorText('unsupported_format'));
   if (!checkLimits({ kind: 'chat_file', size_bytes: file.size_bytes }).ok) return retry(T.fileTooBig);
   const asText = cls === 'text';
   const doc = cls === 'document' ? docKind(file) : null;

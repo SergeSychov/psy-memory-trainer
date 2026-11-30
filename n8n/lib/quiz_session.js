@@ -8,7 +8,7 @@
 const QUIZ_SIZE = 10;
 const CHOICES = ['A', 'B', 'C', 'D'];
 // Keep in sync with LIMITS.chat_file_max_bytes (source_links.js); no require() in n8n embed.
-const CHAT_FILE_MAX_BYTES = 500 * 1024;
+const CHAT_FILE_MAX_BYTES = 12 * 1024;
 const CHAT_FILE_MAX_KB = Math.round(CHAT_FILE_MAX_BYTES / 1024);
 
 function hashSeed(str) {

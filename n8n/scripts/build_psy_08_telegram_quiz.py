@@ -39,7 +39,7 @@ BOT_USERNAME = "natasha_study_bot"
 # psy_09_lecture_core id: `local` until the first import writes the real n8n id into the .id file.
 PSY_09_SLUG = "psy_09_lecture_core"
 # Sync with LIMITS.chat_file_max_bytes (source_links.js). Over this → no getFile; psy_09 refuses with Disk link.
-TG_FILE_MAX_BYTES = 500 * 1024
+TG_FILE_MAX_BYTES = 12 * 1024
 
 
 def load_quiz_js() -> str:
@@ -371,6 +371,24 @@ const DEFAULT_EXT = { voice: 'ogg', audio: 'mp3', video: 'mp4', document: 'bin' 
 // Only UTF-8 text files are decoded here. PDF/DOCX go to /inbox/upload → psy_09 extract-text (never decode as text).
 const TEXT_EXT = ['txt', 'md', 'markdown'];
 const TEXT_MIME = ['text/plain', 'text/markdown', 'text/x-markdown'];
+const DOC_EXT = ['pdf', 'docx'];
+const DOC_MIME = {{
+  'application/pdf': 'pdf',
+  'application/x-pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+}};
+const MEDIA_EXT = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wma', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3gp'];
+/** Same acceptance as lecture_intake.fileClass — refuse .doc/msword/etc before getFile. */
+function isAcceptedChatFile(f) {{
+  if (!f) return false;
+  const ext = String(f.ext || '').toLowerCase();
+  const mime = String(f.mime || '').toLowerCase();
+  if (TEXT_EXT.includes(ext) || TEXT_MIME.includes(mime)) return true;
+  if (DOC_EXT.includes(ext) || DOC_MIME[mime]) return true;
+  if (f.kind === 'audio' || f.kind === 'video') return true;
+  if (mime.startsWith('audio/') || mime.startsWith('video/') || MEDIA_EXT.includes(ext)) return true;
+  return false;
+}}
 const updateId = raw.update_id != null ? String(raw.update_id) : null;
 const msgId = msg && msg.message_id != null ? String(msg.message_id) : null;
 const chatIdStr = chat.id != null ? String(chat.id) : from.id != null ? String(from.id) : null;
@@ -551,9 +569,10 @@ const intakeBtn = norm.update_type === 'callback' && String(norm.callback_data |
 const intakeFlow = intakeOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
 if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
   const f = norm.incoming_file || null;
-  // Download only when await_source and file fits chat proxy ceiling (LIMITS.chat_file_max_bytes).
+  // Download only when await_source, format accepted, and known size fits chat proxy ceiling.
   const canDownload = !!(f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
-    (f.size_bytes == null || f.size_bytes <= {TG_FILE_MAX_BYTES}));
+    isAcceptedChatFile(f) &&
+    f.size_bytes != null && f.size_bytes <= {TG_FILE_MAX_BYTES});
   return reply('lecture_intake', '', {{
     incoming_event: ev,
     intake_open: intakeOpen,

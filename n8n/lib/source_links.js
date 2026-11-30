@@ -25,8 +25,8 @@ const LIMITS = Object.freeze({
   // media
   max_duration_sec: 7200,
   duration_tolerance_sec: 60,
-  // Chat download via tg. Worker: practical ceiling (not Bot API 20 MiB).
-  chat_file_max_bytes: 500 * KiB,
+  // Chat download via tg. Worker from VPS: ≤15 KiB ok, ≥20 KiB ETIMEDOUT — keep margin.
+  chat_file_max_bytes: 12 * KiB,
   link_max_bytes: 4 * GiB,
   // documents (PDF / DOCX, step 2c): by link up to 40 MiB; chat files use chat_file_max_bytes
   doc_link_max_bytes: 40 * MiB,
