@@ -1060,10 +1060,16 @@ function variantOf(rows) {
 }
 
 let list;
-if (Array.isArray(res.outgoing)) {
+if (Array.isArray(res.outgoing) && res.outgoing.length) {
   list = res.outgoing;
+} else if (Array.isArray(res.outgoing) && !res.outgoing.length && !res.error) {
+  list = [];
 } else if (fallbackChat) {
-  list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text: 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.' }];
+  const coreErr = typeof res.error === 'string' ? res.error : '';
+  const text = coreErr
+    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или отправьте /cancel.'
+    : 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.';
+  list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text }];
 } else {
   list = [];
 }

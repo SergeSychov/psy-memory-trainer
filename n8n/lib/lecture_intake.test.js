@@ -191,14 +191,22 @@ test('course index out of range -> stale button, session kept', () => {
   assert.match(r.outgoing[0].text, /устарела/);
 });
 
-test('new course: button -> title prompt -> title accepted -> await_source', () => {
+test('new course: button -> title prompt -> ensure_course -> await_source', () => {
   let r = run(null, cmd('new'));
   r = run(r.session, btn(BTN.NEW_COURSE));
   assert.equal(r.session.step, 'new_course_title');
   r = run(r.session, text('  Моя   новая психология  '));
-  assert.equal(r.session.step, 'await_source');
+  assert.equal(r.session.step, 'new_course_title');
+  assert.equal(r.session.data.pending, 'ensure_course');
   assert.equal(r.session.data.new_course_title, 'Моя новая психология');
   assert.equal(r.session.data.course_id, null);
+  assert.deepEqual(r.effects, [{ type: 'ensure_course', title: 'Моя новая психология' }]);
+  assert.deepEqual(r.outgoing, []);
+  r = onEffectResult(r.session, { type: 'ensure_course', ok: true, course_id: 'course-new-1' }, ctx());
+  assert.equal(r.session.step, 'await_source');
+  assert.equal(r.session.data.course_id, 'course-new-1');
+  assert.equal(r.session.data.new_course_title, null);
+  assert.equal(r.session.data.created_new_course, true);
   assert.match(r.outgoing[0].text, /\(новый\)/);
 });
 
@@ -218,7 +226,34 @@ test('course title: angle brackets are stripped (no HTML injection)', () => {
   const base = run(run(null, cmd('new')).session, btn(BTN.NEW_COURSE)).session;
   const r = run(base, text('Курс <b>жирный</b>'));
   assert.equal(r.session.data.new_course_title, 'Курс bжирный/b');
-  assert.ok(!/[<>]/.test(allText(r)));
+  assert.equal(r.effects[0].type, 'ensure_course');
+  assert.equal(r.effects[0].title, 'Курс bжирный/b');
+  assert.ok(!/[<>]/.test(JSON.stringify(r.effects)));
+});
+
+test('new course + Drive link via entities: ensure → probe → extract (pdf)', () => {
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const clean = `https://drive.google.com/file/d/${id}/view?usp=sharing`;
+  let r = run(null, cmd('new'));
+  r = run(r.session, btn(BTN.NEW_COURSE));
+  r = run(r.session, text('test_course'));
+  assert.equal(r.effects[0].type, 'ensure_course');
+  r = onEffectResult(r.session, { type: 'ensure_course', ok: true, course_id: 'c-test' }, ctx());
+  assert.equal(r.session.step, 'await_source');
+  assert.equal(r.session.data.course_id, 'c-test');
+  r = run(r.session, { ...text(`\u200Bсмотри`), link_urls: [clean, clean] });
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.effects[0].source_kind, 'gdrive_public');
+  assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
+  r = onEffectResult(
+    r.session,
+    { type: 'probe_source', ok: true, resolved_kind: 'pdf', name: 'lec.pdf', size_bytes: 1004944, mime: 'application/octet-stream' },
+    ctx(),
+  );
+  assert.equal(r.effects[0].type, 'extract_text');
+  assert.equal(r.effects[0].kind, 'gdrive_public');
+  assert.equal(r.session.data.course_id, 'c-test');
+  assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
 });
 
 test('text instead of pressing a button in pick_course -> hint with buttons', () => {
@@ -1043,9 +1078,13 @@ test('a full happy path never leaks the user link and always produces valid mess
   };
   feed(step(session, cmd('new'), ctx()));
   feed(step(session, btn('new:newcourse'), ctx()));
-  feed(step(session, text('Моя психология'), ctx()));
-  let r = feed(step(session, text(SECRET_URL), ctx()));
+  let r = feed(step(session, text('Моя психология'), ctx()));
+  assert.equal(r.effects[0].type, 'ensure_course');
+  feed(onEffectResult(session, { type: 'ensure_course', ok: true, course_id: 'c-happy' }, ctx()));
+  r = feed(step(session, text(SECRET_URL), ctx()));
   r = feed(onEffectResult(session, { type: 'probe_source', ok: true, name: 'lecture.mp4', size_bytes: 1e8, duration_sec: 3000 }, ctx()));
+  assert.equal(r.effects[0].course_id, 'c-happy');
+  assert.equal(r.effects[0].new_course_title, null);
   r = feed(onEffectResult(session, { type: 'create_request', ok: true, request_id: 'r1', quota_remaining: 1 }, ctx()));
   r = feed(step(session, btn('new:ok'), ctx()));
   assert.equal(r.effects[0].type, 'confirm_request');

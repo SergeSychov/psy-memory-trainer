@@ -21,7 +21,7 @@
  *             active_request {request_id,status,queue_position}|null,
  *             to {channel, external_chat_id} }
  *
- * Effects:  create_request | probe_source | upload_inbox | extract_text |
+ * Effects:  ensure_course | create_request | probe_source | upload_inbox | extract_text |
  *           confirm_request | cancel_request | show_status
  *   extract_text (step 2c, PDF/DOCX/text-by-link, server side, no LLM/OCR):
  *     { type, resolved_kind, name, kind, url }  — by link (kind = yandex_public|gdrive_public|direct_url)
@@ -398,13 +398,15 @@ function fileClass(file) {
 // ---------------------------------------------------------------- the reducer
 
 function courseRef(data) {
-  return { course_id: data.course_id || null, new_course_title: data.new_course_title || null };
+  // After ensure_course the row already exists — only pass course_id.
+  if (data.course_id) return { course_id: data.course_id, new_course_title: null };
+  return { course_id: null, new_course_title: data.new_course_title || null };
 }
 
 function cardBase(data, extra) {
   return {
     course_title: data.course_title || data.new_course_title || null,
-    is_new_course: !data.course_id,
+    is_new_course: !!(data.created_new_course || (!data.course_id && data.new_course_title)),
     ...extra,
   };
 }
@@ -504,7 +506,49 @@ function handleCourseTitle(env) {
   if (hadUrl || title.includes('…') || len < LIMITS.course_title_min || len > LIMITS.course_title_max) {
     return result(sessionBump(env, {}), [mk(to, T.courseTitleBad, { buttons: [cancelRow()], expect: 'text' })], []);
   }
-  const next = sessionBump(env, { new_course_title: title, course_id: null, course_title: title }, 'await_source');
+  // Create the course row immediately; source prompt follows ensure_course success.
+  const next = sessionBump(
+    env,
+    {
+      new_course_title: title,
+      course_id: null,
+      course_title: title,
+      created_new_course: true,
+      pending: 'ensure_course',
+    },
+    'new_course_title',
+  );
+  return result(next, [], [{ type: 'ensure_course', title }]);
+}
+
+function onEnsureCourse(session, res, to) {
+  const data = session.data || {};
+  const title = data.course_title || data.new_course_title || '';
+  if (!res || !res.ok || !res.course_id) {
+    const next = {
+      ...session,
+      step: 'new_course_title',
+      data: { ...data, pending: null, course_id: null, created_new_course: false },
+    };
+    return result(next, [mk(to, errorText('bad_course'), { buttons: [cancelRow()], expect: 'text' })], []);
+  }
+  const courses = Array.isArray(data.courses) ? data.courses.slice() : [];
+  if (!courses.some((c) => c && c.id === res.course_id)) {
+    courses.push({ id: res.course_id, title });
+  }
+  const next = {
+    ...session,
+    step: 'await_source',
+    data: {
+      ...data,
+      pending: null,
+      course_id: res.course_id,
+      new_course_title: null,
+      course_title: title,
+      created_new_course: true,
+      courses,
+    },
+  };
   return result(next, [sourcePromptMessage(to, title, true)], []);
 }
 
@@ -602,9 +646,10 @@ function step(session, rawEvent, ctx = {}) {
     case 'pick_course':
       return bump(T.pressButtons, { buttons: courseButtons(live.data.courses || [], live.data.offset || 0), expect: null });
     case 'new_course_title':
+      if (live.data.pending === 'ensure_course') return result(live, [], []); // course insert in flight
       return event.kind === 'text' ? handleCourseTitle(env) : bump(T.courseTitleBad, { buttons: [cancelRow()], expect: 'text' });
     case 'await_source':
-      if (live.data.pending) return result(live, [], []); // probe/upload in flight
+      if (live.data.pending) return result(live, [], []); // probe/upload/extract in flight
       return event.kind === 'file' ? handleSourceFile(env) : handleSourceText(env);
     case 'confirm':
       return bump(T.pressConfirm, { buttons: [[{ id: BTN.OK, label: '▶ Начать' }, ...cancelRow()]], expect: null });
@@ -774,6 +819,7 @@ function onEffectResult(session, res, ctx = {}) {
   if (!session || !session.data || !to) return stray(session, res);
 
   const pending = session.data.pending;
+  if (res.type === 'ensure_course' && pending === 'ensure_course') return onEnsureCourse(session, res, to);
   if (res.type === 'probe_source' && pending === 'probe') return onProbe(session, res, to);
   if (res.type === 'upload_inbox' && pending === 'upload') return onUpload(session, res, to);
   if (res.type === 'extract_text' && pending === 'extract') return onExtract(session, res, to);
