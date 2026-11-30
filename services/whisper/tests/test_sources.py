@@ -42,6 +42,7 @@ RESOLVE = {
     "mixed.test": ["127.0.0.1", "10.0.0.5"],
     # Google's download CDN host after 303 from drive.google.com/uc
     "drive.usercontent.google.com": ["127.0.0.1"],
+    "docs.google.com": ["127.0.0.1"],
 }
 
 
@@ -186,6 +187,7 @@ def web(monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setenv("SOURCE_GDRIVE_BASE", f"http://ok.test:{state['port']}")
+    monkeypatch.setenv("SOURCE_GDOCS_BASE", f"http://ok.test:{state['port']}")
     monkeypatch.setenv("SOURCE_YANDEX_API_BASE", f"http://ok.test:{state['port']}")
     yield state
     server.shutdown()
@@ -329,16 +331,25 @@ def test_probe_gdrive_not_public_and_missing(client, web, policy):
     "url",
     [
         "https://drive.google.com/drive/folders/folderid0001",
-        "https://docs.google.com/document/d/docid00000001/edit",
         "https://drive.google.com/file/d/short/view",
         "http://drive.google.com/file/d/publicfile1/view",
         "https://evil.example.com/file/d/publicfile1/view",
+        "https://docs.google.com/document/d/short/edit",  # id too short
     ],
 )
 def test_probe_gdrive_unsupported_links(client, web, policy, url):
     response = probe(client, "gdrive_public", url)
     assert response.status_code == 400
     assert response.json() == {"error": "unsupported_link"}
+
+
+def test_gdocs_document_id_accepts_rtpof_and_u_prefix():
+    assert sources.gdocs_document_id(
+        "https://docs.google.com/document/d/docid00000001/edit?rtpof=true&sd=true"
+    ) == "docid00000001"
+    assert sources.gdocs_document_id(
+        "https://docs.google.com/document/u/0/d/docid00000001/view"
+    ) == "docid00000001"
 
 
 def test_probe_yandex(client, web, policy, monkeypatch):
