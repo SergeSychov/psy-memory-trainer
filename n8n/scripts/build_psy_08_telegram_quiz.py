@@ -373,14 +373,15 @@ const DEFAULT_EXT = { voice: 'ogg', audio: 'mp3', video: 'mp4', document: 'bin' 
 const TEXT_EXT = ['txt', 'md', 'markdown'];
 const TEXT_MIME = ['text/plain', 'text/markdown', 'text/x-markdown'];
 const DOC_EXT = ['pdf', 'docx'];
-const DOC_MIME = {{
+// NORMALIZE_JS is an r-string: use single braces ({{ would stay literal and break JS).
+const DOC_MIME = {
   'application/pdf': 'pdf',
   'application/x-pdf': 'pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-}};
+};
 const MEDIA_EXT = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wma', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3gp'];
 /** Same acceptance as lecture_intake.fileClass — refuse .doc/msword/etc before getFile. */
-function isAcceptedChatFile(f) {{
+function isAcceptedChatFile(f) {
   if (!f) return false;
   const ext = String(f.ext || '').toLowerCase();
   const mime = String(f.mime || '').toLowerCase();
@@ -389,7 +390,7 @@ function isAcceptedChatFile(f) {{
   if (f.kind === 'audio' || f.kind === 'video') return true;
   if (mime.startsWith('audio/') || mime.startsWith('video/') || MEDIA_EXT.includes(ext)) return true;
   return false;
-}}
+}
 const updateId = raw.update_id != null ? String(raw.update_id) : null;
 const msgId = msg && msg.message_id != null ? String(msg.message_id) : null;
 const chatIdStr = chat.id != null ? String(chat.id) : from.id != null ? String(from.id) : null;
