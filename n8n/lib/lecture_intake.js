@@ -599,8 +599,10 @@ function handleSourceText(env) {
     if (cls.error) {
       return result(sessionBump(env, {}), [mk(to, errorText(cls.error), { buttons: [cancelRow()], expect: 'link' })], []);
     }
-    const outgoing = [mk(to, T.checkingLink)];
-    if (urls.length > 1) outgoing.unshift(mk(to, T.multipleLinks));
+    // Do not emit «Проверяю ссылку…» here: psy_09 buffers all outgoing until the card,
+    // and parallel Telegram outs can deliver it after «Всё проверено». Probe is awaited
+    // in the same run (usually seconds). Warn about extras only when dedup left >1.
+    const outgoing = urls.length > 1 ? [mk(to, T.multipleLinks)] : [];
     const next = sessionBump(env, { pending: 'probe', source: { kind: cls.kind, url: cls.canonical } });
     return result(next, outgoing, [{ type: 'probe_source', source_kind: cls.kind, url: cls.canonical, maybe_folder: !!cls.maybe_folder }]);
   }

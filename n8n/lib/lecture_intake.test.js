@@ -291,12 +291,13 @@ test('Drive link with ZWSP / entity link_urls still probes in await_source', () 
   assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
 });
 
-test('link in await_source -> probe_source effect, nothing sent to the user but a progress note', () => {
+test('link in await_source -> probe_source effect without «Проверяю ссылку» (avoids card reordering)', () => {
   const r = run(toAwaitSource(), text('вот: https://yadi.sk/i/AbCdEf123_-x спасибо'));
   assert.equal(r.session.step, 'await_source');
   assert.equal(r.session.data.pending, 'probe');
   assert.deepEqual(r.effects, [{ type: 'probe_source', source_kind: 'yandex_public', url: 'https://yadi.sk/i/AbCdEf123_-x', maybe_folder: false }]);
-  assert.match(allText(r), /Проверяю ссылку/);
+  assert.deepEqual(r.outgoing, []);
+  assert.doesNotMatch(allText(r), /Проверяю ссылку/);
   assert.ok(!allText(r).includes('yadi.sk'));
 });
 
@@ -304,6 +305,17 @@ test('several links: first is used and the user is told', () => {
   const r = run(toAwaitSource(), text('https://example.com/a.mp4 и https://example.org/b.mp4'));
   assert.equal(r.effects[0].url, 'https://example.com/a.mp4');
   assert.match(allText(r), /несколько ссылок/);
+});
+
+test('one Docs link via entity + text is not «несколько ссылок»', () => {
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const a = `https://docs.google.com/document/d/${id}/edit?usp=sharing&rtpof=true&sd=true`;
+  const b = `https://docs.google.com/document/d/${id}/edit`;
+  const r = run(toAwaitSource(), { ...text(`смотрите ${a}`), link_urls: [a, b, a] });
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.effects[0].url, `https://docs.google.com/document/d/${id}/edit`);
+  assert.doesNotMatch(allText(r), /несколько ссылок/);
+  assert.doesNotMatch(allText(r), /Проверяю ссылку/);
 });
 
 test('unsupported / dangerous links get a human error without echoing the link', () => {
@@ -405,7 +417,7 @@ test('chat files disabled: link after file refuse still probes', () => {
   r = run(r.session, text('https://yadi.sk/i/AbCdEf123_-x'));
   assert.equal(r.effects[0].type, 'probe_source');
   assert.equal(r.session.step, 'await_source');
-  assert.match(allText(r), /Проверяю ссылку/);
+  assert.doesNotMatch(allText(r), /Проверяю ссылку/);
 });
 
 test('chat file <= chat_file_max_bytes -> upload_inbox effect', () => {
@@ -713,7 +725,7 @@ test('drive folder refuses; Docs document probes; Sheets → unsupported_format'
   assert.equal(doc.effects[0].type, 'probe_source');
   assert.equal(doc.effects[0].source_kind, 'gdrive_public');
   assert.equal(doc.effects[0].url, 'https://docs.google.com/document/d/AbCdEfGhIjKlMnOp/edit');
-  assert.match(allText(doc), /Проверяю ссылку/);
+  assert.doesNotMatch(allText(doc), /Проверяю ссылку/);
   const sheet = run(s, text('https://docs.google.com/spreadsheets/d/AbCdEfGhIjKlMnOp/edit'));
   assert.deepEqual(sheet.effects, []);
   assert.equal(sheet.outgoing[0].text, ERROR_TEXTS.unsupported_format);

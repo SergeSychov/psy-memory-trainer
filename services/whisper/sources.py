@@ -133,6 +133,117 @@ def gdocs_document_id(url: str) -> str | None:
     return file_id
 
 
+_GDOCS_TITLE_SUFFIX = re.compile(
+    r"\s*[-–—]\s*(?:Google Docs|Документы Google)\s*$",
+    re.IGNORECASE,
+)
+_GDOCS_GENERIC_NAMES = frozenset(
+    {
+        "document",
+        "document.txt",
+        "document.docx",
+        "export",
+        "export.txt",
+        "export.docx",
+        "untitled",
+        "без названия",
+        "google docs",
+        "документы google",
+    }
+)
+_OG_TITLE_RE = re.compile(
+    rb'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']',
+    re.I,
+)
+_OG_TITLE_RE_ALT = re.compile(
+    rb'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:title["\']',
+    re.I,
+)
+_HTML_TITLE_RE = re.compile(rb"<title[^>]*>([^<]*)</title>", re.I)
+_GDOCS_TITLE_MAX = 80
+
+
+def clean_gdocs_title(name: str | None) -> str | None:
+    """Strip export extensions and « - Google Docs» / «- Документы Google»; drop generics."""
+    if not name or not isinstance(name, str):
+        return None
+    stem = name.rsplit("/", 1)[-1].strip()
+    lower = stem.lower()
+    for ext in (".txt", ".docx", ".doc", ".pdf"):
+        if lower.endswith(ext):
+            stem = stem[: -len(ext)].rstrip()
+            lower = stem.lower()
+            break
+    stem = _GDOCS_TITLE_SUFFIX.sub("", stem).strip()
+    if not stem or stem.lower() in _GDOCS_GENERIC_NAMES:
+        return None
+    cleaned = safe_http.clean_filename(stem)
+    if not cleaned or cleaned.lower() in _GDOCS_GENERIC_NAMES:
+        return None
+    return cleaned[:_GDOCS_TITLE_MAX]
+
+
+def title_from_text(text: str | None, limit: int = _GDOCS_TITLE_MAX) -> str | None:
+    if not text:
+        return None
+    for line in str(text).splitlines():
+        s = line.strip()
+        if s:
+            return s[:limit].rstrip()
+    return None
+
+
+def gdocs_title_from_html(html: bytes) -> str | None:
+    if not html:
+        return None
+    for pattern in (_OG_TITLE_RE, _OG_TITLE_RE_ALT, _HTML_TITLE_RE):
+        match = pattern.search(html)
+        if not match:
+            continue
+        raw = match.group(1)
+        try:
+            title = raw.decode("utf-8", "replace")
+        except Exception:
+            title = raw.decode("latin-1", "replace")
+        title = (
+            title.replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&#39;", "'")
+            .replace("&quot;", '"')
+        )
+        cleaned = clean_gdocs_title(title)
+        if cleaned:
+            return cleaned
+    return None
+
+
+def improve_doc_name(name: str | None, text: str | None = None) -> str | None:
+    cleaned = clean_gdocs_title(name)
+    if cleaned:
+        return cleaned
+    fallback = title_from_text(text)
+    if fallback:
+        return safe_http.clean_filename(fallback)[:_GDOCS_TITLE_MAX] or fallback[:_GDOCS_TITLE_MAX]
+    return name
+
+
+def _fetch_gdocs_html_title(
+    doc_id: str, cfg: SourceConfig, policy: Policy, deadline: float | None
+) -> str | None:
+    """Best-effort title from /edit HTML (og:title / <title>). Never follows page links."""
+    url = f"{cfg.gdocs_base}/document/d/{urllib.parse.quote(doc_id)}/edit"
+    try:
+        resp = safe_http.open_url(url, policy, timeout=cfg.timeout_sec, deadline=deadline)
+    except SourceError:
+        return None
+    try:
+        head = _read_head(resp, 64 * 1024)
+    finally:
+        resp.close()
+    return gdocs_title_from_html(head)
+
+
 def yandex_public_key(url: str) -> str:
     parts = urllib.parse.urlsplit(url.strip())
     host = (parts.hostname or "").lower()
@@ -238,10 +349,12 @@ def _open_gdocs(doc_id: str, cfg: SourceConfig, policy: Policy, deadline: float 
 
     URL собираем сами: только /document/d/<id>/export?format=… на cfg.gdocs_base.
     Приватный / HTML / 403 → not_public (не unsupported_link).
+    Имя: Content-Disposition → HTML title/og:title → запасной document.txt|docx.
     """
     base = f"{cfg.gdocs_base}/document/d/{urllib.parse.quote(doc_id)}/export"
     last_not_public: SourceError | None = None
-    for fmt, name, kind_hint, mime_hint in (
+    html_title: str | None | bool = False  # False = not tried yet
+    for fmt, fallback_name, kind_hint, mime_hint in (
         ("txt", "document.txt", "text", "text/plain"),
         ("docx", "document.docx", None, documents.DOCX_MIME),
     ):
@@ -259,7 +372,12 @@ def _open_gdocs(doc_id: str, cfg: SourceConfig, policy: Policy, deadline: float 
             resp.close()
             last_not_public = SourceError("not_public", 403, "gdocs_html")
             continue
-        return Opened(resp, name=name, mime=mime_hint, kind_hint=kind_hint)
+        title = clean_gdocs_title(resp.filename())
+        if not title:
+            if html_title is False:
+                html_title = _fetch_gdocs_html_title(doc_id, cfg, policy, deadline)
+            title = html_title if isinstance(html_title, str) else None
+        return Opened(resp, name=title or fallback_name, mime=mime_hint, kind_hint=kind_hint)
     if last_not_public is not None:
         raise last_not_public
     raise SourceError("not_public", 403, "gdocs_export_denied")
@@ -311,6 +429,8 @@ def open_source(kind: str, url: str, cfg: SourceConfig, policy: Policy, deadline
 
 def describe(opened: Opened) -> dict[str, object]:
     resp = opened.resp
+    # Prefer opened.name (Docs sets a cleaned title in _open_gdocs); do not strip
+    # extensions from Drive/direct files here — that would turn x.pdf into x.
     name = opened.name or resp.filename() or _name_from_url(resp.url)
     header_mime = resp.content_type
     mime = header_mime if header_mime not in GENERIC_MIME else (opened.mime or header_mime)

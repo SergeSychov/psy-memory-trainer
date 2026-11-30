@@ -327,16 +327,25 @@ function entityLinkUrls(message, rawText) {
   const ents = (message && Array.isArray(message.entities) ? message.entities : [])
     .concat(message && Array.isArray(message.caption_entities) ? message.caption_entities : []);
   const out = [];
+  const seen = new Set();
+  const push = (u) => {
+    const s = String(u || '').trim();
+    if (!s) return;
+    const key = s.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(s);
+  };
   for (const e of ents) {
     if (!e || e.offset == null || e.length == null) continue;
     if (e.type === 'url') {
-      out.push(String(rawText).substring(e.offset, e.offset + e.length));
+      push(String(rawText).substring(e.offset, e.offset + e.length));
     } else if (e.type === 'text_link' && e.url) {
-      out.push(String(e.url));
+      push(String(e.url));
     }
   }
   if (message && message.link_preview_options && message.link_preview_options.url) {
-    out.push(String(message.link_preview_options.url));
+    push(String(message.link_preview_options.url));
   }
   return out;
 }
@@ -1116,6 +1125,12 @@ if (Array.isArray(res.outgoing) && res.outgoing.length) {
 } else {
   list = [];
 }
+// Progress / hints (no buttons) before interactive cards — Telegram outs may fan out in parallel.
+list = list.slice().sort((a, b) => {
+  const ab = Array.isArray(a && a.buttons) && a.buttons.length ? 1 : 0;
+  const bb = Array.isArray(b && b.buttons) && b.buttons.length ? 1 : 0;
+  return ab - bb;
+});
 const out = [];
 for (const m of list) {
   if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;

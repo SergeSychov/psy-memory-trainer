@@ -143,6 +143,16 @@ test('collectSourceUrls: entities first, then text; dedupe', () => {
   assert.equal(urls[0], u);
 });
 
+test('collectSourceUrls: Docs entity + text variants collapse by canonical', () => {
+  const { collectSourceUrls } = require('./source_links');
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const a = `https://docs.google.com/document/d/${id}/edit?usp=sharing&rtpof=true&sd=true`;
+  const b = `https://docs.google.com/document/d/${id}/edit`;
+  const urls = collectSourceUrls(`смотрите ${a}`, [a, b, a]);
+  assert.equal(urls.length, 1);
+  assert.equal(classifySource(urls[0]).canonical, `https://docs.google.com/document/d/${id}/edit`);
+});
+
 test('gdrive: folders get their own code (folder), not unsupported_link', () => {
   for (const u of [`https://drive.google.com/drive/folders/${GID}`, `https://drive.google.com/drive/u/0/folders/${GID}?usp=sharing`]) {
     const r = classifySource(u);

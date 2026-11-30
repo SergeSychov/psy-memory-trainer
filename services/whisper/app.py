@@ -1329,6 +1329,7 @@ def source_extract_text_route(body: SourceProbeRequest) -> dict[str, object]:
             result = documents.extract_file(src, str(kind))
         except safe_http.SourceError as exc:
             raise HTTPException(exc.status, exc.code) from None
+        name = sources.improve_doc_name(name, result.get("text") if isinstance(result, dict) else None)
         log.info(
             "source extract-text tag=%s kind=%s chars=%s pages=%s elapsed=%.3f",
             path_tag(src),

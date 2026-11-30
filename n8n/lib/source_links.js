@@ -184,6 +184,8 @@ function extractUrls(text) {
 
 /**
  * Merge adapter-provided link URLs (e.g. Telegram entities) with links found in text.
+ * Dedup by classifySource().canonical so entity url + same link in text count as one
+ * (query/ZWSP/`link_preview_options` variants collapse).
  * @param {string} text
  * @param {string[]|null|undefined} linkUrls
  * @returns {string[]}
@@ -193,8 +195,12 @@ function collectSourceUrls(text, linkUrls) {
   const seen = new Set();
   const add = (raw) => {
     const n = normalizeLinkText(raw);
-    if (!n || n.length > LIMITS.url_max_length || seen.has(n)) return;
-    seen.add(n);
+    if (!n || n.length > LIMITS.url_max_length) return;
+    // classifySource is a function declaration below — hoisted in this module scope.
+    const cls = classifySource(n);
+    const key = (cls && cls.canonical) || `raw:${n.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
     out.push(n);
   };
   if (Array.isArray(linkUrls)) {

@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import pytest
 
@@ -203,25 +203,54 @@ class DocHandler(BaseHTTPRequestHandler):
             return self._send(200, ("Заметки лекции. " * 20).encode("utf-8"), "text/plain; charset=utf-8")
         if path == "/bomb.docx":
             return self._send(200, make_zip({"word/document.xml": b"\0" * (6 * 1024 * 1024)}), DOCX_MIME)
-        # Google Docs export: /document/d/<id>/export?format=txt|docx
-        if path.startswith("/document/d/") and path.endswith("/export"):
-            doc_id = path.split("/")[3]
-            fmt = (qs.get("format") or [""])[0]
-            if doc_id == "publicdoc01":
-                if fmt == "txt":
-                    return self._send(200, ("Лекция из Docs. " * 40).encode("utf-8"), "text/plain; charset=utf-8")
-                if fmt == "docx":
-                    return self._send(200, DOCX_BYTES, DOCX_MIME)
-            if doc_id == "docxonly01":
-                if fmt == "txt":
-                    return self._send(403, b"denied", "text/plain")
-                if fmt == "docx":
-                    return self._send(200, DOCX_BYTES, DOCX_MIME)
-            if doc_id == "forbidden01":
-                return self._send(403, b"forbidden", "text/html")
-            if doc_id == "htmlonly01":
-                return self._send(200, b"<html>Sign in</html>", "text/html; charset=utf-8")
-            return self._send(404, b"nf", "text/plain")
+        # Google Docs: /document/d/<id>/edit (title) and /export?format=txt|docx
+        if path.startswith("/document/d/"):
+            parts = path.split("/")
+            doc_id = parts[3] if len(parts) > 3 else ""
+            if path.endswith("/edit"):
+                if doc_id == "publicdoc01":
+                    html = (
+                        "<html><head>"
+                        '<meta property="og:title" content="Лекция из Docs - Google Docs">'
+                        "<title>Лекция из Docs - Google Docs</title>"
+                        "</head><body></body></html>"
+                    ).encode("utf-8")
+                    return self._send(200, html, "text/html; charset=utf-8")
+                if doc_id == "dispdoc0001":
+                    return self._send(200, b"<html><title>Ignored - Google Docs</title></html>", "text/html")
+                return self._send(404, b"nf", "text/plain")
+            if path.endswith("/export"):
+                fmt = (qs.get("format") or [""])[0]
+                if doc_id == "publicdoc01":
+                    if fmt == "txt":
+                        return self._send(
+                            200, ("Лекция из Docs. " * 40).encode("utf-8"), "text/plain; charset=utf-8"
+                        )
+                    if fmt == "docx":
+                        return self._send(200, DOCX_BYTES, DOCX_MIME)
+                if doc_id == "dispdoc0001":
+                    if fmt == "txt":
+                        fname = quote("Введение в память - Google Docs.txt", safe="")
+                        return self._send(
+                            200,
+                            ("Текст с disposition. " * 40).encode("utf-8"),
+                            "text/plain; charset=utf-8",
+                            {
+                                "Content-Disposition": (
+                                    f"attachment; filename*=UTF-8''{fname}"
+                                )
+                            },
+                        )
+                if doc_id == "docxonly01":
+                    if fmt == "txt":
+                        return self._send(403, b"denied", "text/plain")
+                    if fmt == "docx":
+                        return self._send(200, DOCX_BYTES, DOCX_MIME)
+                if doc_id == "forbidden01":
+                    return self._send(403, b"forbidden", "text/html")
+                if doc_id == "htmlonly01":
+                    return self._send(200, b"<html>Sign in</html>", "text/html; charset=utf-8")
+                return self._send(404, b"nf", "text/plain")
         return self._send(404, b"nf", "text/plain")
 
 
@@ -245,6 +274,7 @@ GDRIVE_LINK = "https://drive.google.com/file/d/publicfile1/view?usp=sharing"
 # Id with `_` + 303 to drive.usercontent.google.com (octet-stream, no disposition, %PDF- body).
 GDRIVE_UNDERSCORE_LINK = "https://drive.google.com/file/d/public_file1/view?usp=sharing"
 GDOCS_LINK = "https://docs.google.com/document/d/publicdoc01/edit?usp=sharing&rtpof=true&sd=true"
+GDOCS_DISP_LINK = "https://docs.google.com/document/d/dispdoc0001/edit"
 GDOCS_DOCX_ONLY = "https://docs.google.com/document/u/0/d/docxonly01/edit"
 GDOCS_FORBIDDEN = "https://docs.google.com/document/d/forbidden01/edit"
 GDOCS_HTML = "https://docs.google.com/document/d/htmlonly01/view"
@@ -328,6 +358,22 @@ def test_gdocs_document_id_shapes():
     assert err.value.code == "unsupported_link"
 
 
+def test_clean_gdocs_title_and_improve_doc_name():
+    assert sources.clean_gdocs_title("Лекция 01 - Google Docs.txt") == "Лекция 01"
+    assert sources.clean_gdocs_title("Тема — Документы Google") == "Тема"
+    assert sources.clean_gdocs_title("document.txt") is None
+    assert sources.clean_gdocs_title("Untitled") is None
+    assert sources.title_from_text("\n\n  Первая строка лекции  \nвторая") == "Первая строка лекции"
+    assert sources.gdocs_title_from_html(
+        (
+            '<html><head><meta property="og:title" content="Ог Title - Google Docs">'
+            "<title>Other</title></head></html>"
+        ).encode("utf-8")
+    ) == "Ог Title"
+    assert sources.improve_doc_name("document.txt", "Заголовок из текста\nтело") == "Заголовок из текста"
+    assert sources.improve_doc_name("Реальная тема - Google Docs.docx", "игнор") == "Реальная тема"
+
+
 def test_probe_gdocs_export_txt(client, docweb, policy, monkeypatch):
     def boom(**_k):
         raise AssertionError("ffprobe не должен запускаться для Docs txt")
@@ -337,7 +383,19 @@ def test_probe_gdocs_export_txt(client, docweb, policy, monkeypatch):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["resolved_kind"] == "text"
-    assert body["name"] == "document.txt"
+    assert body["name"] == "Лекция из Docs"
+
+
+def test_probe_gdocs_title_from_disposition(client, docweb, policy, monkeypatch):
+    def boom(**_k):
+        raise AssertionError("ffprobe не должен запускаться для Docs txt")
+
+    monkeypatch.setattr(sources, "ffprobe_json", boom)
+    response = client.post(
+        "/source/probe", json={"kind": "gdrive_public", "url": GDOCS_DISP_LINK}, headers=AUTH
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == "Введение в память"
 
 
 def test_probe_gdocs_export_falls_back_to_docx(client, docweb, policy, monkeypatch):
@@ -365,6 +423,7 @@ def test_extract_gdocs_txt(client, docweb, policy, data_dir):
     body = response.json()
     assert body["resolved_kind"] == "text"
     assert "Лекция из Docs" in body["text"]
+    assert body["name"] == "Лекция из Docs"
 
 
 def test_probe_gdrive_pdf_without_ffprobe(client, docweb, policy, monkeypatch):
