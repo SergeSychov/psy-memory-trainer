@@ -363,6 +363,7 @@ def test_clean_gdocs_title_and_improve_doc_name():
     assert sources.clean_gdocs_title("Тема — Документы Google") == "Тема"
     assert sources.clean_gdocs_title("document.txt") is None
     assert sources.clean_gdocs_title("Untitled") is None
+    assert sources.clean_gdocs_title("x.pdf") == "x.pdf"  # Drive/direct: keep extension
     assert sources.title_from_text("\n\n  Первая строка лекции  \nвторая") == "Первая строка лекции"
     assert sources.gdocs_title_from_html(
         (
@@ -372,6 +373,7 @@ def test_clean_gdocs_title_and_improve_doc_name():
     ) == "Ог Title"
     assert sources.improve_doc_name("document.txt", "Заголовок из текста\nтело") == "Заголовок из текста"
     assert sources.improve_doc_name("Реальная тема - Google Docs.docx", "игнор") == "Реальная тема"
+    assert sources.improve_doc_name("x.pdf", "игнор") == "x.pdf"
 
 
 def test_probe_gdocs_export_txt(client, docweb, policy, monkeypatch):
