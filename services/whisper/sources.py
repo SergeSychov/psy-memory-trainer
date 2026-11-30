@@ -166,30 +166,28 @@ _GDOCS_TITLE_MAX = 80
 def clean_gdocs_title(name: str | None) -> str | None:
     """Strip « - Google Docs» / «- Документы Google»; drop generic export names.
 
-    Export extensions (.txt/.docx/.pdf) are removed only when a Docs suffix was
-    present or the stem is a known generic (`document`, `untitled`, …). Plain
-    Drive/direct names like `x.pdf` are left intact.
+    Docs suffix is matched on the basename without export extension (suffix often
+    sits before `.txt`). Plain Drive/direct names like `x.pdf` keep the extension.
     """
     if not name or not isinstance(name, str):
         return None
     stem = name.rsplit("/", 1)[-1].strip()
     if not stem:
         return None
-    had_docs_suffix = bool(_GDOCS_TITLE_SUFFIX.search(stem))
-    stem = _GDOCS_TITLE_SUFFIX.sub("", stem).strip()
     lower = stem.lower()
+    base = stem
     for ext in (".txt", ".docx", ".doc", ".pdf"):
-        if not lower.endswith(ext):
-            continue
-        base = stem[: -len(ext)].rstrip()
-        base_l = base.lower()
-        if had_docs_suffix or base_l in _GDOCS_GENERIC_NAMES or lower in _GDOCS_GENERIC_NAMES:
-            stem = base
-            lower = stem.lower()
-        break
-    if not stem or lower in _GDOCS_GENERIC_NAMES:
+        if lower.endswith(ext):
+            base = stem[: -len(ext)].rstrip()
+            break
+    had_docs_suffix = bool(_GDOCS_TITLE_SUFFIX.search(base))
+    base = _GDOCS_TITLE_SUFFIX.sub("", base).strip()
+    base_l = base.lower()
+    if not base or base_l in _GDOCS_GENERIC_NAMES or lower in _GDOCS_GENERIC_NAMES:
         return None
-    cleaned = safe_http.clean_filename(stem)
+    # Docs-suffixed export → title without extension; otherwise keep original stem.
+    out = base if had_docs_suffix else stem
+    cleaned = safe_http.clean_filename(out)
     if not cleaned or cleaned.lower() in _GDOCS_GENERIC_NAMES:
         return None
     return cleaned[:_GDOCS_TITLE_MAX]
