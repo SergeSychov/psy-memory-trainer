@@ -136,12 +136,15 @@ const ERROR_TEXTS = Object.freeze({
   unsupported_format:
     'Старый формат .doc не поддерживается — сохраните как .docx или PDF, или пришлите ссылкой',
   folder: 'По этой ссылке открывается папка. Нужна ссылка на один файл: откройте сам файл и скопируйте ссылку на него.',
-  google_doc:
-    'Документы и таблицы Google в таком виде не принимаю. Скачайте лекцию файлом PDF, DOCX или .txt и пришлите ссылку на файл или сам файл.',
+  google_doc: LIMITS.chat_files_enabled
+    ? 'Документы и таблицы Google в таком виде не принимаю. Скачайте лекцию файлом PDF, DOCX или .txt и пришлите ссылку на файл или сам файл.'
+    : 'Документы и таблицы Google в таком виде не принимаю. Скачайте лекцию файлом PDF, DOCX или .txt и пришлите ссылку на файл.',
   pdf_scanned:
     'Похоже, это скан: в файле нет текстового слоя, а картинки я пока не распознаю. Пришлите PDF с выделяемым текстом, DOCX или текст лекции.',
   too_long_text: `Текст слишком длинный: больше ${LIMITS.text_max_chars} символов (или ${LIMITS.doc_max_pages} страниц). Разбейте материал на главы и добавьте по одной лекции — автоматически я его не нарезаю.`,
-  too_large: `Файл слишком большой: аудио и видео по ссылке — до ${LINK_GB} ГБ, PDF и DOCX по ссылке — до ${DOC_LINK_MB} МБ, из чата — до ${CHAT_KB} КБ.`,
+  too_large: LIMITS.chat_files_enabled
+    ? `Файл слишком большой: аудио и видео по ссылке — до ${LINK_GB} ГБ, PDF и DOCX по ссылке — до ${DOC_LINK_MB} МБ, из чата — до ${CHAT_KB} КБ.`
+    : `Файл слишком большой: аудио и видео по ссылке — до ${LINK_GB} ГБ, PDF и DOCX по ссылке — до ${DOC_LINK_MB} МБ.`,
   too_long: `Запись длиннее ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}: такие пока не обрабатываем. Разделите запись на части и добавьте их по отдельности.`,
   download_failed:
     'Не удалось скачать файл по ссылке. Проверьте, что ссылка открывается без входа в аккаунт, и попробуйте ещё раз чуть позже.',
@@ -199,13 +202,20 @@ const T = Object.freeze({
   checkingLink: 'Проверяю ссылку, это займёт несколько секунд…',
   multipleLinks: 'В сообщении несколько ссылок — беру первую, остальные пропускаю.',
   uploadingFile: 'Принимаю файл, это займёт несколько секунд…',
-  // Size lives in LIMITS; this phrase stays free of a hardcoded number.
+  // Chat uploads disabled (LIMITS.chat_files_enabled); session stays on await_source.
+  chatFilesDisabled:
+    'Файлы через чат пока не принимаю. Загрузите файл на Google Диск или Яндекс Диск (доступ по ссылке) и пришлите ссылку — или пришлите текст лекции сообщением',
+  // Size lives in LIMITS; this phrase stays free of a hardcoded number (used when chat_files_enabled).
   fileTooBig:
     'Файл великоват для загрузки через чат. Загрузите его на Google Диск или Яндекс Диск (доступ по ссылке) и пришлите ссылку',
-  fileUnsupported: `Такой файл не подходит. Пришлите небольшим файлом (до ${CHAT_KB} КБ) аудио, видео, .txt/.md, PDF или DOCX (не скан и не целую книгу сверх лимита); больше — ссылкой на Диск; либо сам текст лекции. Старый Word (.doc) не читаю.`,
-  needSource: `Не вижу ссылки. Пришлите ссылку на файл, небольшим файлом (до ${CHAT_KB} КБ) или текст лекции — не короче ${LIMITS.text_min_chars} символов.`,
+  fileUnsupported: LIMITS.chat_files_enabled
+    ? `Такой файл не подходит. Пришлите небольшим файлом (до ${CHAT_KB} КБ) аудио, видео, .txt/.md, PDF или DOCX (не скан и не целую книгу сверх лимита); больше — ссылкой на Диск; либо сам текст лекции. Старый Word (.doc) не читаю.`
+    : 'Такой файл не подходит. Пришлите ссылку на Google Диск или Яндекс Диск (доступ по ссылке) либо текст лекции сообщением.',
+  needSource: LIMITS.chat_files_enabled
+    ? `Не вижу ссылки. Пришлите ссылку на файл, небольшим файлом (до ${CHAT_KB} КБ) или текст лекции — не короче ${LIMITS.text_min_chars} символов.`
+    : `Не вижу ссылки. Пришлите ссылку на файл или текст лекции сообщением — не короче ${LIMITS.text_min_chars} символов.`,
   textTooShort: (n) =>
-    `Текста маловато: ${n} ${plural(n, 'символ', 'символа', 'символов')}, а для лекции нужно не меньше ${LIMITS.text_min_chars}. Пришлите ссылку, файл или текст подлиннее.`,
+    `Текста маловато: ${n} ${plural(n, 'символ', 'символа', 'символов')}, а для лекции нужно не меньше ${LIMITS.text_min_chars}. Пришлите ссылку или текст подлиннее.`,
   textTooLong: ERROR_TEXTS.too_long_text,
   queued: (pos) =>
     `Лекция принята и поставлена в очередь.${pos > 0 ? ` Перед вами: ${pos}.` : ''} Я напишу, когда она будет готова. Квота спишется, только если обработка завершится успешно. Статус — /status.`,
@@ -270,11 +280,20 @@ function sourcePromptMessage(to, courseTitle, isNew) {
     `Курс: «${courseTitle}»${isNew ? ' (новый)' : ''}.`,
     'Пришлите лекцию одним из способов:',
     '• ссылкой на файл: публичная ссылка Яндекс Диска или Google Диска («доступ по ссылке») либо прямая https-ссылка;',
-    `• небольшим файлом (до ${CHAT_KB} КБ); больше — ссылкой на Диск;`,
-    `• документом PDF или DOCX: ссылкой (до ${DOC_LINK_MB} МБ) или небольшим файлом (до ${CHAT_KB} КБ), только с текстом — не скан, не целая книга (до ${LIMITS.text_max_chars} символов);`,
-    `• текстом лекции (от ${LIMITS.text_min_chars} символов): сообщением или файлом .txt/.md.`,
-    `Длительность записи — не больше ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}.`,
   ];
+  if (LIMITS.chat_files_enabled) {
+    lines.push(`• небольшим файлом (до ${CHAT_KB} КБ); больше — ссылкой на Диск;`);
+    lines.push(
+      `• документом PDF или DOCX: ссылкой (до ${DOC_LINK_MB} МБ) или небольшим файлом (до ${CHAT_KB} КБ), только с текстом — не скан, не целая книга (до ${LIMITS.text_max_chars} символов);`,
+    );
+    lines.push(`• текстом лекции (от ${LIMITS.text_min_chars} символов): сообщением или файлом .txt/.md.`);
+  } else {
+    lines.push(
+      `• документом PDF или DOCX: ссылкой (до ${DOC_LINK_MB} МБ), только с текстом — не скан, не целая книга (до ${LIMITS.text_max_chars} символов);`,
+    );
+    lines.push(`• текстом лекции (от ${LIMITS.text_min_chars} символов): сообщением.`);
+  }
+  lines.push(`Длительность записи — не больше ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}.`);
   return mk(to, lines.join('\n'), { buttons: [cancelRow()], expect: 'link' });
 }
 
@@ -591,10 +610,17 @@ function handleSourceText(env) {
   return result(sessionBump(env, {}), [mk(to, hint, { buttons: [cancelRow()], expect: 'link' })], []);
 }
 
+function chatFilesEnabled(ctx) {
+  if (ctx && typeof ctx.chat_files_enabled === 'boolean') return ctx.chat_files_enabled;
+  return !!LIMITS.chat_files_enabled;
+}
+
 function handleSourceFile(env) {
-  const { event, to } = env;
+  const { event, to, ctx } = env;
   const file = event.file;
   const retry = (text) => result(sessionBump(env, {}), [mk(to, text, { buttons: [cancelRow()], expect: 'link' })], []);
+  // Off until separate Telegram egress (option A); keep await_source so a link can follow.
+  if (!chatFilesEnabled(ctx)) return retry(T.chatFilesDisabled);
   const cls = fileClass(file);
   // Refuse unsupported formats (e.g. .doc / msword) before any download/upload effect.
   if (!cls) return retry(errorText('unsupported_format'));

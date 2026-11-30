@@ -51,6 +51,15 @@ function ctx(extra) {
   return { now: NOW, courses: COURSES, quota_remaining: 2, active_request: null, ...extra };
 }
 
+/** Override LIMITS.chat_files_enabled for upload-path tests (default is off). */
+function ctxFiles(extra) {
+  return ctx({ chat_files_enabled: true, ...extra });
+}
+
+function runFiles(session, event, c) {
+  return run(session, event, c || ctxFiles());
+}
+
 function allText(res) {
   return res.outgoing.map((m) => m.text).join('\n');
 }
@@ -180,7 +189,10 @@ test('pick existing course -> await_source with the source prompt', () => {
   assert.equal(r.session.step, 'await_source');
   assert.equal(r.session.data.course_id, COURSES[1].id);
   assert.match(r.outgoing[0].text, /Курс Б/);
-  assert.match(r.outgoing[0].text, new RegExp(`${Math.round(LIMITS.chat_file_max_bytes / 1024)} КБ`));
+  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.doesNotMatch(r.outgoing[0].text, /небольшим файлом|\d+\s*КБ/);
+  assert.match(r.outgoing[0].text, /ссылкой/);
+  assert.match(r.outgoing[0].text, /сообщением/);
   assert.match(r.outgoing[0].text, /2000/);
   assert.equal(r.outgoing[0].expect, 'link');
 });
@@ -365,18 +377,49 @@ test('probe file name containing a link is sanitised in the card', () => {
 
 // ----------------------------------------------------------- files
 
+test('chat files disabled: any chat media refused, no upload effect, await_source kept', () => {
+  assert.equal(LIMITS.chat_files_enabled, false);
+  for (const f of [
+    { kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 1000 },
+    { kind: 'audio', name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: 1000 },
+    { kind: 'video', name: 'lec.mp4', mime: 'video/mp4', size_bytes: 1000 },
+    { kind: 'audio', name: 'voice.ogg', mime: 'audio/ogg', size_bytes: 500 }, // Telegram voice → audio in Normalize
+    { kind: 'document', name: 'old.doc', mime: 'application/msword', size_bytes: 1000 },
+  ]) {
+    const r = run(toAwaitSource(), file(f));
+    assert.deepEqual(r.effects, [], f.name);
+    assert.equal(r.outgoing[0].text, T.chatFilesDisabled, f.name);
+    assert.match(r.outgoing[0].text, /Файлы через чат пока не принимаю/);
+    assert.match(r.outgoing[0].text, /Google Диск|Яндекс Диск/);
+    assert.match(r.outgoing[0].text, /ссылк/);
+    assert.match(r.outgoing[0].text, /текст лекции сообщением/);
+    assert.equal(r.session.step, 'await_source', f.name);
+    assert.equal(r.session.data.pending, null, f.name);
+  }
+});
+
+test('chat files disabled: link after file refuse still probes', () => {
+  let r = run(toAwaitSource(), file({ kind: 'document', name: 'a.pdf', mime: 'application/pdf', size_bytes: 2000 }));
+  assert.equal(r.outgoing[0].text, T.chatFilesDisabled);
+  assert.equal(r.session.step, 'await_source');
+  r = run(r.session, text('https://yadi.sk/i/AbCdEf123_-x'));
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.session.step, 'await_source');
+  assert.match(allText(r), /Проверяю ссылку/);
+});
+
 test('chat file <= chat_file_max_bytes -> upload_inbox effect', () => {
-  const r = run(toAwaitSource(), file({ name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: LIMITS.chat_file_max_bytes - 1 }));
+  const r = runFiles(toAwaitSource(), file({ name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: LIMITS.chat_file_max_bytes - 1 }));
   assert.equal(r.session.data.pending, 'upload');
   assert.equal(r.effects[0].type, 'upload_inbox');
   assert.equal(r.effects[0].file.ref, 'ref1');
   assert.equal(r.effects[0].as_text, false);
-  const exact = run(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes }));
+  const exact = runFiles(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes }));
   assert.equal(exact.effects[0].type, 'upload_inbox');
 });
 
 test('chat file > chat_file_max_bytes -> Disk link refusal, no effects, no quota side effects', () => {
-  const r = run(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes + 1 }));
+  const r = runFiles(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes + 1 }));
   assert.deepEqual(r.effects, []);
   assert.equal(r.outgoing[0].text, T.fileTooBig);
   assert.match(allText(r), /великоват/);
@@ -387,7 +430,7 @@ test('chat file > chat_file_max_bytes -> Disk link refusal, no effects, no quota
 });
 
 test('documents: audio/video accepted, text files as text, pdf/docx as document, others refused', () => {
-  const doc = (name, mime) => run(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 1000 }));
+  const doc = (name, mime) => runFiles(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 1000 }));
   assert.equal(doc('lec.m4a', 'application/octet-stream').effects[0].as_text, false);
   assert.equal(doc('x.bin', 'video/mp4').effects[0].type, 'upload_inbox');
   assert.equal(doc('notes.txt', 'text/plain').effects[0].as_text, true);
@@ -407,7 +450,7 @@ test('chat .doc / msword refused before upload effect (unsupported_format)', () 
     { kind: 'document', name: 'old.doc', mime: 'application/msword', size_bytes: 1000 },
     { kind: 'document', name: 'x.DOC', mime: '', size_bytes: 1000 },
   ]) {
-    const r = run(toAwaitSource(), file(f));
+    const r = runFiles(toAwaitSource(), file(f));
     assert.deepEqual(r.effects, []);
     assert.equal(r.outgoing[0].text, ERROR_TEXTS.unsupported_format);
     assert.match(r.outgoing[0].text, /Старый формат \.doc/);
@@ -442,7 +485,7 @@ test('chat pdf / docx (<= chat_file_max_bytes) -> upload_inbox as a file, never 
     ['lec.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
     ['LEC.DOCX', '', 'docx'],
   ]) {
-    const r = run(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 8 * 1024 }));
+    const r = runFiles(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 8 * 1024 }));
     assert.equal(r.effects.length, 1, name);
     assert.equal(r.effects[0].type, 'upload_inbox');
     assert.equal(r.effects[0].as_text, false);
@@ -451,23 +494,23 @@ test('chat pdf / docx (<= chat_file_max_bytes) -> upload_inbox as a file, never 
     assert.equal(r.session.data.upload_as_text, false);
     assert.equal(r.session.data.upload_doc, kind);
   }
-  const exact = run(toAwaitSource(), file({ name: 'a.pdf', size_bytes: LIMITS.chat_file_max_bytes }));
+  const exact = runFiles(toAwaitSource(), file({ name: 'a.pdf', size_bytes: LIMITS.chat_file_max_bytes }));
   assert.equal(exact.effects[0].type, 'upload_inbox');
   // media upload effects carry no document marker
-  const media = run(toAwaitSource(), file({ name: 'a.mp3', size_bytes: 10 }));
+  const media = runFiles(toAwaitSource(), file({ name: 'a.mp3', size_bytes: 10 }));
   assert.equal(media.effects[0].document, undefined);
 });
 
 test('chat pdf > chat_file_max_bytes -> Disk link refusal, no effects', () => {
-  const r = run(toAwaitSource(), file({ name: 'a.pdf', mime: 'application/pdf', size_bytes: LIMITS.chat_file_max_bytes + 1 }));
+  const r = runFiles(toAwaitSource(), file({ name: 'a.pdf', mime: 'application/pdf', size_bytes: LIMITS.chat_file_max_bytes + 1 }));
   assert.deepEqual(r.effects, []);
   assert.equal(r.outgoing[0].text, T.fileTooBig);
   assert.match(allText(r), /ссылк/);
 });
 
 test('upload ok (pdf) -> extract_text by inbox path, nothing created yet, no text decoded', () => {
-  let r = run(toAwaitSource(), file({ kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 5000 }));
-  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/tg_1_2.pdf', name: 'lec.pdf', size_bytes: 5000, mime: 'application/pdf' }, ctx());
+  let r = runFiles(toAwaitSource(), file({ kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 5000 }));
+  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/tg_1_2.pdf', name: 'lec.pdf', size_bytes: 5000, mime: 'application/pdf' }, ctxFiles());
   assert.equal(r.effects.length, 1);
   assert.deepEqual(r.effects[0], { type: 'extract_text', path: 'inbox/tg_1_2.pdf', resolved_kind: 'pdf', name: 'lec.pdf' });
   assert.equal(r.session.data.pending, 'extract');
@@ -480,19 +523,19 @@ test('upload ok (pdf) -> extract_text by inbox path, nothing created yet, no tex
 });
 
 test('upload ok (docx) -> extract_text; missing inbox_path -> telegram_file error', () => {
-  const s = run(toAwaitSource(), file({ kind: 'document', name: 'lec.docx', size_bytes: 5000 })).session;
-  const ok = onEffectResult(s, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/x.docx', name: 'lec.docx' }, ctx());
+  const s = runFiles(toAwaitSource(), file({ kind: 'document', name: 'lec.docx', size_bytes: 5000 })).session;
+  const ok = onEffectResult(s, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/x.docx', name: 'lec.docx' }, ctxFiles());
   assert.equal(ok.effects[0].type, 'extract_text');
   assert.equal(ok.effects[0].resolved_kind, 'docx');
-  const bad = onEffectResult(s, { type: 'upload_inbox', ok: true, name: 'lec.docx' }, ctx());
+  const bad = onEffectResult(s, { type: 'upload_inbox', ok: true, name: 'lec.docx' }, ctxFiles());
   assert.deepEqual(bad.effects, []);
   assert.equal(bad.outgoing[0].text, ERROR_TEXTS.telegram_file);
   assert.equal(bad.session.step, 'await_source');
 });
 
 test('upload_inbox ok:false (getFile/upload fail) -> telegram_file, not internal', () => {
-  const s = run(toAwaitSource(), file({ kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 5000 })).session;
-  const r = onEffectResult(s, { type: 'upload_inbox', ok: false, error: 'telegram_file' }, ctx());
+  const s = runFiles(toAwaitSource(), file({ kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 5000 })).session;
+  const r = onEffectResult(s, { type: 'upload_inbox', ok: false, error: 'telegram_file' }, ctxFiles());
   assert.deepEqual(r.effects, []);
   assert.equal(r.outgoing[0].text, ERROR_TEXTS.telegram_file);
   assert.match(ERROR_TEXTS.telegram_file, /Telegram/);
@@ -502,8 +545,8 @@ test('upload_inbox ok:false (getFile/upload fail) -> telegram_file, not internal
 });
 
 test('upload ok (txt) is still decoded by the adapter: no extract_text', () => {
-  const s = run(toAwaitSource(), file({ kind: 'document', name: 'n.txt', mime: 'text/plain', size_bytes: 3000 })).session;
-  const r = onEffectResult(s, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/n.txt', name: 'n.txt', text: TEXT_BODY }, ctx());
+  const s = runFiles(toAwaitSource(), file({ kind: 'document', name: 'n.txt', mime: 'text/plain', size_bytes: 3000 })).session;
+  const r = onEffectResult(s, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/n.txt', name: 'n.txt', text: TEXT_BODY }, ctxFiles());
   assert.equal(r.effects[0].type, 'create_request');
   assert.equal(r.effects[0].source_kind, 'text');
 });
@@ -579,14 +622,14 @@ test('probe -> extract -> create chain: link pdf ends in create_request source_k
 });
 
 test('upload -> extract -> create chain: chat docx ends in create_request source_kind=text', () => {
-  let r = run(toAwaitSource(), file({ kind: 'document', name: 'lec.docx', size_bytes: 9000 }));
-  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/tg_1_3.docx', name: 'lec.docx', size_bytes: 9000 }, ctx());
+  let r = runFiles(toAwaitSource(), file({ kind: 'document', name: 'lec.docx', size_bytes: 9000 }));
+  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/tg_1_3.docx', name: 'lec.docx', size_bytes: 9000 }, ctxFiles());
   assert.equal(r.effects[0].type, 'extract_text');
-  r = onEffectResult(r.session, { type: 'extract_text', ok: true, text: TEXT_BODY, pages: 4, resolved_kind: 'docx' }, ctx());
+  r = onEffectResult(r.session, { type: 'extract_text', ok: true, text: TEXT_BODY, pages: 4, resolved_kind: 'docx' }, ctxFiles());
   assert.equal(r.effects[0].type, 'create_request');
   assert.equal(r.effects[0].source_kind, 'text');
   assert.equal(r.effects[0].source.name, 'lec.docx'); // name falls back to the one known before extract
-  r = onEffectResult(r.session, { type: 'create_request', ok: true, request_id: 'r2' }, ctx());
+  r = onEffectResult(r.session, { type: 'create_request', ok: true, request_id: 'r2' }, ctxFiles());
   assert.match(r.outgoing[0].text, /DOCX/);
   const ok = run(r.session, btn(BTN.OK));
   assert.deepEqual(ok.effects, [{ type: 'confirm_request', request_id: 'r2' }]);
@@ -718,20 +761,22 @@ test('error texts: meaning of each code (spec table)', () => {
   assert.match(ERROR_TEXTS.text_too_short, /2000/);
 });
 
-test('hints mention PDF/DOCX (chat_file_max in KB, not scans, not whole books)', () => {
-  const chatKb = Math.round(LIMITS.chat_file_max_bytes / 1024);
+test('hints mention PDF/DOCX (links + message text; no chat-file KB while disabled)', () => {
+  assert.equal(LIMITS.chat_files_enabled, false);
   const prompt = allText(run(run(null, cmd('new')).session, btn('new:course:0')));
   assert.match(prompt, /PDF/);
   assert.match(prompt, /DOCX/);
   assert.match(prompt, /скан/);
   assert.match(prompt, /книг/);
-  assert.match(prompt, new RegExp(`${chatKb} КБ`));
-  assert.match(prompt, /ссылкой на Диск/);
+  assert.doesNotMatch(prompt, /небольшим файлом|\d+\s*КБ/);
+  assert.match(prompt, /ссылкой/);
+  assert.match(prompt, /сообщением/);
   assert.match(prompt, /250000/);
-  const unsupported = allText(run(toAwaitSource(), file({ kind: 'document', name: 'a.doc', size_bytes: 10 })));
-  assert.equal(unsupported, ERROR_TEXTS.unsupported_format);
-  assert.match(unsupported, /Старый формат \.doc/);
-  assert.match(allText(run(toAwaitSource(), text('просто привет'))), new RegExp(`${chatKb} КБ`));
+  const refused = allText(run(toAwaitSource(), file({ kind: 'document', name: 'a.doc', size_bytes: 10 })));
+  assert.equal(refused, T.chatFilesDisabled);
+  const need = allText(run(toAwaitSource(), text('просто привет')));
+  assert.match(need, /ссылк/);
+  assert.doesNotMatch(need, /\d+\s*КБ/);
 });
 
 test('the whole prompt stays within the Telegram limit and is valid', () => {
@@ -749,27 +794,27 @@ test('renderNotification: new codes render their own text and keep the quota', (
 });
 
 test('upload ok (media) -> create_request chat_file with inbox_path', () => {
-  let r = run(toAwaitSource(), file({ name: 'lec.mp3', size_bytes: 1000 }));
-  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/abc.mp3', name: 'lec.mp3', size_bytes: 1000 }, ctx());
+  let r = runFiles(toAwaitSource(), file({ name: 'lec.mp3', size_bytes: 1000 }));
+  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/abc.mp3', name: 'lec.mp3', size_bytes: 1000 }, ctxFiles());
   assert.equal(r.effects[0].type, 'create_request');
   assert.equal(r.effects[0].source_kind, 'chat_file');
   assert.equal(r.effects[0].source.inbox_path, 'inbox/abc.mp3');
 });
 
 test('upload ok (text file) -> create_request text; too short text refused', () => {
-  const doc = () => run(toAwaitSource(), file({ kind: 'document', name: 'n.txt', mime: 'text/plain', size_bytes: 3000 }));
+  const doc = () => runFiles(toAwaitSource(), file({ kind: 'document', name: 'n.txt', mime: 'text/plain', size_bytes: 3000 }));
   const okText = 'слово '.repeat(500);
-  let r = onEffectResult(doc().session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/n.txt', name: 'n.txt', text: okText }, ctx());
+  let r = onEffectResult(doc().session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/n.txt', name: 'n.txt', text: okText }, ctxFiles());
   assert.equal(r.effects[0].source_kind, 'text');
   assert.equal(r.effects[0].source.text, okText);
-  r = onEffectResult(doc().session, { type: 'upload_inbox', ok: true, name: 'n.txt', text: 'коротко' }, ctx());
+  r = onEffectResult(doc().session, { type: 'upload_inbox', ok: true, name: 'n.txt', text: 'коротко' }, ctxFiles());
   assert.deepEqual(r.effects, []);
   assert.match(allText(r), /маловато/);
 });
 
 test('upload failure -> human text, back to await_source', () => {
-  const s = run(toAwaitSource(), file({ size_bytes: 10 })).session;
-  const r = onEffectResult(s, { type: 'upload_inbox', ok: false, error: 'internal' }, ctx());
+  const s = runFiles(toAwaitSource(), file({ size_bytes: 10 })).session;
+  const r = onEffectResult(s, { type: 'upload_inbox', ok: false, error: 'internal' }, ctxFiles());
   assert.equal(r.outgoing[0].text, ERROR_TEXTS.internal);
   assert.equal(r.session.step, 'await_source');
   assert.equal(r.session.data.pending, null);
@@ -1185,10 +1230,11 @@ test('formatSize / formatDuration', () => {
 });
 
 test('error texts mention concrete limits from LIMITS', () => {
-  const chatKb = Math.round(LIMITS.chat_file_max_bytes / 1024);
   assert.match(ERROR_TEXTS.too_long, /2 часа/);
   assert.match(ERROR_TEXTS.too_large, /4 ГБ/);
-  assert.match(ERROR_TEXTS.too_large, new RegExp(`${chatKb} КБ`));
   assert.match(ERROR_TEXTS.too_large, /40 МБ/);
+  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.doesNotMatch(ERROR_TEXTS.too_large, /\d+\s*КБ/);
   assert.ok(!/\d+\s*КБ|\d+\s*МБ/.test(T.fileTooBig));
+  assert.match(T.chatFilesDisabled, /Файлы через чат пока не принимаю/);
 });

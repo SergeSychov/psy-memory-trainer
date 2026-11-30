@@ -7,7 +7,8 @@
 
 const QUIZ_SIZE = 10;
 const CHOICES = ['A', 'B', 'C', 'D'];
-// Keep in sync with LIMITS.chat_file_max_bytes (source_links.js); no require() in n8n embed.
+// Keep in sync with LIMITS (source_links.js); no require() in n8n embed.
+const CHAT_FILES_ENABLED = false;
 const CHAT_FILE_MAX_BYTES = 12 * 1024;
 const CHAT_FILE_MAX_KB = Math.round(CHAT_FILE_MAX_BYTES / 1024);
 
@@ -475,9 +476,12 @@ function inviteRefusalText(reason) {
 }
 
 function helpText({ ownsCourses } = {}) {
+  const newLine = CHAT_FILES_ENABLED
+    ? `(для /new: аудио, видео, текст, PDF или DOCX — небольшим файлом (до ${CHAT_FILE_MAX_KB} КБ); больше — ссылкой на Диск; не сканы)\n`
+    : '(для /new: аудио, видео, текст, PDF или DOCX — ссылкой на Диск или текстом сообщением; не сканы)\n';
   let text =
     'Квиз без подсказок модели: вопросы уже в базе.\n/quiz — выбрать курс и лекцию\n/stop — остановить сессию\n/new — добавить лекцию\n'
-    + `(для /new: аудио, видео, текст, PDF или DOCX — небольшим файлом (до ${CHAT_FILE_MAX_KB} КБ); больше — ссылкой на Диск; не сканы)\n`
+    + newLine
     + 'Ответы — кнопками A–D.';
   if (ownsCourses) {
     text +=
@@ -753,5 +757,6 @@ module.exports = {
   parseCallback,
   uniquePreserve,
   tallyAnswer,
+  CHAT_FILES_ENABLED,
   CHAT_FILE_MAX_BYTES,
 };

@@ -25,10 +25,12 @@ const LIMITS = Object.freeze({
   // media
   max_duration_sec: 7200,
   duration_tolerance_sec: 60,
-  // Chat download via tg. Worker from VPS: ≤15 KiB ok, ≥20 KiB ETIMEDOUT — keep margin.
+  // Chat files via tg. Worker from VPS break ≥20 KiB; off until separate Telegram egress (option A).
+  chat_files_enabled: false,
+  // Kept for when chat_files_enabled is turned back on (≤15 KiB ok, ≥20 KiB ETIMEDOUT).
   chat_file_max_bytes: 12 * KiB,
   link_max_bytes: 4 * GiB,
-  // documents (PDF / DOCX, step 2c): by link up to 40 MiB; chat files use chat_file_max_bytes
+  // documents (PDF / DOCX, step 2c): by link up to 40 MiB; chat files use chat_file_max_bytes when enabled
   doc_link_max_bytes: 40 * MiB,
   doc_max_pages: 300,
   // text lecture

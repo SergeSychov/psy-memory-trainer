@@ -38,7 +38,8 @@ SLUG = "psy_08_telegram_quiz"
 BOT_USERNAME = "natasha_study_bot"
 # psy_09_lecture_core id: `local` until the first import writes the real n8n id into the .id file.
 PSY_09_SLUG = "psy_09_lecture_core"
-# Sync with LIMITS.chat_file_max_bytes (source_links.js). Over this → no getFile; psy_09 refuses with Disk link.
+# Sync with LIMITS.chat_files_enabled / chat_file_max_bytes (source_links.js).
+CHAT_FILES_ENABLED = False  # off until separate Telegram egress (option A)
 TG_FILE_MAX_BYTES = 12 * 1024
 
 
@@ -569,8 +570,29 @@ const intakeBtn = norm.update_type === 'callback' && String(norm.callback_data |
 const intakeFlow = intakeOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
 if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
   const f = norm.incoming_file || null;
-  // Download only when await_source, format accepted, and known size fits chat proxy ceiling.
-  const canDownload = !!(f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
+  // Same acceptance as Normalize / lecture_intake.fileClass (needed when chat_files_enabled flips on).
+  function isAcceptedChatFile(file) {{
+    if (!file) return false;
+    const ext = String(file.ext || '').toLowerCase();
+    const mime = String(file.mime || '').toLowerCase();
+    const textExt = ['txt', 'md', 'markdown'];
+    const textMime = ['text/plain', 'text/markdown', 'text/x-markdown'];
+    const docExt = ['pdf', 'docx'];
+    const docMime = {{
+      'application/pdf': 'pdf',
+      'application/x-pdf': 'pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    }};
+    const mediaExt = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wma', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3gp'];
+    if (textExt.includes(ext) || textMime.includes(mime)) return true;
+    if (docExt.includes(ext) || docMime[mime]) return true;
+    if (file.kind === 'audio' || file.kind === 'video') return true;
+    if (mime.startsWith('audio/') || mime.startsWith('video/') || mediaExt.includes(ext)) return true;
+    return false;
+  }}
+  // Chat downloads gated by LIMITS.chat_files_enabled (false until Telegram egress option A).
+  const chatFilesEnabled = {'true' if CHAT_FILES_ENABLED else 'false'};
+  const canDownload = !!(chatFilesEnabled && f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
     isAcceptedChatFile(f) &&
     f.size_bytes != null && f.size_bytes <= {TG_FILE_MAX_BYTES});
   return reply('lecture_intake', '', {{
