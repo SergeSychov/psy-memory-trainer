@@ -77,6 +77,8 @@ class SourceConfig:
     min_bytes_per_min: int = DEFAULT_MIN_BYTES_PER_MIN
     yandex_api_base: str = "https://cloud-api.yandex.net"
     gdrive_base: str = "https://drive.google.com"
+    # Export host for docs.google.com/document/d/<id>/export (overridden in tests).
+    gdocs_base: str = "https://docs.google.com"
     min_free_mb: int = 3072
     head_bytes: int = PROBE_HEAD_BYTES
 
@@ -110,6 +112,24 @@ def gdrive_file_id(url: str) -> str:
         raise _bad_link("gdrive_path")  # папки, docs и прочее
     if not GDRIVE_ID.match(file_id):
         raise _bad_link("gdrive_id")
+    return file_id
+
+
+def gdocs_document_id(url: str) -> str | None:
+    """Id из https://docs.google.com/document/d/<id>/…; иначе None (не Docs-документ).
+
+    Путь /document/u/N/d/<id>/… тоже принимается. Id — та же проверка, что у Drive.
+    """
+    parts = urllib.parse.urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if parts.scheme.lower() != "https" or host != "docs.google.com":
+        return None
+    match = re.match(r"^/document/(?:u/\d+/)?d/([^/?#]+)", parts.path or "")
+    if not match:
+        return None
+    file_id = match.group(1)
+    if not GDRIVE_ID.match(file_id):
+        raise _bad_link("gdocs_id")
     return file_id
 
 
@@ -213,6 +233,38 @@ def _open_gdrive(url: str, cfg: SourceConfig, policy: Policy, deadline: float | 
     return resp
 
 
+def _open_gdocs(doc_id: str, cfg: SourceConfig, policy: Policy, deadline: float | None) -> Opened:
+    """Export Docs (и Office, открытых в Docs): сначала txt, затем docx.
+
+    URL собираем сами: только /document/d/<id>/export?format=… на cfg.gdocs_base.
+    Приватный / HTML / 403 → not_public (не unsupported_link).
+    """
+    base = f"{cfg.gdocs_base}/document/d/{urllib.parse.quote(doc_id)}/export"
+    last_not_public: SourceError | None = None
+    for fmt, name, kind_hint, mime_hint in (
+        ("txt", "document.txt", "text", "text/plain"),
+        ("docx", "document.docx", None, documents.DOCX_MIME),
+    ):
+        export_url = f"{base}?format={fmt}"
+        try:
+            resp = safe_http.open_url(export_url, policy, timeout=cfg.timeout_sec, deadline=deadline)
+        except SourceError as exc:
+            if exc.code == "not_public" or exc.status in (401, 403, 404):
+                last_not_public = (
+                    exc if exc.code == "not_public" else SourceError("not_public", 403, exc.reason)
+                )
+                continue
+            raise
+        if resp.content_type in HTML_TYPES:
+            resp.close()
+            last_not_public = SourceError("not_public", 403, "gdocs_html")
+            continue
+        return Opened(resp, name=name, mime=mime_hint, kind_hint=kind_hint)
+    if last_not_public is not None:
+        raise last_not_public
+    raise SourceError("not_public", 403, "gdocs_export_denied")
+
+
 def _open_yandex(url: str, cfg: SourceConfig, policy: Policy, deadline: float | None) -> Opened:
     key = urllib.parse.quote(yandex_public_key(url), safe="")
     api = f"{cfg.yandex_api_base}/v1/disk/public/resources"
@@ -242,6 +294,9 @@ def open_source(kind: str, url: str, cfg: SourceConfig, policy: Policy, deadline
     if kind == "yandex_public":
         return _open_yandex(url, cfg, policy, deadline)
     if kind == "gdrive_public":
+        doc_id = gdocs_document_id(url)
+        if doc_id is not None:
+            return _open_gdocs(doc_id, cfg, policy, deadline)
         return Opened(_open_gdrive(url, cfg, policy, deadline))
     if kind == "direct_url":
         try:

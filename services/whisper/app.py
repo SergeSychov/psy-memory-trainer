@@ -132,6 +132,7 @@ class Settings(BaseModel):
     inbox_upload_max_bytes: int = 25 * 1024 * 1024
     source_yandex_api_base: str = "https://cloud-api.yandex.net"
     source_gdrive_base: str = "https://drive.google.com"
+    source_gdocs_base: str = "https://docs.google.com"
 
 
 class ExtractRequest(BaseModel):
@@ -278,6 +279,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         inbox_upload_max_bytes=max(1, _env_int("INBOX_UPLOAD_MAX_BYTES", 25 * 1024 * 1024, env)),
         source_yandex_api_base=_env("SOURCE_YANDEX_API_BASE", "https://cloud-api.yandex.net", env).rstrip("/"),
         source_gdrive_base=_env("SOURCE_GDRIVE_BASE", "https://drive.google.com", env).rstrip("/"),
+        source_gdocs_base=_env("SOURCE_GDOCS_BASE", "https://docs.google.com", env).rstrip("/"),
     )
 
 
@@ -1239,6 +1241,7 @@ def source_config(settings: Settings) -> sources.SourceConfig:
         min_bytes_per_min=int(settings.source_min_bytes_per_min),
         yandex_api_base=settings.source_yandex_api_base,
         gdrive_base=settings.source_gdrive_base,
+        gdocs_base=settings.source_gdocs_base,
         min_free_mb=settings.min_free_mb,
     )
 

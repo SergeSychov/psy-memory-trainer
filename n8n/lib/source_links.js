@@ -61,6 +61,7 @@ const LIMITS = Object.freeze({
 
 const ERR = Object.freeze({
   UNSUPPORTED_LINK: 'unsupported_link',
+  UNSUPPORTED_FORMAT: 'unsupported_format',
   TOO_LARGE: 'too_large',
   TOO_LONG: 'too_long',
   TEXT_TOO_SHORT: 'text_too_short',
@@ -170,7 +171,7 @@ function extractUrls(text) {
   const src = normalizeLinkText(typeof text === 'string' ? text : '');
   const out = [];
   const re =
-    /(?:[a-zA-Z][a-zA-Z0-9+.-]{1,15}:\/\/|(?:disk\.yandex\.(?:ru|com)|yadi\.sk|drive\.google\.com)\/)[^\s<>"'«»]+/g;
+    /(?:[a-zA-Z][a-zA-Z0-9+.-]{1,15}:\/\/|(?:disk\.yandex\.(?:ru|com)|yadi\.sk|drive\.google\.com|docs\.google\.com)\/)[^\s<>"'«»]+/g;
   let m = re.exec(src);
   while (m && out.length < LIMITS.max_urls_considered) {
     let url = normalizeLinkText(m[0].replace(/[.,;:!?)\]}]+$/, ''));
@@ -207,6 +208,31 @@ function collectSourceUrls(text, linkUrls) {
     add(u);
   }
   return out;
+}
+
+/**
+ * Google Docs / Sheets / Slides without URL.pathname (sandbox-safe).
+ * `docs.google.com/document/d/<id>/…` → gdrive_public (whisper exports txt/docx).
+ * Sheets / Slides / Forms → unsupported_format.
+ * @param {string} raw already normalizeLinkText'd https URL
+ * @returns {{kind: string, canonical: string}|{error: string, kind: null, canonical: null}|null}
+ */
+function classifyGdocsFast(raw) {
+  const lower = raw.toLowerCase();
+  if (/^https:\/\/(?:sheets|slides|forms)\.google\.com\//i.test(raw)) {
+    return fail(ERR.UNSUPPORTED_FORMAT);
+  }
+  if (!lower.startsWith('https://docs.google.com/')) return null;
+  if (/^https:\/\/docs\.google\.com\/(?:spreadsheets|presentation|forms)\b/i.test(raw)) {
+    return fail(ERR.UNSUPPORTED_FORMAT);
+  }
+  const doc = raw.match(
+    /^https:\/\/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([^/?#]+)(?:\/|\?|#|$)/i,
+  );
+  if (!doc) return fail(ERR.UNSUPPORTED_LINK);
+  const id = doc[1];
+  if (!isGdriveId(id)) return fail(ERR.UNSUPPORTED_LINK);
+  return { kind: 'gdrive_public', canonical: `https://docs.google.com/document/d/${id}/edit` };
 }
 
 /**
@@ -355,7 +381,9 @@ function classifyDirect(u) {
  */
 function classifySource(url) {
   const raw = normalizeLinkText(typeof url === 'string' ? url : '');
-  // Fast path: Drive file links without URL.pathname (avoids sandbox URL quirks).
+  // Fast paths without URL.pathname (avoids sandbox URL quirks).
+  const gdocs = classifyGdocsFast(raw);
+  if (gdocs) return gdocs;
   const gfast = classifyGdriveFast(raw);
   if (gfast) return gfast;
   // Reject non-https schemes (javascript:, file:, http:, ftp:, data:) and unicode hosts up front.
@@ -364,7 +392,8 @@ function classifySource(url) {
   const host = u.hostname.replace(/\.$/, '');
   if (YANDEX_HOSTS.has(host)) return classifyYandex(u);
   if (host === GDRIVE_HOST) return classifyGdrive(u);
-  if (GOOGLE_DOCS_HOST_RE.test(host)) return fail(ERR.GOOGLE_DOC);
+  // Leftover docs/sheets hosts after fast path (odd paths).
+  if (GOOGLE_DOCS_HOST_RE.test(host)) return fail(ERR.UNSUPPORTED_FORMAT);
   return classifyDirect(u);
 }
 

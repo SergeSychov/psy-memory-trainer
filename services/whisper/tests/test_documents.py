@@ -203,6 +203,25 @@ class DocHandler(BaseHTTPRequestHandler):
             return self._send(200, ("Заметки лекции. " * 20).encode("utf-8"), "text/plain; charset=utf-8")
         if path == "/bomb.docx":
             return self._send(200, make_zip({"word/document.xml": b"\0" * (6 * 1024 * 1024)}), DOCX_MIME)
+        # Google Docs export: /document/d/<id>/export?format=txt|docx
+        if path.startswith("/document/d/") and path.endswith("/export"):
+            doc_id = path.split("/")[3]
+            fmt = (qs.get("format") or [""])[0]
+            if doc_id == "publicdoc01":
+                if fmt == "txt":
+                    return self._send(200, ("Лекция из Docs. " * 40).encode("utf-8"), "text/plain; charset=utf-8")
+                if fmt == "docx":
+                    return self._send(200, DOCX_BYTES, DOCX_MIME)
+            if doc_id == "docxonly01":
+                if fmt == "txt":
+                    return self._send(403, b"denied", "text/plain")
+                if fmt == "docx":
+                    return self._send(200, DOCX_BYTES, DOCX_MIME)
+            if doc_id == "forbidden01":
+                return self._send(403, b"forbidden", "text/html")
+            if doc_id == "htmlonly01":
+                return self._send(200, b"<html>Sign in</html>", "text/html; charset=utf-8")
+            return self._send(404, b"nf", "text/plain")
         return self._send(404, b"nf", "text/plain")
 
 
@@ -213,6 +232,7 @@ def docweb(monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setenv("SOURCE_GDRIVE_BASE", f"http://ok.test:{port}")
+    monkeypatch.setenv("SOURCE_GDOCS_BASE", f"http://ok.test:{port}")
     yield port
     server.shutdown()
 
@@ -224,6 +244,10 @@ def doc_url(port: int, path: str) -> str:
 GDRIVE_LINK = "https://drive.google.com/file/d/publicfile1/view?usp=sharing"
 # Id with `_` + 303 to drive.usercontent.google.com (octet-stream, no disposition, %PDF- body).
 GDRIVE_UNDERSCORE_LINK = "https://drive.google.com/file/d/public_file1/view?usp=sharing"
+GDOCS_LINK = "https://docs.google.com/document/d/publicdoc01/edit?usp=sharing&rtpof=true&sd=true"
+GDOCS_DOCX_ONLY = "https://docs.google.com/document/u/0/d/docxonly01/edit"
+GDOCS_FORBIDDEN = "https://docs.google.com/document/d/forbidden01/edit"
+GDOCS_HTML = "https://docs.google.com/document/d/htmlonly01/view"
 
 
 # --- распознавание формата (classify_media / detect_document) ------------------------
@@ -291,6 +315,56 @@ def test_detect_document_by_path(tmp_path):
 
 
 # --- /source/probe для документов ----------------------------------------------------
+
+
+def test_gdocs_document_id_shapes():
+    assert sources.gdocs_document_id(GDOCS_LINK) == "publicdoc01"
+    assert sources.gdocs_document_id(GDOCS_DOCX_ONLY) == "docxonly01"
+    assert sources.gdocs_document_id("https://docs.google.com/document/d/publicdoc01") == "publicdoc01"
+    assert sources.gdocs_document_id(GDRIVE_LINK) is None
+    assert sources.gdocs_document_id("https://docs.google.com/spreadsheets/d/publicdoc01/edit") is None
+    with pytest.raises(safe_http.SourceError) as err:
+        sources.gdocs_document_id("https://docs.google.com/document/d/short/edit")
+    assert err.value.code == "unsupported_link"
+
+
+def test_probe_gdocs_export_txt(client, docweb, policy, monkeypatch):
+    def boom(**_k):
+        raise AssertionError("ffprobe не должен запускаться для Docs txt")
+
+    monkeypatch.setattr(sources, "ffprobe_json", boom)
+    response = client.post("/source/probe", json={"kind": "gdrive_public", "url": GDOCS_LINK}, headers=AUTH)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["resolved_kind"] == "text"
+    assert body["name"] == "document.txt"
+
+
+def test_probe_gdocs_export_falls_back_to_docx(client, docweb, policy, monkeypatch):
+    def boom(**_k):
+        raise AssertionError("ffprobe не должен запускаться для Docs docx")
+
+    monkeypatch.setattr(sources, "ffprobe_json", boom)
+    response = client.post(
+        "/source/probe", json={"kind": "gdrive_public", "url": GDOCS_DOCX_ONLY}, headers=AUTH
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["resolved_kind"] == "docx"
+
+
+def test_probe_gdocs_private_is_not_public(client, docweb, policy):
+    for url in (GDOCS_FORBIDDEN, GDOCS_HTML):
+        response = client.post("/source/probe", json={"kind": "gdrive_public", "url": url}, headers=AUTH)
+        assert response.status_code == 403, url
+        assert response.json() == {"error": "not_public"}
+
+
+def test_extract_gdocs_txt(client, docweb, policy, data_dir):
+    response = extract(client, kind="gdrive_public", url=GDOCS_LINK)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["resolved_kind"] == "text"
+    assert "Лекция из Docs" in body["text"]
 
 
 def test_probe_gdrive_pdf_without_ffprobe(client, docweb, policy, monkeypatch):

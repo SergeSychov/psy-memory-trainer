@@ -152,15 +152,40 @@ test('gdrive: folders get their own code (folder), not unsupported_link', () => 
   }
 });
 
-test('docs.google.com / sheets / slides / forms get their own code (google_doc)', () => {
+test('docs.google.com/document/d/<id> → gdrive_public (any query, /edit, /view, /u/N/)', () => {
+  const canonical = `https://docs.google.com/document/d/${GID}/edit`;
   for (const u of [
     `https://docs.google.com/document/d/${GID}/edit`,
-    `https://docs.google.com/spreadsheets/d/${GID}`,
+    `https://docs.google.com/document/d/${GID}/edit?usp=sharing&rtpof=true&sd=true`,
+    `https://docs.google.com/document/d/${GID}/view?usp=sharing`,
+    `https://docs.google.com/document/u/0/d/${GID}/edit`,
+    `https://docs.google.com/document/u/12/d/${GID}/edit?tab=t.0`,
+    `https://docs.google.com/document/d/${GID}`,
+  ]) {
+    const r = classifySource(u);
+    assert.equal(r.kind, 'gdrive_public', u);
+    assert.equal(r.canonical, canonical, u);
+    assert.equal(r.error, undefined, u);
+  }
+  // underscore / hyphen in id (same isGdriveId)
+  const und = 'public_file-id_ABCDEFGH';
+  const r2 = classifySource(`https://docs.google.com/document/d/${und}/edit?rtpof=true`);
+  assert.equal(r2.kind, 'gdrive_public');
+  assert.equal(r2.canonical, `https://docs.google.com/document/d/${und}/edit`);
+});
+
+test('Google Sheets / Slides / Forms → unsupported_format (not unsupported_link)', () => {
+  for (const u of [
+    `https://docs.google.com/spreadsheets/d/${GID}/edit`,
+    `https://docs.google.com/presentation/d/${GID}/edit`,
+    `https://docs.google.com/forms/d/${GID}/viewform`,
     `https://sheets.google.com/x/${GID}`,
     `https://slides.google.com/x/${GID}`,
     `https://forms.google.com/x/${GID}`,
   ]) {
-    assert.equal(classifySource(u).error, 'google_doc', u);
+    const r = classifySource(u);
+    assert.equal(r.error, 'unsupported_format', u);
+    assert.equal(r.kind, null, u);
   }
 });
 

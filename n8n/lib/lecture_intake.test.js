@@ -453,7 +453,8 @@ test('chat .doc / msword refused before upload effect (unsupported_format)', () 
     const r = runFiles(toAwaitSource(), file(f));
     assert.deepEqual(r.effects, []);
     assert.equal(r.outgoing[0].text, ERROR_TEXTS.unsupported_format);
-    assert.match(r.outgoing[0].text, /Старый формат \.doc/);
+    assert.match(r.outgoing[0].text, /\.doc/);
+    assert.match(r.outgoing[0].text, /Google Документ/);
     assert.equal(r.session.step, 'await_source');
   }
 });
@@ -702,16 +703,21 @@ test('request created after the user cancelled mid-extract is released', () => {
   assert.deepEqual(late.effects, []);
 });
 
-test('drive folder and google docs links get their own texts', () => {
+test('drive folder refuses; Docs document probes; Sheets → unsupported_format', () => {
   const s = toAwaitSource();
   const folder = run(s, text('https://drive.google.com/drive/folders/AbCdEfGhIjKl?token=abc123'));
   assert.deepEqual(folder.effects, []);
   assert.equal(folder.outgoing[0].text, ERROR_TEXTS.folder);
   assertSafeText(allText(folder), 'folder');
-  const gdoc = run(s, text('https://docs.google.com/document/d/AbCdEfGhIjKl/edit?token=abc123'));
-  assert.deepEqual(gdoc.effects, []);
-  assert.equal(gdoc.outgoing[0].text, ERROR_TEXTS.google_doc);
-  assertSafeText(allText(gdoc), 'google_doc');
+  const doc = run(s, text('https://docs.google.com/document/d/AbCdEfGhIjKlMnOp/edit?rtpof=true&sd=true'));
+  assert.equal(doc.effects[0].type, 'probe_source');
+  assert.equal(doc.effects[0].source_kind, 'gdrive_public');
+  assert.equal(doc.effects[0].url, 'https://docs.google.com/document/d/AbCdEfGhIjKlMnOp/edit');
+  assert.match(allText(doc), /Проверяю ссылку/);
+  const sheet = run(s, text('https://docs.google.com/spreadsheets/d/AbCdEfGhIjKlMnOp/edit'));
+  assert.deepEqual(sheet.effects, []);
+  assert.equal(sheet.outgoing[0].text, ERROR_TEXTS.unsupported_format);
+  assertSafeText(allText(sheet), 'sheets');
 });
 
 test('probe errors folder / google_doc / unsupported_format reach the user with their own texts', () => {
@@ -742,11 +748,14 @@ test('error texts: meaning of each code (spec table)', () => {
   // unsupported_link: only about the link shape, no format list
   assert.match(ERROR_TEXTS.unsupported_link, /ссылк/);
   assert.ok(!/PDF|DOCX|аудио|видео|папк/i.test(ERROR_TEXTS.unsupported_link));
-  // unsupported_format: refuse old .doc; point to docx/PDF/link
-  for (const w of [/Старый формат \.doc/, /docx/i, /PDF/, /ссылк/]) assert.match(ERROR_TEXTS.unsupported_format, w);
+  // unsupported_format: Sheets/Slides + old .doc; point to Docs / docx / PDF
+  for (const w of [/\.doc/, /docx/i, /PDF/, /таблиц/, /презентац/, /Google Документ/]) {
+    assert.match(ERROR_TEXTS.unsupported_format, w);
+  }
   assert.match(ERROR_TEXTS.folder, /папк/);
   assert.match(ERROR_TEXTS.folder, /один файл/);
   assert.match(ERROR_TEXTS.google_doc, /Google/);
+  assert.match(ERROR_TEXTS.google_doc, /docs\.google\.com\/document/);
   assert.match(ERROR_TEXTS.google_doc, /PDF/);
   assert.match(ERROR_TEXTS.google_doc, /DOCX/);
   assert.match(ERROR_TEXTS.pdf_scanned, /скан/);
