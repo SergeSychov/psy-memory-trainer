@@ -2336,8 +2336,27 @@ RETURNING id, status;
             4,
         )
     )
-    ack_intake = tg_ack("Ack — Intake", 1280, y0 - 60)
+    # Answer callback only when present (messages must not call answerCallbackQuery).
+    # For «Начать» (new:ok) include a short toast so the spinner stops with feedback
+    # even before Exec — psy_09 finishes confirm.
+    nodes.append(
+        iff(
+            "IF — Intake Has Callback",
+            "={{ String($('Run — Normalize').first().json.callback_query_id || '') }}",
+            "",
+            1280,
+            y0 - 60,
+            op="notEquals",
+        )
+    )
+    ack_intake = tg_ack("Ack — Intake", 1520, y0 - 60)
     ack_intake["parameters"]["queryId"] = "={{ $('Run — Normalize').first().json.callback_query_id }}"
+    ack_intake["parameters"]["additionalFields"] = {
+        "text": (
+            "={{ $('Run — Normalize').first().json.callback_data === 'new:ok' "
+            "? 'Ставлю лекцию в очередь…' : '' }}"
+        ),
+    }
     nodes.append(ack_intake)
     nodes.append(
         iff(
@@ -2376,7 +2395,8 @@ RETURNING id, status;
     )
     nodes.append(exec_psy_09("Exec — psy_09 Lecture Core", psy_09_id, 2720, y0 + 120))
     nodes.append(code("Run — Intake Render", INTAKE_RENDER_JS, 2960, y0))
-    link(connections, "Run — Switch Action", "Ack — Intake", src_output=cases.index("lecture_intake"))
+    link(connections, "Run — Switch Action", "IF — Intake Has Callback", src_output=cases.index("lecture_intake"))
+    link(connections, "IF — Intake Has Callback", "Ack — Intake", src_output=0)
     link(connections, "Run — Switch Action", "IF — Intake Needs Download", src_output=cases.index("lecture_intake"))
     link(connections, "IF — Intake Needs Download", "TG — Get File", src_output=0)
     link(connections, "IF — Intake Needs Download", "Run — Intake Direct", src_output=1)
