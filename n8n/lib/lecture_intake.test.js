@@ -7,6 +7,7 @@ const { validateOutgoing, utf8Bytes } = require('./channel_core');
 const {
   STEPS,
   BTN,
+  T,
   ERROR_TEXTS,
   CONFIRM_FAIL_TEXTS,
   DOC_EXT,
@@ -179,7 +180,7 @@ test('pick existing course -> await_source with the source prompt', () => {
   assert.equal(r.session.step, 'await_source');
   assert.equal(r.session.data.course_id, COURSES[1].id);
   assert.match(r.outgoing[0].text, /Курс Б/);
-  assert.match(r.outgoing[0].text, /20 МБ/);
+  assert.match(r.outgoing[0].text, new RegExp(`${Math.round(LIMITS.chat_file_max_bytes / 1024)} КБ`));
   assert.match(r.outgoing[0].text, /2000/);
   assert.equal(r.outgoing[0].expect, 'link');
 });
@@ -364,8 +365,8 @@ test('probe file name containing a link is sanitised in the card', () => {
 
 // ----------------------------------------------------------- files
 
-test('chat file <= 20 MB -> upload_inbox effect', () => {
-  const r = run(toAwaitSource(), file({ name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: 5 * 1024 * 1024 }));
+test('chat file <= chat_file_max_bytes -> upload_inbox effect', () => {
+  const r = run(toAwaitSource(), file({ name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: LIMITS.chat_file_max_bytes - 1 }));
   assert.equal(r.session.data.pending, 'upload');
   assert.equal(r.effects[0].type, 'upload_inbox');
   assert.equal(r.effects[0].file.ref, 'ref1');
@@ -374,11 +375,14 @@ test('chat file <= 20 MB -> upload_inbox effect', () => {
   assert.equal(exact.effects[0].type, 'upload_inbox');
 });
 
-test('chat file > 20 MB -> "send a link" and no effects', () => {
+test('chat file > chat_file_max_bytes -> Disk link refusal, no effects, no quota side effects', () => {
   const r = run(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes + 1 }));
   assert.deepEqual(r.effects, []);
-  assert.match(allText(r), /20 МБ/);
+  assert.equal(r.outgoing[0].text, T.fileTooBig);
+  assert.match(allText(r), /великоват/);
+  assert.match(allText(r), /Google Диск|Яндекс Диск/);
   assert.match(allText(r), /ссылк/);
+  assert.ok(!/\d+\s*КБ|\d+\s*МБ/.test(T.fileTooBig), 'refusal text must not hardcode the threshold');
   assert.equal(r.session.step, 'await_source');
 });
 
@@ -417,14 +421,14 @@ test('fileClass: pdf/docx are "document", txt/md "text", audio/video "media", .d
   assert.deepEqual([...DOC_EXT], ['pdf', 'docx']);
 });
 
-test('chat pdf / docx (<= 20 MB) -> upload_inbox as a file, never as_text', () => {
+test('chat pdf / docx (<= chat_file_max_bytes) -> upload_inbox as a file, never as_text', () => {
   for (const [name, mime, kind] of [
     ['lec.pdf', 'application/pdf', 'pdf'],
     ['lec.pdf', 'application/octet-stream', 'pdf'],
     ['lec.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
     ['LEC.DOCX', '', 'docx'],
   ]) {
-    const r = run(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 3 * 1024 * 1024 }));
+    const r = run(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 40 * 1024 }));
     assert.equal(r.effects.length, 1, name);
     assert.equal(r.effects[0].type, 'upload_inbox');
     assert.equal(r.effects[0].as_text, false);
@@ -440,10 +444,10 @@ test('chat pdf / docx (<= 20 MB) -> upload_inbox as a file, never as_text', () =
   assert.equal(media.effects[0].document, undefined);
 });
 
-test('chat pdf > 20 MB -> "send a link", no effects', () => {
+test('chat pdf > chat_file_max_bytes -> Disk link refusal, no effects', () => {
   const r = run(toAwaitSource(), file({ name: 'a.pdf', mime: 'application/pdf', size_bytes: LIMITS.chat_file_max_bytes + 1 }));
   assert.deepEqual(r.effects, []);
-  assert.match(allText(r), /20 МБ/);
+  assert.equal(r.outgoing[0].text, T.fileTooBig);
   assert.match(allText(r), /ссылк/);
 });
 
@@ -700,17 +704,19 @@ test('error texts: meaning of each code (spec table)', () => {
   assert.match(ERROR_TEXTS.text_too_short, /2000/);
 });
 
-test('hints mention PDF/DOCX (<= 20 MB, not scans, not whole books)', () => {
+test('hints mention PDF/DOCX (chat_file_max in KB, not scans, not whole books)', () => {
+  const chatKb = Math.round(LIMITS.chat_file_max_bytes / 1024);
   const prompt = allText(run(run(null, cmd('new')).session, btn('new:course:0')));
   assert.match(prompt, /PDF/);
   assert.match(prompt, /DOCX/);
   assert.match(prompt, /скан/);
   assert.match(prompt, /книг/);
-  assert.match(prompt, /20 МБ/);
+  assert.match(prompt, new RegExp(`${chatKb} КБ`));
+  assert.match(prompt, /ссылкой на Диск/);
   assert.match(prompt, /250000/);
   const unsupported = allText(run(toAwaitSource(), file({ kind: 'document', name: 'a.doc', size_bytes: 10 })));
-  for (const w of [/PDF/, /DOCX/, /20 МБ/, /скан/, /книг/]) assert.match(unsupported, w);
-  assert.match(allText(run(toAwaitSource(), text('просто привет'))), /PDF/);
+  for (const w of [/PDF/, /DOCX/, new RegExp(`${chatKb} КБ`), /скан/, /книг/]) assert.match(unsupported, w);
+  assert.match(allText(run(toAwaitSource(), text('просто привет'))), new RegExp(`${chatKb} КБ`));
 });
 
 test('the whole prompt stays within the Telegram limit and is valid', () => {
@@ -1164,8 +1170,10 @@ test('formatSize / formatDuration', () => {
 });
 
 test('error texts mention concrete limits from LIMITS', () => {
+  const chatKb = Math.round(LIMITS.chat_file_max_bytes / 1024);
   assert.match(ERROR_TEXTS.too_long, /2 часа/);
   assert.match(ERROR_TEXTS.too_large, /4 ГБ/);
-  assert.match(ERROR_TEXTS.too_large, /20 МБ/);
+  assert.match(ERROR_TEXTS.too_large, new RegExp(`${chatKb} КБ`));
   assert.match(ERROR_TEXTS.too_large, /40 МБ/);
+  assert.ok(!/\d+\s*КБ|\d+\s*МБ/.test(T.fileTooBig));
 });

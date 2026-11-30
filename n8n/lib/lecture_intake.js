@@ -123,7 +123,7 @@ function plural(n, one, few, many) {
 // -------------------------------------------------------------------- texts
 
 const MAX_MIN = Math.round(LIMITS.max_duration_sec / 3600);
-const CHAT_MB = Math.round(LIMITS.chat_file_max_bytes / (1024 * 1024));
+const CHAT_KB = Math.round(LIMITS.chat_file_max_bytes / 1024);
 const LINK_GB = Math.round(LIMITS.link_max_bytes / (1024 * 1024 * 1024));
 const DOC_LINK_MB = Math.round(LIMITS.doc_link_max_bytes / (1024 * 1024));
 
@@ -141,7 +141,7 @@ const ERROR_TEXTS = Object.freeze({
   pdf_scanned:
     'Похоже, это скан: в файле нет текстового слоя, а картинки я пока не распознаю. Пришлите PDF с выделяемым текстом, DOCX или текст лекции.',
   too_long_text: `Текст слишком длинный: больше ${LIMITS.text_max_chars} символов (или ${LIMITS.doc_max_pages} страниц). Разбейте материал на главы и добавьте по одной лекции — автоматически я его не нарезаю.`,
-  too_large: `Файл слишком большой: аудио и видео по ссылке — до ${LINK_GB} ГБ, PDF и DOCX по ссылке — до ${DOC_LINK_MB} МБ, из чата — до ${CHAT_MB} МБ.`,
+  too_large: `Файл слишком большой: аудио и видео по ссылке — до ${LINK_GB} ГБ, PDF и DOCX по ссылке — до ${DOC_LINK_MB} МБ, из чата — до ${CHAT_KB} КБ.`,
   too_long: `Запись длиннее ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}: такие пока не обрабатываем. Разделите запись на части и добавьте их по отдельности.`,
   download_failed:
     'Не удалось скачать файл по ссылке. Проверьте, что ссылка открывается без входа в аккаунт, и попробуйте ещё раз чуть позже.',
@@ -199,9 +199,11 @@ const T = Object.freeze({
   checkingLink: 'Проверяю ссылку, это займёт несколько секунд…',
   multipleLinks: 'В сообщении несколько ссылок — беру первую, остальные пропускаю.',
   uploadingFile: 'Принимаю файл, это займёт несколько секунд…',
-  fileTooBig: `Файл больше ${CHAT_MB} МБ — через чат такой не отправить. Пришлите ссылку на файл (Яндекс Диск, Google Диск или прямую ссылку).`,
-  fileUnsupported: `Такой файл не подходит. Пришлите аудио или видео (до ${CHAT_MB} МБ), текстовый файл .txt или .md, PDF или DOCX (до ${CHAT_MB} МБ, не скан и не целую книгу сверх лимита), ссылку или сам текст лекции. Старый Word (.doc) не читаю.`,
-  needSource: `Не вижу ссылки. Пришлите ссылку на файл, небольшой файл (аудио, видео, PDF или DOCX до ${CHAT_MB} МБ) или текст лекции — не короче ${LIMITS.text_min_chars} символов.`,
+  // Size lives in LIMITS; this phrase stays free of a hardcoded number.
+  fileTooBig:
+    'Файл великоват для загрузки через чат. Загрузите его на Google Диск или Яндекс Диск (доступ по ссылке) и пришлите ссылку',
+  fileUnsupported: `Такой файл не подходит. Пришлите небольшим файлом (до ${CHAT_KB} КБ) аудио, видео, .txt/.md, PDF или DOCX (не скан и не целую книгу сверх лимита); больше — ссылкой на Диск; либо сам текст лекции. Старый Word (.doc) не читаю.`,
+  needSource: `Не вижу ссылки. Пришлите ссылку на файл, небольшим файлом (до ${CHAT_KB} КБ) или текст лекции — не короче ${LIMITS.text_min_chars} символов.`,
   textTooShort: (n) =>
     `Текста маловато: ${n} ${plural(n, 'символ', 'символа', 'символов')}, а для лекции нужно не меньше ${LIMITS.text_min_chars}. Пришлите ссылку, файл или текст подлиннее.`,
   textTooLong: ERROR_TEXTS.too_long_text,
@@ -268,8 +270,8 @@ function sourcePromptMessage(to, courseTitle, isNew) {
     `Курс: «${courseTitle}»${isNew ? ' (новый)' : ''}.`,
     'Пришлите лекцию одним из способов:',
     '• ссылкой на файл: публичная ссылка Яндекс Диска или Google Диска («доступ по ссылке») либо прямая https-ссылка;',
-    `• небольшим файлом: аудио или видео до ${CHAT_MB} МБ;`,
-    `• документом PDF или DOCX: ссылкой (до ${DOC_LINK_MB} МБ) или файлом (до ${CHAT_MB} МБ), только с текстом — не скан, не целая книга (до ${LIMITS.text_max_chars} символов);`,
+    `• небольшим файлом (до ${CHAT_KB} КБ); больше — ссылкой на Диск;`,
+    `• документом PDF или DOCX: ссылкой (до ${DOC_LINK_MB} МБ) или небольшим файлом (до ${CHAT_KB} КБ), только с текстом — не скан, не целая книга (до ${LIMITS.text_max_chars} символов);`,
     `• текстом лекции (от ${LIMITS.text_min_chars} символов): сообщением или файлом .txt/.md.`,
     `Длительность записи — не больше ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}.`,
   ];
@@ -860,6 +862,7 @@ function renderNotification(kind, payload) {
 module.exports = {
   STEPS,
   BTN,
+  T,
   ERROR_TEXTS,
   CONFIRM_FAIL_TEXTS,
   DOC_EXT,

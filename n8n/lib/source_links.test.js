@@ -10,7 +10,7 @@ test('LIMITS has the agreed numbers and is frozen', () => {
   assert.equal(LIMITS.default_quota, 2);
   assert.equal(LIMITS.max_duration_sec, 7200);
   assert.equal(LIMITS.duration_tolerance_sec, 60);
-  assert.equal(LIMITS.chat_file_max_bytes, 20 * 1024 * 1024);
+  assert.equal(LIMITS.chat_file_max_bytes, 500 * 1024);
   assert.equal(LIMITS.link_max_bytes, 4 * 1024 * 1024 * 1024);
   assert.equal(LIMITS.text_min_chars, 2000);
   assert.equal(LIMITS.text_max_chars, 250000);
@@ -298,9 +298,9 @@ test('checkLimits: duration ceiling 7200 + 60 tolerance', () => {
   assert.deepEqual(checkLimits({ kind: 'direct_url', duration_sec: 7261 }), { ok: false, error: 'too_long' });
 });
 
-test('checkLimits: chat_file <= 20 MiB, link <= 4 GiB', () => {
-  assert.equal(checkLimits({ kind: 'chat_file', size_bytes: 20 * 1024 * 1024 }).ok, true);
-  assert.deepEqual(checkLimits({ kind: 'chat_file', size_bytes: 20 * 1024 * 1024 + 1 }), { ok: false, error: 'too_large' });
+test('checkLimits: chat_file <= chat_file_max_bytes, link <= 4 GiB', () => {
+  assert.equal(checkLimits({ kind: 'chat_file', size_bytes: LIMITS.chat_file_max_bytes }).ok, true);
+  assert.deepEqual(checkLimits({ kind: 'chat_file', size_bytes: LIMITS.chat_file_max_bytes + 1 }), { ok: false, error: 'too_large' });
   assert.equal(checkLimits({ kind: 'gdrive_public', size_bytes: 4 * 1024 ** 3 }).ok, true);
   assert.deepEqual(checkLimits({ kind: 'gdrive_public', size_bytes: 4 * 1024 ** 3 + 1 }), { ok: false, error: 'too_large' });
   // 100 MiB is fine for a link but not for a chat file
@@ -335,7 +335,7 @@ test('checkLimits: text over 250000 chars is too_long_text (length), never too_l
   assert.equal(checkLimits({ kind: 'text', size_bytes: 250001 }).error, 'too_long_text');
 });
 
-test('checkLimits: documents by link <= 40 MiB (pdf/docx/text), media keeps 4 GiB, chat stays 20 MiB', () => {
+test('checkLimits: documents by link <= 40 MiB (pdf/docx/text), media keeps 4 GiB, chat stays at chat_file_max_bytes', () => {
   const MiB = 1024 * 1024;
   for (const resolved_kind of ['pdf', 'docx', 'text']) {
     assert.equal(checkLimits({ kind: 'gdrive_public', resolved_kind, size_bytes: 40 * MiB }).ok, true, resolved_kind);
@@ -344,9 +344,10 @@ test('checkLimits: documents by link <= 40 MiB (pdf/docx/text), media keeps 4 Gi
   // media by link is unaffected
   assert.equal(checkLimits({ kind: 'yandex_public', resolved_kind: 'video', size_bytes: 100 * MiB }).ok, true);
   assert.equal(checkLimits({ kind: 'yandex_public', size_bytes: 100 * MiB }).ok, true);
-  // chat files: 20 MiB regardless of kind
-  assert.equal(checkLimits({ kind: 'chat_file', resolved_kind: 'pdf', size_bytes: 20 * MiB }).ok, true);
-  assert.equal(checkLimits({ kind: 'chat_file', resolved_kind: 'pdf', size_bytes: 20 * MiB + 1 }).error, 'too_large');
+  // chat files: LIMITS.chat_file_max_bytes regardless of kind
+  assert.equal(checkLimits({ kind: 'chat_file', resolved_kind: 'pdf', size_bytes: LIMITS.chat_file_max_bytes }).ok, true);
+  assert.equal(checkLimits({ kind: 'chat_file', resolved_kind: 'pdf', size_bytes: LIMITS.chat_file_max_bytes + 1 }).error, 'too_large');
+  assert.equal(checkLimits({ kind: 'chat_file', size_bytes: LIMITS.chat_file_max_bytes - 1 }).ok, true);
 });
 
 test('checkLimits: more than 300 pages is too_long_text; 300 passes; unknown pages pass', () => {

@@ -407,13 +407,18 @@ test('help and welcome texts list /new for every variant', () => {
   assert.ok(welcomeText({ joinedCourse: true, courseTitle: 'Тест' }).includes(line));
 });
 
-test('helpText mentions PDF/DOCX for /new (one line, link or file up to 20 MB, not scans)', () => {
+test('helpText mentions PDF/DOCX for /new (small file up to chat_file_max KB; larger via Disk)', () => {
+  const { CHAT_FILE_MAX_BYTES } = require('./quiz_session');
+  const { LIMITS } = require('./source_links');
+  assert.equal(CHAT_FILE_MAX_BYTES, LIMITS.chat_file_max_bytes);
+  const chatKb = Math.round(LIMITS.chat_file_max_bytes / 1024);
   for (const ownsCourses of [false, true]) {
     const h = helpText({ ownsCourses });
     const lines = h.split('\n').filter((l) => /PDF/.test(l));
     assert.equal(lines.length, 1);
     assert.match(lines[0], /DOCX/);
-    assert.match(lines[0], /20 МБ/);
+    assert.match(lines[0], new RegExp(`небольшим файлом \\(до ${chatKb} КБ\\)`));
+    assert.match(lines[0], /ссылкой на Диск/);
     assert.match(lines[0], /скан/);
     assert.match(lines[0], /\/new/);
     assert.ok(h.length < 4096);

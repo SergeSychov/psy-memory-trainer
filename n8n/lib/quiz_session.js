@@ -7,6 +7,9 @@
 
 const QUIZ_SIZE = 10;
 const CHOICES = ['A', 'B', 'C', 'D'];
+// Keep in sync with LIMITS.chat_file_max_bytes (source_links.js); no require() in n8n embed.
+const CHAT_FILE_MAX_BYTES = 500 * 1024;
+const CHAT_FILE_MAX_KB = Math.round(CHAT_FILE_MAX_BYTES / 1024);
 
 function hashSeed(str) {
   let h = 2166136261;
@@ -473,7 +476,9 @@ function inviteRefusalText(reason) {
 
 function helpText({ ownsCourses } = {}) {
   let text =
-    'Квиз без подсказок модели: вопросы уже в базе.\n/quiz — выбрать курс и лекцию\n/stop — остановить сессию\n/new — добавить лекцию\n(для /new: аудио, видео, текст, PDF или DOCX — ссылкой или файлом до 20 МБ; не сканы)\nОтветы — кнопками A–D.';
+    'Квиз без подсказок модели: вопросы уже в базе.\n/quiz — выбрать курс и лекцию\n/stop — остановить сессию\n/new — добавить лекцию\n'
+    + `(для /new: аудио, видео, текст, PDF или DOCX — небольшим файлом (до ${CHAT_FILE_MAX_KB} КБ); больше — ссылкой на Диск; не сканы)\n`
+    + 'Ответы — кнопками A–D.';
   if (ownsCourses) {
     text +=
       '\n/invite — ссылка-приглашение в свой курс\n/invites — активные приглашения и отзыв';
@@ -748,4 +753,5 @@ module.exports = {
   parseCallback,
   uniquePreserve,
   tallyAnswer,
+  CHAT_FILE_MAX_BYTES,
 };

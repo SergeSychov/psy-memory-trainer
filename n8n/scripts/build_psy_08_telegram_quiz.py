@@ -38,7 +38,8 @@ SLUG = "psy_08_telegram_quiz"
 BOT_USERNAME = "natasha_study_bot"
 # psy_09_lecture_core id: `local` until the first import writes the real n8n id into the .id file.
 PSY_09_SLUG = "psy_09_lecture_core"
-TG_FILE_MAX_BYTES = 20 * 1024 * 1024  # Bot API getFile ceiling; bigger files go to psy_09 undownloaded
+# Sync with LIMITS.chat_file_max_bytes (source_links.js). Over this → no getFile; psy_09 refuses with Disk link.
+TG_FILE_MAX_BYTES = 500 * 1024
 
 
 def load_quiz_js() -> str:
@@ -550,7 +551,7 @@ const intakeBtn = norm.update_type === 'callback' && String(norm.callback_data |
 const intakeFlow = intakeOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
 if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
   const f = norm.incoming_file || null;
-  // Download only when the dialog waits for a source and Bot API getFile can serve it (<= 20 MB).
+  // Download only when await_source and file fits chat proxy ceiling (LIMITS.chat_file_max_bytes).
   const canDownload = !!(f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
     (f.size_bytes == null || f.size_bytes <= {TG_FILE_MAX_BYTES}));
   return reply('lecture_intake', '', {{
@@ -896,7 +897,7 @@ def read_psy_09_id() -> str:
 
 
 def tg_get_file(name: str, x: int, y: int) -> dict:
-    """Telegram getFile with binary download (Bot API limit 20 MB)."""
+    """Telegram getFile with binary download (only when size <= chat_file_max_bytes)."""
     return {
         "id": nid(),
         "name": name,

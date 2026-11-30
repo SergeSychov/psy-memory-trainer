@@ -9,7 +9,8 @@
  * results carry machine codes (`error`) only.
  */
 
-const MiB = 1024 * 1024;
+const KiB = 1024;
+const MiB = 1024 * KiB;
 const GiB = 1024 * MiB;
 
 /** Every magic number of the lecture-intake feature lives here. */
@@ -24,9 +25,10 @@ const LIMITS = Object.freeze({
   // media
   max_duration_sec: 7200,
   duration_tolerance_sec: 60,
-  chat_file_max_bytes: 20 * MiB,
+  // Chat download via tg. Worker: practical ceiling (not Bot API 20 MiB).
+  chat_file_max_bytes: 500 * KiB,
   link_max_bytes: 4 * GiB,
-  // documents (PDF / DOCX, step 2c): by link up to 40 MiB (chat files stay at 20 MiB)
+  // documents (PDF / DOCX, step 2c): by link up to 40 MiB; chat files use chat_file_max_bytes
   doc_link_max_bytes: 40 * MiB,
   doc_max_pages: 300,
   // text lecture
