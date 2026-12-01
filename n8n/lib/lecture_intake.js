@@ -21,8 +21,13 @@
  *             active_request {request_id,status,queue_position}|null,
  *             to {channel, external_chat_id} }
  *
- * Effects:  create_request | probe_source | upload_inbox | confirm_request |
- *           cancel_request | show_status
+ * Effects:  ensure_course | create_request | probe_source | upload_inbox | extract_text |
+ *           confirm_request | cancel_request | show_status
+ *   extract_text (step 2c, PDF/DOCX/text-by-link, server side, no LLM/OCR):
+ *     { type, resolved_kind, name, kind, url }  — by link (kind = yandex_public|gdrive_public|direct_url)
+ *     { type, resolved_kind, name, path }       — by inbox path (chat file)
+ *   result: { type:'extract_text', ok, text, chars, pages, name, mime, resolved_kind | error }
+ *   Chain: probe_source|upload_inbox -> extract_text -> create_request (source_kind='text').
  *
  * Button ids (opaque, <= 48 bytes, prefix `new:`):
  *   new:course:<idx>  new:newcourse  new:page:<offset>  new:ok  new:cancel
@@ -30,7 +35,15 @@
  * All user-facing text is plain Russian text (no HTML — adapters escape).
  */
 
-const { LIMITS, extractUrls, classifySource, checkLimits } = require('./source_links');
+const {
+  LIMITS,
+  DOC_RESOLVED_KINDS,
+  collectSourceUrls,
+  stripInvisibleChars,
+  normalizeLinkText,
+  classifySource,
+  checkLimits,
+} = require('./source_links');
 const { normalizeIncoming, validateOutgoing, truncateCodePoints, codePointLength } = require('./channel_core');
 
 const STEPS = Object.freeze(['pick_course', 'new_course_title', 'await_source', 'confirm']);
@@ -47,6 +60,13 @@ const MAX_STORED_COURSES = 100;
 const MEDIA_EXT = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wma', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3gp'];
 const TEXT_EXT = ['txt', 'md', 'markdown'];
 const TEXT_MIME = ['text/plain', 'text/markdown', 'text/x-markdown'];
+// step 2c: PDF / DOCX go to the server (extract_text); they are never decoded as UTF-8
+const DOC_EXT = ['pdf', 'docx'];
+const DOC_MIME = Object.freeze({
+  'application/pdf': 'pdf',
+  'application/x-pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+});
 
 // ---------------------------------------------------------------- formatting
 
@@ -103,15 +123,27 @@ function plural(n, one, few, many) {
 // -------------------------------------------------------------------- texts
 
 const MAX_MIN = Math.round(LIMITS.max_duration_sec / 3600);
-const CHAT_MB = Math.round(LIMITS.chat_file_max_bytes / (1024 * 1024));
+const CHAT_KB = Math.round(LIMITS.chat_file_max_bytes / 1024);
 const LINK_GB = Math.round(LIMITS.link_max_bytes / (1024 * 1024 * 1024));
+const DOC_LINK_MB = Math.round(LIMITS.doc_link_max_bytes / (1024 * 1024));
 
 const ERROR_TEXTS = Object.freeze({
   not_public:
     'Не получилось открыть файл: похоже, доступ по ссылке закрыт. Откройте доступ «всем, у кого есть ссылка» и пришлите ссылку ещё раз.',
+  // only the shape of the link; the list of formats lives in unsupported_format
   unsupported_link:
-    'Эта ссылка не подходит. Нужна ссылка на один файл: публичная ссылка Яндекс Диска или Google Диска («доступ по ссылке») либо прямая https-ссылка на аудио или видео. Папки и документы Google пока не поддерживаются.',
-  too_large: `Файл слишком большой: по ссылке можно до ${LINK_GB} ГБ, из чата — до ${CHAT_MB} МБ.`,
+    'Эта ссылка не подходит. Нужна публичная ссылка на файл: Яндекс Диск, Google Диск или Google Документ («доступ по ссылке») либо прямая https-ссылка. Проверьте, что ссылка скопирована целиком.',
+  unsupported_format:
+    'Этот формат не подходит: таблицы и презентации Google не принимаю; старый Word (.doc) — сохраните как .docx или PDF, либо откройте файл в Google Документах и пришлите ссылку на документ.',
+  folder: 'По этой ссылке открывается папка. Нужна ссылка на один файл: откройте сам файл и скопируйте ссылку на него.',
+  google_doc:
+    'Такой вид файла Google пока не принимаю. Откройте материал в Google Документах и пришлите ссылку вида docs.google.com/document/…, либо сохраните PDF/DOCX и пришлите ссылку на файл.',
+  pdf_scanned:
+    'Похоже, это скан: в файле нет текстового слоя, а картинки я пока не распознаю. Пришлите PDF с выделяемым текстом, DOCX или текст лекции.',
+  too_long_text: `Текст слишком длинный: больше ${LIMITS.text_max_chars} символов (или ${LIMITS.doc_max_pages} страниц). Разбейте материал на главы и добавьте по одной лекции — автоматически я его не нарезаю.`,
+  too_large: LIMITS.chat_files_enabled
+    ? `Файл слишком большой: аудио и видео по ссылке — до ${LINK_GB} ГБ, PDF и DOCX по ссылке — до ${DOC_LINK_MB} МБ, из чата — до ${CHAT_KB} КБ.`
+    : `Файл слишком большой: аудио и видео по ссылке — до ${LINK_GB} ГБ, PDF и DOCX по ссылке — до ${DOC_LINK_MB} МБ.`,
   too_long: `Запись длиннее ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}: такие пока не обрабатываем. Разделите запись на части и добавьте их по отдельности.`,
   download_failed:
     'Не удалось скачать файл по ссылке. Проверьте, что ссылка открывается без входа в аккаунт, и попробуйте ещё раз чуть позже.',
@@ -121,6 +153,9 @@ const ERROR_TEXTS = Object.freeze({
   timeout: 'Обработка заняла слишком много времени и была остановлена.',
   pipeline_failed: 'При обработке лекции что-то пошло не так.',
   internal: 'Произошла внутренняя ошибка. Попробуйте ещё раз чуть позже.',
+  // Adapter (Telegram getFile / inbox upload) failed before the file reached whisper.
+  telegram_file:
+    'Не удалось получить файл из Telegram. Попробуйте прислать ссылкой на файл (Яндекс Диск, Google Диск или прямую https-ссылку).',
   text_too_short: `Текста маловато: для лекции нужно не меньше ${LIMITS.text_min_chars} символов.`,
 });
 
@@ -166,12 +201,21 @@ const T = Object.freeze({
   checkingLink: 'Проверяю ссылку, это займёт несколько секунд…',
   multipleLinks: 'В сообщении несколько ссылок — беру первую, остальные пропускаю.',
   uploadingFile: 'Принимаю файл, это займёт несколько секунд…',
-  fileTooBig: `Файл больше ${CHAT_MB} МБ — через чат такой не отправить. Пришлите ссылку на файл (Яндекс Диск, Google Диск или прямую ссылку).`,
-  fileUnsupported: `Такой файл не подходит. Пришлите аудио или видео (до ${CHAT_MB} МБ), текстовый файл .txt или .md, ссылку или сам текст лекции.`,
-  needSource: `Не вижу ссылки. Пришлите ссылку на файл, небольшой файл (аудио или видео до ${CHAT_MB} МБ) или текст лекции — не короче ${LIMITS.text_min_chars} символов.`,
+  // Chat uploads disabled (LIMITS.chat_files_enabled); session stays on await_source.
+  chatFilesDisabled:
+    'Файлы через чат пока не принимаю. Загрузите файл на Google Диск или Яндекс Диск (доступ по ссылке) и пришлите ссылку — или пришлите текст лекции сообщением',
+  // Size lives in LIMITS; this phrase stays free of a hardcoded number (used when chat_files_enabled).
+  fileTooBig:
+    'Файл великоват для загрузки через чат. Загрузите его на Google Диск или Яндекс Диск (доступ по ссылке) и пришлите ссылку',
+  fileUnsupported: LIMITS.chat_files_enabled
+    ? `Такой файл не подходит. Пришлите небольшим файлом (до ${CHAT_KB} КБ) аудио, видео, .txt/.md, PDF или DOCX (не скан и не целую книгу сверх лимита); больше — ссылкой на Диск; либо сам текст лекции. Старый Word (.doc) не читаю.`
+    : 'Такой файл не подходит. Пришлите ссылку на Google Диск или Яндекс Диск (доступ по ссылке) либо текст лекции сообщением.',
+  needSource: LIMITS.chat_files_enabled
+    ? `Не вижу ссылки. Пришлите ссылку на файл, небольшим файлом (до ${CHAT_KB} КБ) или текст лекции — не короче ${LIMITS.text_min_chars} символов.`
+    : `Не вижу ссылки. Пришлите ссылку на файл или текст лекции сообщением — не короче ${LIMITS.text_min_chars} символов.`,
   textTooShort: (n) =>
-    `Текста маловато: ${n} ${plural(n, 'символ', 'символа', 'символов')}, а для лекции нужно не меньше ${LIMITS.text_min_chars}. Пришлите ссылку, файл или текст подлиннее.`,
-  textTooLong: `Текст слишком длинный: максимум ${LIMITS.text_max_chars} символов.`,
+    `Текста маловато: ${n} ${plural(n, 'символ', 'символа', 'символов')}, а для лекции нужно не меньше ${LIMITS.text_min_chars}. Пришлите ссылку или текст подлиннее.`,
+  textTooLong: ERROR_TEXTS.too_long_text,
   queued: (pos) =>
     `Лекция принята и поставлена в очередь.${pos > 0 ? ` Перед вами: ${pos}.` : ''} Я напишу, когда она будет готова. Квота спишется, только если обработка завершится успешно. Статус — /status.`,
   statusNone: (quota) =>
@@ -235,10 +279,20 @@ function sourcePromptMessage(to, courseTitle, isNew) {
     `Курс: «${courseTitle}»${isNew ? ' (новый)' : ''}.`,
     'Пришлите лекцию одним из способов:',
     '• ссылкой на файл: публичная ссылка Яндекс Диска или Google Диска («доступ по ссылке») либо прямая https-ссылка;',
-    `• небольшим файлом: аудио или видео до ${CHAT_MB} МБ;`,
-    `• текстом лекции (от ${LIMITS.text_min_chars} символов): сообщением или файлом .txt/.md.`,
-    `Длительность записи — не больше ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}.`,
   ];
+  if (LIMITS.chat_files_enabled) {
+    lines.push(`• небольшим файлом (до ${CHAT_KB} КБ); больше — ссылкой на Диск;`);
+    lines.push(
+      `• документом PDF или DOCX: ссылкой (до ${DOC_LINK_MB} МБ) или небольшим файлом (до ${CHAT_KB} КБ), только с текстом — не скан, не целая книга (до ${LIMITS.text_max_chars} символов);`,
+    );
+    lines.push(`• текстом лекции (от ${LIMITS.text_min_chars} символов): сообщением или файлом .txt/.md.`);
+  } else {
+    lines.push(
+      `• документом PDF или DOCX: ссылкой (до ${DOC_LINK_MB} МБ), только с текстом — не скан, не целая книга (до ${LIMITS.text_max_chars} символов);`,
+    );
+    lines.push(`• текстом лекции (от ${LIMITS.text_min_chars} символов): сообщением.`);
+  }
+  lines.push(`Длительность записи — не больше ${MAX_MIN} ${plural(MAX_MIN, 'час', 'часа', 'часов')}.`);
   return mk(to, lines.join('\n'), { buttons: [cancelRow()], expect: 'link' });
 }
 
@@ -257,6 +311,7 @@ function confirmationText(card, quotaRemaining) {
   const course = c.course_title ? `«${c.course_title}»${c.is_new_course ? ' (новый курс)' : ''}` : null;
   if (course) lines.push(`Курс: ${course}`);
   lines.push(`Источник: ${SOURCE_LABELS[c.source_kind] || 'лекция'}`);
+  if (c.doc_kind === 'pdf' || c.doc_kind === 'docx') lines.push(`Формат: ${c.doc_kind.toUpperCase()} (текст извлечён)`);
   if (c.name) lines.push(`Название: ${c.name}`);
   if (c.chars != null) lines.push(`Объём: ${c.chars} ${plural(c.chars, 'символ', 'символа', 'символов')}`);
   const size = formatSize(c.size_bytes);
@@ -339,11 +394,22 @@ function normalizeCourses(list) {
   return out;
 }
 
+/** 'pdf' | 'docx' | null by extension first, then MIME (octet-stream + .pdf is common). */
+function docKind(file) {
+  const name = String((file && file.name) || '').toLowerCase();
+  const ext = name.includes('.') ? name.split('.').pop() : '';
+  const mime = String((file && file.mime) || '').toLowerCase();
+  if (DOC_EXT.includes(ext)) return ext;
+  return DOC_MIME[mime] || null;
+}
+
+/** 'text' (.txt/.md, decoded by the adapter) | 'document' (pdf/docx, extracted server side) | 'media' | null */
 function fileClass(file) {
   const name = String(file.name || '').toLowerCase();
   const ext = name.includes('.') ? name.split('.').pop() : '';
   const mime = String(file.mime || '').toLowerCase();
   if (TEXT_EXT.includes(ext) || TEXT_MIME.includes(mime)) return 'text';
+  if (docKind(file)) return 'document';
   if (file.kind === 'audio' || file.kind === 'video') return 'media';
   if (mime.startsWith('audio/') || mime.startsWith('video/') || MEDIA_EXT.includes(ext)) return 'media';
   return null;
@@ -352,13 +418,15 @@ function fileClass(file) {
 // ---------------------------------------------------------------- the reducer
 
 function courseRef(data) {
-  return { course_id: data.course_id || null, new_course_title: data.new_course_title || null };
+  // After ensure_course the row already exists — only pass course_id.
+  if (data.course_id) return { course_id: data.course_id, new_course_title: null };
+  return { course_id: null, new_course_title: data.new_course_title || null };
 }
 
 function cardBase(data, extra) {
   return {
     course_title: data.course_title || data.new_course_title || null,
-    is_new_course: !data.course_id,
+    is_new_course: !!(data.created_new_course || (!data.course_id && data.new_course_title)),
     ...extra,
   };
 }
@@ -452,13 +520,55 @@ function handleButton(env) {
 function handleCourseTitle(env) {
   const { event, to } = env;
   const raw = String(event.text || '');
-  const hadUrl = extractUrls(raw).length > 0;
+  const hadUrl = collectSourceUrls(raw, event.link_urls).length > 0;
   const title = sanitizeText(raw, LIMITS.course_title_max + 1);
   const len = codePointLength(title);
   if (hadUrl || title.includes('…') || len < LIMITS.course_title_min || len > LIMITS.course_title_max) {
     return result(sessionBump(env, {}), [mk(to, T.courseTitleBad, { buttons: [cancelRow()], expect: 'text' })], []);
   }
-  const next = sessionBump(env, { new_course_title: title, course_id: null, course_title: title }, 'await_source');
+  // Create the course row immediately; source prompt follows ensure_course success.
+  const next = sessionBump(
+    env,
+    {
+      new_course_title: title,
+      course_id: null,
+      course_title: title,
+      created_new_course: true,
+      pending: 'ensure_course',
+    },
+    'new_course_title',
+  );
+  return result(next, [], [{ type: 'ensure_course', title }]);
+}
+
+function onEnsureCourse(session, res, to) {
+  const data = session.data || {};
+  const title = data.course_title || data.new_course_title || '';
+  if (!res || !res.ok || !res.course_id) {
+    const next = {
+      ...session,
+      step: 'new_course_title',
+      data: { ...data, pending: null, course_id: null, created_new_course: false },
+    };
+    return result(next, [mk(to, errorText('bad_course'), { buttons: [cancelRow()], expect: 'text' })], []);
+  }
+  const courses = Array.isArray(data.courses) ? data.courses.slice() : [];
+  if (!courses.some((c) => c && c.id === res.course_id)) {
+    courses.push({ id: res.course_id, title });
+  }
+  const next = {
+    ...session,
+    step: 'await_source',
+    data: {
+      ...data,
+      pending: null,
+      course_id: res.course_id,
+      new_course_title: null,
+      course_title: title,
+      created_new_course: true,
+      courses,
+    },
+  };
   return result(next, [sourcePromptMessage(to, title, true)], []);
 }
 
@@ -472,7 +582,9 @@ function startCreate(env, sourceKind, source, card) {
 
 function handleSourceText(env) {
   const { event, to, session } = env;
-  const text = String(event.text || '');
+  // Strip invisible junk; trim only for URL detection (lecture body keeps edge spaces).
+  const rawText = String(event.text || '');
+  const text = stripInvisibleChars(rawText);
   const chars = codePointLength(text);
 
   if (chars >= LIMITS.text_min_chars) {
@@ -481,14 +593,16 @@ function handleSourceText(env) {
     return startCreate(env, 'text', { text, chars }, { chars });
   }
 
-  const urls = extractUrls(text);
+  const urls = collectSourceUrls(normalizeLinkText(text), event.link_urls);
   if (urls.length) {
     const cls = classifySource(urls[0]);
     if (cls.error) {
       return result(sessionBump(env, {}), [mk(to, errorText(cls.error), { buttons: [cancelRow()], expect: 'link' })], []);
     }
-    const outgoing = [mk(to, T.checkingLink)];
-    if (urls.length > 1) outgoing.unshift(mk(to, T.multipleLinks));
+    // Do not emit «Проверяю ссылку…» here: psy_09 buffers all outgoing until the card,
+    // and parallel Telegram outs can deliver it after «Всё проверено». Probe is awaited
+    // in the same run (usually seconds). Warn about extras only when dedup left >1.
+    const outgoing = urls.length > 1 ? [mk(to, T.multipleLinks)] : [];
     const next = sessionBump(env, { pending: 'probe', source: { kind: cls.kind, url: cls.canonical } });
     return result(next, outgoing, [{ type: 'probe_source', source_kind: cls.kind, url: cls.canonical, maybe_folder: !!cls.maybe_folder }]);
   }
@@ -497,16 +611,27 @@ function handleSourceText(env) {
   return result(sessionBump(env, {}), [mk(to, hint, { buttons: [cancelRow()], expect: 'link' })], []);
 }
 
+function chatFilesEnabled(ctx) {
+  if (ctx && typeof ctx.chat_files_enabled === 'boolean') return ctx.chat_files_enabled;
+  return !!LIMITS.chat_files_enabled;
+}
+
 function handleSourceFile(env) {
-  const { event, to } = env;
+  const { event, to, ctx } = env;
   const file = event.file;
   const retry = (text) => result(sessionBump(env, {}), [mk(to, text, { buttons: [cancelRow()], expect: 'link' })], []);
+  // Off until separate Telegram egress (option A); keep await_source so a link can follow.
+  if (!chatFilesEnabled(ctx)) return retry(T.chatFilesDisabled);
   const cls = fileClass(file);
-  if (!cls) return retry(T.fileUnsupported);
+  // Refuse unsupported formats (e.g. .doc / msword) before any download/upload effect.
+  if (!cls) return retry(errorText('unsupported_format'));
   if (!checkLimits({ kind: 'chat_file', size_bytes: file.size_bytes }).ok) return retry(T.fileTooBig);
   const asText = cls === 'text';
-  const next = sessionBump(env, { pending: 'upload', upload_as_text: asText });
-  return result(next, [mk(to, T.uploadingFile)], [{ type: 'upload_inbox', file, as_text: asText }]);
+  const doc = cls === 'document' ? docKind(file) : null;
+  const next = sessionBump(env, { pending: 'upload', upload_as_text: asText, upload_doc: doc });
+  const effect = { type: 'upload_inbox', file, as_text: asText };
+  if (doc) effect.document = doc; // adapter: upload as a file (never UTF-8 decode)
+  return result(next, [mk(to, T.uploadingFile)], [effect]);
 }
 
 /**
@@ -551,9 +676,10 @@ function step(session, rawEvent, ctx = {}) {
     case 'pick_course':
       return bump(T.pressButtons, { buttons: courseButtons(live.data.courses || [], live.data.offset || 0), expect: null });
     case 'new_course_title':
+      if (live.data.pending === 'ensure_course') return result(live, [], []); // course insert in flight
       return event.kind === 'text' ? handleCourseTitle(env) : bump(T.courseTitleBad, { buttons: [cancelRow()], expect: 'text' });
     case 'await_source':
-      if (live.data.pending) return result(live, [], []); // probe/upload in flight
+      if (live.data.pending) return result(live, [], []); // probe/upload/extract in flight
       return event.kind === 'file' ? handleSourceFile(env) : handleSourceText(env);
     case 'confirm':
       return bump(T.pressConfirm, { buttons: [[{ id: BTN.OK, label: '▶ Начать' }, ...cancelRow()]], expect: null });
@@ -586,9 +712,23 @@ function onProbe(session, res, to) {
     return sourceError(session, to, errorText(res.error || 'download_failed'));
   }
   const kind = session.data.source && session.data.source.kind;
-  const lim = checkLimits({ kind, size_bytes: res.size_bytes, duration_sec: res.duration_sec });
+  const resolved = DOC_RESOLVED_KINDS.includes(res.resolved_kind) ? res.resolved_kind : null;
+  const lim = checkLimits({
+    kind,
+    size_bytes: res.size_bytes,
+    duration_sec: resolved ? undefined : res.duration_sec,
+    resolved_kind: resolved || undefined,
+    pages: res.pages,
+  });
   if (!lim.ok) return sourceError(session, to, errorText(lim.error));
   const url = session.data.source.url;
+  if (resolved) {
+    // pdf / docx / plain text by link: read the text on the server, then create a text request
+    const name = res.name ? sanitizeText(res.name, 120) : null;
+    const effect = { type: 'extract_text', kind, url, resolved_kind: resolved, name };
+    const extract = { resolved_kind: resolved, name, size_bytes: res.size_bytes == null ? null : res.size_bytes };
+    return result({ ...session, data: { ...session.data, pending: 'extract', extract } }, [], [effect]);
+  }
   const source = {
     url,
     name: res.name ? sanitizeText(res.name, 120) : null,
@@ -608,9 +748,17 @@ function onProbe(session, res, to) {
 }
 
 function onUpload(session, res, to) {
-  if (!res.ok) return sourceError(session, to, errorText(res.error || 'internal'));
+  if (!res.ok) return sourceError(session, to, errorText(res.error || 'telegram_file'));
   const data = session.data;
   const name = res.name ? sanitizeText(res.name, 120) : null;
+  const doc = data.upload_doc || res.document || null;
+  if (doc && !(data.upload_as_text || res.as_text)) {
+    if (!res.inbox_path) return sourceError(session, to, errorText('telegram_file'));
+    // pdf / docx from the chat: the file is in inbox/, the server reads the text
+    const effect = { type: 'extract_text', path: res.inbox_path, resolved_kind: doc, name };
+    const extract = { resolved_kind: doc, name, size_bytes: res.size_bytes == null ? null : res.size_bytes };
+    return result({ ...session, data: { ...data, pending: 'extract', extract, upload_doc: null } }, [], [effect]);
+  }
   if (data.upload_as_text || res.as_text) {
     const text = String(res.text == null ? '' : res.text);
     const chars = codePointLength(text);
@@ -631,6 +779,33 @@ function onUpload(session, res, to) {
   const effect = { type: 'create_request', source_kind: 'chat_file', source, ...courseRef(data) };
   const card = cardBase(data, { source_kind: 'chat_file', name, size_bytes: source.size_bytes });
   return result({ ...session, data: { ...data, pending: 'create', card } }, [], [effect]);
+}
+
+/**
+ * extract_text outcome. Server codes pdf_scanned | too_long_text | text_too_short |
+ * unsupported_format | too_large | not_public | download_failed | ... map 1:1 to ERROR_TEXTS
+ * (distinct phrases, never merged into unsupported_link); unknown codes -> pipeline_failed.
+ */
+function onExtract(session, res, to) {
+  const data = session.data;
+  const meta = data.extract || {};
+  if (!res.ok) {
+    return sourceError({ ...session, data: { ...data, extract: null } }, to, errorText(res.error || 'download_failed'));
+  }
+  const text = String(res.text == null ? '' : res.text);
+  const chars = codePointLength(text);
+  const lim = checkLimits({ kind: 'text', text_chars: chars });
+  const clean = { ...session, data: { ...data, extract: null } };
+  if (!lim.ok) {
+    return sourceError(clean, to, lim.error === 'text_too_short' ? T.textTooShort(chars) : errorText(lim.error));
+  }
+  const pages = Number.isFinite(Number(res.pages)) && Number(res.pages) > 0 ? Number(res.pages) : null;
+  if (pages && pages > LIMITS.doc_max_pages) return sourceError(clean, to, errorText('too_long_text'));
+  const name = res.name ? sanitizeText(res.name, 120) : meta.name || null;
+  const docKindResolved = DOC_RESOLVED_KINDS.includes(res.resolved_kind) ? res.resolved_kind : meta.resolved_kind;
+  const effect = { type: 'create_request', source_kind: 'text', source: { text, chars, name }, ...courseRef(data) };
+  const card = cardBase(data, { source_kind: 'text', name, chars, doc_kind: docKindResolved === 'text' ? null : docKindResolved || null });
+  return result({ ...session, data: { ...data, pending: 'create', card, extract: null } }, [], [effect]);
 }
 
 function onCreate(session, res, to, ctx) {
@@ -674,8 +849,10 @@ function onEffectResult(session, res, ctx = {}) {
   if (!session || !session.data || !to) return stray(session, res);
 
   const pending = session.data.pending;
+  if (res.type === 'ensure_course' && pending === 'ensure_course') return onEnsureCourse(session, res, to);
   if (res.type === 'probe_source' && pending === 'probe') return onProbe(session, res, to);
   if (res.type === 'upload_inbox' && pending === 'upload') return onUpload(session, res, to);
+  if (res.type === 'extract_text' && pending === 'extract') return onExtract(session, res, to);
   if (res.type === 'create_request' && pending === 'create') return onCreate(session, res, to, ctx);
   if (res.type === 'confirm_request' && pending === 'confirm') return onConfirm(session, res, to);
   return stray(session, res);
@@ -713,8 +890,13 @@ function renderNotification(kind, payload) {
 module.exports = {
   STEPS,
   BTN,
+  T,
   ERROR_TEXTS,
   CONFIRM_FAIL_TEXTS,
+  DOC_EXT,
+  DOC_MIME,
+  fileClass,
+  docKind,
   step,
   onEffectResult,
   renderNotification,

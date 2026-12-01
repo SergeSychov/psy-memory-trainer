@@ -30,6 +30,8 @@ SECRET_QUERY = "token=abc123secret"
 PRIVATE_ID = "private0001"
 BIG_ID = "bigfile0001"
 OK_ID = "publicfile1"
+# Synthetic Drive id with underscore (live ids often have `_`).
+UNDERSCORE_ID = "public_file1"
 MISSING_ID = "missing0001"
 TEST_TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TEST_TOKEN}"}
@@ -38,6 +40,9 @@ RESOLVE = {
     "ok.test": ["127.0.0.1"],
     "evil.test": ["127.0.0.2"],
     "mixed.test": ["127.0.0.1", "10.0.0.5"],
+    # Google's download CDN host after 303 from drive.google.com/uc
+    "drive.usercontent.google.com": ["127.0.0.1"],
+    "docs.google.com": ["127.0.0.1"],
 }
 
 
@@ -60,8 +65,8 @@ def make_handler(state):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-        def _redirect(self, location):
-            self.send_response(302)
+        def _redirect(self, location, code=302):
+            self.send_response(code)
             self.send_header("Location", location)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -132,11 +137,20 @@ def make_handler(state):
                 return
             if path == "/boom":
                 return self._send(500, b"no", "text/plain")
+            if path == "/usercontent/blob":
+                # CDN hop after Drive 303: octet-stream, no Content-Disposition.
+                return self._send(200, BLOB, "application/octet-stream")
             if path == "/uc":  # Google Drive «по ссылке»
                 file_id = qs.get("id", [""])[0]
                 if file_id == OK_ID:
                     return self._send(
                         200, BLOB, "audio/mpeg", extra={"Content-Disposition": 'attachment; filename="Lecture 01.mp3"'}
+                    )
+                if file_id == UNDERSCORE_ID:
+                    # Real Drive often 303 → drive.usercontent.google.com with octet-stream body.
+                    return self._redirect(
+                        f"http://drive.usercontent.google.com:{state['port']}/usercontent/blob",
+                        code=303,
                     )
                 if file_id == BIG_ID:
                     if qs.get("confirm") == ["t"]:
@@ -173,6 +187,7 @@ def web(monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setenv("SOURCE_GDRIVE_BASE", f"http://ok.test:{state['port']}")
+    monkeypatch.setenv("SOURCE_GDOCS_BASE", f"http://ok.test:{state['port']}")
     monkeypatch.setenv("SOURCE_YANDEX_API_BASE", f"http://ok.test:{state['port']}")
     yield state
     server.shutdown()
@@ -316,16 +331,25 @@ def test_probe_gdrive_not_public_and_missing(client, web, policy):
     "url",
     [
         "https://drive.google.com/drive/folders/folderid0001",
-        "https://docs.google.com/document/d/docid00000001/edit",
         "https://drive.google.com/file/d/short/view",
         "http://drive.google.com/file/d/publicfile1/view",
         "https://evil.example.com/file/d/publicfile1/view",
+        "https://docs.google.com/document/d/short/edit",  # id too short
     ],
 )
 def test_probe_gdrive_unsupported_links(client, web, policy, url):
     response = probe(client, "gdrive_public", url)
     assert response.status_code == 400
     assert response.json() == {"error": "unsupported_link"}
+
+
+def test_gdocs_document_id_accepts_rtpof_and_u_prefix():
+    assert sources.gdocs_document_id(
+        "https://docs.google.com/document/d/docid00000001/edit?rtpof=true&sd=true"
+    ) == "docid00000001"
+    assert sources.gdocs_document_id(
+        "https://docs.google.com/document/u/0/d/docid00000001/view"
+    ) == "docid00000001"
 
 
 def test_probe_yandex(client, web, policy, monkeypatch):
@@ -343,7 +367,7 @@ def test_probe_yandex(client, web, policy, monkeypatch):
 def test_probe_yandex_folder_missing_and_foreign_host(client, web, policy):
     folder = probe(client, "yandex_public", "https://disk.yandex.ru/d/folder1")
     assert folder.status_code == 400
-    assert folder.json() == {"error": "unsupported_link"}
+    assert folder.json() == {"error": "folder"}
     missing = probe(client, "yandex_public", yandex("nokeyatall"))
     assert missing.status_code == 403
     assert missing.json() == {"error": "not_public"}
@@ -996,5 +1020,6 @@ def test_existing_routes_still_registered():
         "/drive/fetch",
         "/source/probe",
         "/source/fetch",
+        "/source/extract-text",
         "/inbox/upload",
     } <= paths

@@ -10,10 +10,13 @@ test('LIMITS has the agreed numbers and is frozen', () => {
   assert.equal(LIMITS.default_quota, 2);
   assert.equal(LIMITS.max_duration_sec, 7200);
   assert.equal(LIMITS.duration_tolerance_sec, 60);
-  assert.equal(LIMITS.chat_file_max_bytes, 20 * 1024 * 1024);
+  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.equal(LIMITS.chat_file_max_bytes, 12 * 1024);
   assert.equal(LIMITS.link_max_bytes, 4 * 1024 * 1024 * 1024);
   assert.equal(LIMITS.text_min_chars, 2000);
   assert.equal(LIMITS.text_max_chars, 250000);
+  assert.equal(LIMITS.doc_link_max_bytes, 40 * 1024 * 1024);
+  assert.equal(LIMITS.doc_max_pages, 300);
   assert.equal(LIMITS.daily_cap, 10);
   assert.equal(LIMITS.max_failures_24h, 5);
   assert.equal(LIMITS.monthly_budget_usd, 5);
@@ -106,12 +109,98 @@ test('gdrive: file/d/<id>/view, open?id=, uc?id= all give canonical file link', 
   }
 });
 
-test('gdrive: folders, docs.google.com, bad ids are refused', () => {
+test('gdrive: id with underscore is accepted (not unsupported_link)', () => {
+  // Real Drive ids often contain `_`; character class must keep `_` as a literal.
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  assert.ok(id.includes('_'));
+  const r = classifySource(`https://drive.google.com/file/d/${id}/view?usp=sharing`);
+  assert.equal(r.kind, 'gdrive_public');
+  assert.equal(r.canonical, `https://drive.google.com/file/d/${id}/view`);
+  assert.equal(r.error, undefined);
+});
+
+test('normalizeLinkText + classify: ZWSP / NBSP / trim around Drive link', () => {
+  const { normalizeLinkText, collectSourceUrls, isGdriveId } = require('./source_links');
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const clean = `https://drive.google.com/file/d/${id}/view?usp=sharing`;
+  const dirty = `\uFEFF\u200B ${clean}\u00A0\u200C`;
+  assert.equal(normalizeLinkText(dirty), clean);
+  assert.equal(classifySource(dirty).kind, 'gdrive_public');
+  assert.equal(classifySource(dirty).canonical, `https://drive.google.com/file/d/${id}/view`);
+  const fromEntities = collectSourceUrls('смотрите файл', [dirty]);
+  assert.equal(fromEntities.length, 1);
+  assert.equal(classifySource(fromEntities[0]).kind, 'gdrive_public');
+  assert.equal(isGdriveId(id), true);
+  assert.equal(isGdriveId('short'), false);
+});
+
+test('collectSourceUrls: entities first, then text; dedupe', () => {
+  const { collectSourceUrls } = require('./source_links');
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const u = `https://drive.google.com/file/d/${id}/view`;
+  const urls = collectSourceUrls(`смотрите ${u}`, [u, `\u200B${u}`]);
+  assert.equal(urls.length, 1);
+  assert.equal(urls[0], u);
+});
+
+test('collectSourceUrls: Docs entity + text variants collapse by canonical', () => {
+  const { collectSourceUrls } = require('./source_links');
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const a = `https://docs.google.com/document/d/${id}/edit?usp=sharing&rtpof=true&sd=true`;
+  const b = `https://docs.google.com/document/d/${id}/edit`;
+  const urls = collectSourceUrls(`смотрите ${a}`, [a, b, a]);
+  assert.equal(urls.length, 1);
+  assert.equal(classifySource(urls[0]).canonical, `https://docs.google.com/document/d/${id}/edit`);
+});
+
+test('gdrive: folders get their own code (folder), not unsupported_link', () => {
+  for (const u of [`https://drive.google.com/drive/folders/${GID}`, `https://drive.google.com/drive/u/0/folders/${GID}?usp=sharing`]) {
+    const r = classifySource(u);
+    assert.equal(r.error, 'folder', u);
+    assert.equal(r.kind, null);
+    assert.equal(r.canonical, null);
+  }
+});
+
+test('docs.google.com/document/d/<id> → gdrive_public (any query, /edit, /view, /u/N/)', () => {
+  const canonical = `https://docs.google.com/document/d/${GID}/edit`;
   for (const u of [
-    `https://drive.google.com/drive/folders/${GID}`,
-    `https://drive.google.com/drive/u/0/folders/${GID}`,
     `https://docs.google.com/document/d/${GID}/edit`,
-    `https://docs.google.com/spreadsheets/d/${GID}`,
+    `https://docs.google.com/document/d/${GID}/edit?usp=sharing&rtpof=true&sd=true`,
+    `https://docs.google.com/document/d/${GID}/view?usp=sharing`,
+    `https://docs.google.com/document/u/0/d/${GID}/edit`,
+    `https://docs.google.com/document/u/12/d/${GID}/edit?tab=t.0`,
+    `https://docs.google.com/document/d/${GID}`,
+  ]) {
+    const r = classifySource(u);
+    assert.equal(r.kind, 'gdrive_public', u);
+    assert.equal(r.canonical, canonical, u);
+    assert.equal(r.error, undefined, u);
+  }
+  // underscore / hyphen in id (same isGdriveId)
+  const und = 'public_file-id_ABCDEFGH';
+  const r2 = classifySource(`https://docs.google.com/document/d/${und}/edit?rtpof=true`);
+  assert.equal(r2.kind, 'gdrive_public');
+  assert.equal(r2.canonical, `https://docs.google.com/document/d/${und}/edit`);
+});
+
+test('Google Sheets / Slides / Forms → unsupported_format (not unsupported_link)', () => {
+  for (const u of [
+    `https://docs.google.com/spreadsheets/d/${GID}/edit`,
+    `https://docs.google.com/presentation/d/${GID}/edit`,
+    `https://docs.google.com/forms/d/${GID}/viewform`,
+    `https://sheets.google.com/x/${GID}`,
+    `https://slides.google.com/x/${GID}`,
+    `https://forms.google.com/x/${GID}`,
+  ]) {
+    const r = classifySource(u);
+    assert.equal(r.error, 'unsupported_format', u);
+    assert.equal(r.kind, null, u);
+  }
+});
+
+test('gdrive: bad ids are refused', () => {
+  for (const u of [
     'https://drive.google.com/file/d/short/view',
     'https://drive.google.com/open',
     'https://drive.google.com/open?id=bad%20id%20with%20spaces',
@@ -245,9 +334,9 @@ test('checkLimits: duration ceiling 7200 + 60 tolerance', () => {
   assert.deepEqual(checkLimits({ kind: 'direct_url', duration_sec: 7261 }), { ok: false, error: 'too_long' });
 });
 
-test('checkLimits: chat_file <= 20 MiB, link <= 4 GiB', () => {
-  assert.equal(checkLimits({ kind: 'chat_file', size_bytes: 20 * 1024 * 1024 }).ok, true);
-  assert.deepEqual(checkLimits({ kind: 'chat_file', size_bytes: 20 * 1024 * 1024 + 1 }), { ok: false, error: 'too_large' });
+test('checkLimits: chat_file <= chat_file_max_bytes, link <= 4 GiB', () => {
+  assert.equal(checkLimits({ kind: 'chat_file', size_bytes: LIMITS.chat_file_max_bytes }).ok, true);
+  assert.deepEqual(checkLimits({ kind: 'chat_file', size_bytes: LIMITS.chat_file_max_bytes + 1 }), { ok: false, error: 'too_large' });
   assert.equal(checkLimits({ kind: 'gdrive_public', size_bytes: 4 * 1024 ** 3 }).ok, true);
   assert.deepEqual(checkLimits({ kind: 'gdrive_public', size_bytes: 4 * 1024 ** 3 + 1 }), { ok: false, error: 'too_large' });
   // 100 MiB is fine for a link but not for a chat file
@@ -271,6 +360,38 @@ test('checkLimits: text 2000..250000 chars', () => {
   assert.deepEqual(checkLimits({ kind: 'text', text_chars: 1999 }), { ok: false, error: 'text_too_short' });
   assert.equal(checkLimits({ kind: 'text', text_chars: 2000 }).ok, true);
   assert.equal(checkLimits({ kind: 'text', text_chars: 250000 }).ok, true);
-  assert.deepEqual(checkLimits({ kind: 'text', text_chars: 250001 }), { ok: false, error: 'too_large' });
   assert.equal(checkLimits({ kind: 'text' }).error, 'text_too_short');
+});
+
+test('checkLimits: text over 250000 chars is too_long_text (length), never too_large (file size)', () => {
+  assert.deepEqual(checkLimits({ kind: 'text', text_chars: 250001 }), { ok: false, error: 'too_long_text' });
+  assert.deepEqual(checkLimits({ kind: 'text', text_chars: 5e6 }), { ok: false, error: 'too_long_text' });
+  assert.notEqual(checkLimits({ kind: 'text', text_chars: 250001 }).error, 'too_large');
+  // size_bytes is used as the fallback measure only for kind=text without text_chars
+  assert.equal(checkLimits({ kind: 'text', size_bytes: 250001 }).error, 'too_long_text');
+});
+
+test('checkLimits: documents by link <= 40 MiB (pdf/docx/text), media keeps 4 GiB, chat stays at chat_file_max_bytes', () => {
+  const MiB = 1024 * 1024;
+  for (const resolved_kind of ['pdf', 'docx', 'text']) {
+    assert.equal(checkLimits({ kind: 'gdrive_public', resolved_kind, size_bytes: 40 * MiB }).ok, true, resolved_kind);
+    assert.deepEqual(checkLimits({ kind: 'gdrive_public', resolved_kind, size_bytes: 40 * MiB + 1 }), { ok: false, error: 'too_large' });
+  }
+  // media by link is unaffected
+  assert.equal(checkLimits({ kind: 'yandex_public', resolved_kind: 'video', size_bytes: 100 * MiB }).ok, true);
+  assert.equal(checkLimits({ kind: 'yandex_public', size_bytes: 100 * MiB }).ok, true);
+  // chat files: LIMITS.chat_file_max_bytes regardless of kind
+  assert.equal(checkLimits({ kind: 'chat_file', resolved_kind: 'pdf', size_bytes: LIMITS.chat_file_max_bytes }).ok, true);
+  assert.equal(checkLimits({ kind: 'chat_file', resolved_kind: 'pdf', size_bytes: LIMITS.chat_file_max_bytes + 1 }).error, 'too_large');
+  assert.equal(checkLimits({ kind: 'chat_file', size_bytes: LIMITS.chat_file_max_bytes - 1 }).ok, true);
+});
+
+test('checkLimits: more than 300 pages is too_long_text; 300 passes; unknown pages pass', () => {
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: 300 }).ok, true);
+  assert.deepEqual(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: 301 }), { ok: false, error: 'too_long_text' });
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf' }).ok, true);
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: null }).ok, true);
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: NaN }).ok, true);
+  // size beats pages when both are over
+  assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: 999, size_bytes: 1e10 }).error, 'too_large');
 });

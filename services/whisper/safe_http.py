@@ -300,22 +300,69 @@ class SafeResponse:
         self.close()
 
 
+def fix_mojibake_filename(name: str) -> str:
+    """HTTP headers are latin-1; UTF-8 filenames often arrive as mojibake (Ð¡Ð¸…).
+
+    If re-decoding latin-1→utf-8 yields Cyrillic/other non-latin1 text, prefer that.
+    """
+    if not name:
+        return name
+    try:
+        fixed = name.encode("latin-1").decode("utf-8")
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        return name
+    if fixed == name:
+        return name
+    # Prefer the fixed form when it clearly recovers non-ASCII (e.g. Cyrillic).
+    if any(ord(c) > 127 for c in fixed):
+        return fixed
+    return name
+
+
 def filename_from_disposition(value: str | None) -> str | None:
+    """Parse Content-Disposition: prefer RFC 5987 filename*=charset''percent-encoded."""
     if not value:
         return None
-    star = re.search(r"filename\*\s*=\s*([^']*)'[^']*'([^;]+)", value, re.IGNORECASE)
+    # RFC 5987: filename*=UTF-8''percent-encoded-name (charset may be empty → utf-8)
+    star = re.search(
+        r"filename\*\s*=\s*(?:\"([^\"]*)\"|([^;]+))",
+        value,
+        re.IGNORECASE,
+    )
     if star:
-        try:
-            return clean_filename(urllib.parse.unquote(star.group(2).strip().strip('"'), encoding=star.group(1) or "utf-8"))
-        except (LookupError, UnicodeError):
-            pass
+        raw = (star.group(1) or star.group(2) or "").strip().strip('"')
+        # charset'lang'value  — lang often empty
+        m = re.match(r"^([^']*)'[^']*'(.*)$", raw)
+        if m:
+            charset = (m.group(1) or "utf-8").strip() or "utf-8"
+            encoded = m.group(2).strip().strip('"')
+            try:
+                decoded = urllib.parse.unquote(encoded, encoding=charset, errors="strict")
+                cleaned = clean_filename(decoded)
+                if cleaned:
+                    return cleaned
+            except (LookupError, UnicodeError):
+                try:
+                    decoded = urllib.parse.unquote(encoded, encoding="utf-8", errors="replace")
+                    cleaned = clean_filename(decoded)
+                    if cleaned:
+                        return cleaned
+                except (LookupError, UnicodeError):
+                    pass
+    # Plain filename= — may be mojibake; repair after extract. Skip filename* leftovers.
     plain = re.search(r'filename\s*=\s*(?:"([^"]*)"|([^;]+))', value, re.IGNORECASE)
     if plain:
-        return clean_filename((plain.group(1) or plain.group(2) or "").strip())
+        raw = (plain.group(1) or plain.group(2) or "").strip()
+        if raw.lower().startswith("utf-8''") or "'" in raw[:12]:
+            # Likely matched filename* without the star (already handled) — skip junk
+            pass
+        else:
+            return clean_filename(fix_mojibake_filename(raw))
     return None
 
 
 def clean_filename(name: str) -> str | None:
+    name = fix_mojibake_filename(name)
     name = name.replace("\\", "/").rsplit("/", 1)[-1]
     name = "".join(c for c in name if ord(c) >= 0x20 and ord(c) != 0x7F).strip()
     return name[:255] or None

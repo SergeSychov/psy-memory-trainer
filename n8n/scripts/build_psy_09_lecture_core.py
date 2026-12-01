@@ -53,7 +53,13 @@ def load_libs_js() -> str:
     for name in LIB_FILES:
         src = (LIB / name).read_text(encoding="utf-8")
         src = src.replace("'use strict';", "")
-        src = re.sub(r"^const\s*\{[^}]*\}\s*=\s*require\([^)]*\);[ \t]*\n?", "", src, flags=re.M)
+        # Single- or multi-line destructuring require (lecture_intake imports).
+        src = re.sub(
+            r"^const\s*\{[\s\S]*?\}\s*=\s*require\([^)]*\);[ \t]*\n?",
+            "",
+            src,
+            flags=re.M,
+        )
         src = re.sub(r"module\.exports\s*=\s*\{[\s\S]*?\};?", "", src)
         parts.append(f"// ---- {name} (embedded from n8n/lib) ----\n{src.strip()}")
     return "\n\n".join(parts)
@@ -87,10 +93,12 @@ def if_bool(name: str, expr: str, x: int, y: int) -> dict:
 EFFECT_CASES = [
     "probe_source",
     "upload_inbox",
+    "extract_text",
     "create_request",
     "confirm_request",
     "cancel_request",
     "show_status",
+    "ensure_course",
 ]
 
 
@@ -333,18 +341,65 @@ return [{ json: { outgoing: Array.isArray(st.outgoing) ? st.outgoing : [] } }];
 """.strip()
 
 # ---- per-round mapping nodes. __SW__ = name of that round's Switch (single run per execution).
+# After HTTP/Postgres the Switch $() lookup often returns undefined (multi-output + task-runner).
+# Every After* node reloads state and forwards it with effect_result so Apply never depends on $().
+
+LOAD_STATE_JS = r"""
+function loadRoundState(swName) {
+  const tryNode = (name) => {
+    try {
+      const ref = $(name);
+      try {
+        const it = ref.item;
+        if (it && it.json && (Array.isArray(it.json.effects) || it.json.session !== undefined || it.json.ctx)) {
+          return it.json;
+        }
+      } catch (_e) {}
+      if (typeof ref.all === 'function') {
+        const all = ref.all() || [];
+        for (let i = 0; i < all.length; i += 1) {
+          const it = all[i];
+          if (it && it.json && (Array.isArray(it.json.effects) || it.json.session !== undefined || it.json.ctx)) {
+            return it.json;
+          }
+        }
+      }
+      const first = ref.first();
+      if (first && first.json) return first.json;
+    } catch (_e) {}
+    return null;
+  };
+  let st = tryNode(swName);
+  if (st) return st;
+  if (swName === 'Run — Switch Effect') return tryNode('Run — Reduce Step');
+  if (swName === 'Run — Switch Effect 2') return tryNode('Run — Apply Effect Result');
+  if (swName === 'Run — Switch Effect 3') return tryNode('Run — Apply Effect Result 2');
+  return null;
+}
+function withEffect(st, effect_result) {
+  return [{ json: { ...(st || {}), effect_result } }];
+}
+""".strip()
 
 MAP_PROBE_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
 const j = items[0].json || {};
 const failed =
   j.error !== undefined || !('name' in j || 'size_bytes' in j || 'resolved_kind' in j || 'duration_sec' in j);
 if (failed) {
   // whisper errors are { error: "<code>" }; n8n wraps HTTP errors, so search the whole error text.
+  // Order matters: too_long_text before too_long; never fold new codes into unsupported_link.
   const hay = JSON.stringify(j.error !== undefined ? j.error : j).toLowerCase();
   const map = [
     ['not_public', 'not_public'],
+    ['google_doc', 'google_doc'],
+    ['unsupported_format', 'unsupported_format'],
+    ['unsupported_type', 'unsupported_format'],
     ['unsupported_link', 'unsupported_link'],
-    ['unsupported_type', 'unsupported_link'],
+    ['folder', 'folder'],
+    ['pdf_scanned', 'pdf_scanned'],
+    ['too_long_text', 'too_long_text'],
     ['too_large', 'too_large'],
     ['too_long', 'too_long'],
     ['timeout', 'download_failed'],
@@ -357,37 +412,34 @@ if (failed) {
       break;
     }
   }
-  return [{ json: { effect_result: { type: 'probe_source', ok: false, error } } }];
+  return withEffect(st, { type: 'probe_source', ok: false, error });
 }
-return [
-  {
-    json: {
-      effect_result: {
-        type: 'probe_source',
-        ok: true,
-        name: j.name == null ? null : j.name,
-        size_bytes: j.size_bytes == null ? null : j.size_bytes,
-        mime: j.mime == null ? null : j.mime,
-        duration_sec: j.duration_sec == null ? null : j.duration_sec,
-        resolved_kind: j.resolved_kind || null,
-      },
-    },
-  },
-];
+return withEffect(st, {
+  type: 'probe_source',
+  ok: true,
+  name: j.name == null ? null : j.name,
+  size_bytes: j.size_bytes == null ? null : j.size_bytes,
+  mime: j.mime == null ? null : j.mime,
+  duration_sec: j.duration_sec == null ? null : j.duration_sec,
+  pages: j.pages == null ? null : j.pages,
+  resolved_kind: j.resolved_kind || null,
+});
 """.strip()
 
 AFTER_UPLOAD_JS = r"""
+__LOAD__
 // Telegram download + /inbox/upload is the adapter's job (psy_08). Here we only accept what it handed over:
 //  - inbox path (effect.inbox_path | adapter inbox_path | event.file.ref that already looks like inbox/...)
 //  - for .txt/.md (as_text): text content (effect.text | adapter file_text | event.text)
-const st = $('__SW__').first().json;
+//  - pdf/docx: never UTF-8 decode; pass document flag through for extract_text
+const st = loadRoundState('__SW__') || {};
 const eff = (st.effects || [])[0] || {};
 const file = eff.file || (st.event && st.event.file) || {};
 const adapter = st.adapter || {};
 const isInbox = (p) =>
   typeof p === 'string' && p.startsWith('inbox/') && p.length > 6 && p.length <= 300 && !p.includes('..');
 const inbox = [eff.inbox_path, adapter.inbox_path, file.inbox_path, file.ref].find(isInbox) || null;
-const fail = { type: 'upload_inbox', ok: false, error: 'internal' };
+const fail = { type: 'upload_inbox', ok: false, error: 'telegram_file' };
 let res = fail;
 if (eff.as_text) {
   const text = [eff.text, adapter.file_text, st.event && st.event.text].find(
@@ -403,83 +455,171 @@ if (eff.as_text) {
     size_bytes: file.size_bytes == null ? null : file.size_bytes,
     mime: file.mime || null,
   };
+  if (eff.document) res.document = eff.document;
 }
-return [{ json: { effect_result: res } }];
+return withEffect(st, res);
+""".strip()
+
+MAP_EXTRACT_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
+const j = items[0].json || {};
+const failed = j.error !== undefined || !(typeof j.text === 'string' && j.text.length > 0);
+if (failed) {
+  const hay = JSON.stringify(j.error !== undefined ? j.error : j).toLowerCase();
+  const map = [
+    ['pdf_scanned', 'pdf_scanned'],
+    ['too_long_text', 'too_long_text'],
+    ['text_too_short', 'text_too_short'],
+    ['unsupported_format', 'unsupported_format'],
+    ['unsupported_type', 'unsupported_format'],
+    ['unsupported_link', 'unsupported_link'],
+    ['folder', 'folder'],
+    ['google_doc', 'google_doc'],
+    ['not_public', 'not_public'],
+    ['too_large', 'too_large'],
+    ['timeout', 'download_failed'],
+    ['download_failed', 'download_failed'],
+  ];
+  let error = 'download_failed';
+  for (const [needle, code] of map) {
+    if (hay.includes(needle)) {
+      error = code;
+      break;
+    }
+  }
+  return withEffect(st, { type: 'extract_text', ok: false, error });
+}
+return withEffect(st, {
+  type: 'extract_text',
+  ok: true,
+  text: j.text,
+  chars: j.chars == null ? null : j.chars,
+  pages: j.pages == null ? null : j.pages,
+  name: j.name == null ? null : j.name,
+  mime: j.mime == null ? null : j.mime,
+  resolved_kind: j.resolved_kind || null,
+});
 """.strip()
 
 MAP_CREATE_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
 const j = items[0].json || {};
 const ok = (j.ok === true || j.ok === 'true') && !!j.request_id && j.error === undefined;
 const map = { duplicate_source: 'duplicate', no_quota: 'no_quota', busy_user: 'busy_user', bad_course: 'bad_course' };
-return [
-  {
-    json: {
-      effect_result: {
-        type: 'create_request',
-        ok,
-        request_id: ok ? j.request_id : null,
-        error: ok ? null : map[String(j.reason || '')] || 'internal',
-      },
-    },
-  },
-];
+return withEffect(st, {
+  type: 'create_request',
+  ok,
+  request_id: ok ? j.request_id : null,
+  error: ok ? null : map[String(j.reason || '')] || 'internal',
+});
 """.strip()
 
 MAP_CONFIRM_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
 const j = items[0].json || {};
 const ok = (j.ok === true || j.ok === 'true') && j.error === undefined;
-return [
-  {
-    json: {
-      effect_result: {
-        type: 'confirm_request',
-        ok,
-        reason: ok ? null : j.error !== undefined ? 'internal' : String(j.reason || 'internal'),
-        queue_position: Number(j.queue_position) || 0,
-      },
-    },
-  },
-];
+return withEffect(st, {
+  type: 'confirm_request',
+  ok,
+  reason: ok ? null : j.error !== undefined ? 'internal' : String(j.reason || 'internal'),
+  queue_position: Number(j.queue_position) || 0,
+});
 """.strip()
 
 MAP_CANCEL_JS = r"""
-const st = $('__SW__').first().json;
+__LOAD__
+const st = loadRoundState('__SW__') || {};
 const eff = (st.effects || [])[0] || {};
 const j = items[0].json || {};
 const ok = (j.ok === true || j.ok === 'true') && j.error === undefined;
-return [
-  {
-    json: {
-      effect_result: {
-        type: 'cancel_request',
-        ok,
-        reason: ok ? null : String(j.reason || 'internal'),
-        notify: !!eff.notify,
-      },
-    },
-  },
-];
+return withEffect(st, {
+  type: 'cancel_request',
+  ok,
+  reason: ok ? null : String(j.reason || 'internal'),
+  notify: !!eff.notify,
+});
 """.strip()
 
 MAP_STATUS_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
 const j = items[0].json || {};
 const active = j.request_id && j.error === undefined
   ? { request_id: j.request_id, status: j.status, queue_position: Number(j.queue_position) || 0 }
   : null;
-return [{ json: { effect_result: { type: 'show_status', ok: true, active } } }];
+return withEffect(st, { type: 'show_status', ok: true, active });
+""".strip()
+
+MAP_ENSURE_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
+const j = items[0].json || {};
+const ok = (j.ok === true || j.ok === 'true') && !!j.course_id && j.error === undefined;
+return withEffect(st, {
+  type: 'ensure_course',
+  ok,
+  course_id: ok ? j.course_id : null,
+  error: ok ? null : String(j.reason || 'bad_course'),
+});
 """.strip()
 
 SKIP_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
 // Unknown effect type: drop it (no result), keep the dialog going.
-return [{ json: { effect_result: { type: 'skip', ok: false } } }];
+return withEffect(st, { type: 'skip', ok: false });
 """.strip()
 
 APPLY_JS = r"""
 __LIBS__
+__LOAD__
 
 // ------------------------------------------------- apply one effect result
-const st = $('__SW__').first().json;
-const res = (items[0].json || {}).effect_result || { type: 'skip', ok: false };
+const incoming = (items[0] && items[0].json) || {};
+const res = incoming.effect_result || { type: 'skip', ok: false };
+let st = null;
+if (Array.isArray(incoming.effects) || incoming.session !== undefined || incoming.ctx) {
+  const { effect_result: _er, ...rest } = incoming;
+  st = rest;
+} else {
+  st = loadRoundState('__SW__');
+}
+if (!st || (!st.ctx && st.session === undefined && !Array.isArray(st.effects))) {
+  // State lost after HTTP/DB (Switch $() empty). Refuse clearly; keep stored dialog.
+  let to = null;
+  try {
+    const red = loadRoundState('Run — Switch Effect') || $('Run — Reduce Step').first().json;
+    to = red && red.ctx && red.ctx.to;
+  } catch (_e) {}
+  let added = [];
+  try {
+    if (to) {
+      added = [
+        validateOutgoing({
+          to,
+          text:
+            'Не удалось продолжить после проверки источника (сбой шага в ядре). Квота не списана. Пришлите ссылку ещё раз или отправьте /cancel.',
+        }),
+      ];
+    }
+  } catch (_e2) {}
+  return [
+    {
+      json: {
+        keep_session: true,
+        session: null,
+        outgoing: added,
+        effects: [],
+        round: 1,
+        error: 'effect_state_lost',
+        ctx: { to },
+      },
+    },
+  ];
+}
 const rest = (st.effects || []).slice(1);
 let session = st.session || null;
 let added = [];
@@ -499,8 +639,16 @@ try {
   keep = true; // do not touch the stored dialog when the reducer failed
   added = [];
   effects = [];
+  const code = String((e && e.code) || 'internal');
   try {
-    if (st.ctx && st.ctx.to) added = [validateOutgoing({ to: st.ctx.to, text: errorText('internal') })];
+    if (st.ctx && st.ctx.to) {
+      added = [
+        validateOutgoing({
+          to: st.ctx.to,
+          text: errorText(code === 'internal' ? 'internal' : code) || errorText('internal'),
+        }),
+      ];
+    }
   } catch (e2) {
     added = [];
   }
@@ -520,11 +668,16 @@ return [
 """.strip()
 
 
+def _effect_js(template: str, sw_name: str) -> str:
+    return template.replace("__LOAD__", LOAD_STATE_JS).replace("__SW__", sw_name)
+
+
 def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, switch_src: tuple[str, int] | None) -> tuple[str, str]:
     """One effect round. Returns (switch_name, apply_name)."""
     sfx = "" if rnd == 1 else f" {rnd}"
     sw_name = f"Run — Switch Effect{sfx}"
-    rows = [y0 + i * 150 for i in range(7)]
+    # 9 rows: probe, upload, extract, create, confirm, cancel, status, ensure_course, skip
+    rows = [y0 + i * 150 for i in range(9)]
     xh, xm, xa = x0 + 260, x0 + 520, x0 + 800
 
     sw = switch_effect(sw_name, x0, y0 + 360)
@@ -539,22 +692,44 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
             url="={{ ($json.constants && $json.constants.whisper_base) || '" + WHISPER_BASE + "' }}/source/probe",
             x=xh,
             y=rows[0],
-            body="={{ JSON.stringify({ kind: $json.effects[0].source_kind, url: $json.effects[0].url }) }}",
+            body="={{ JSON.stringify({ kind: $json.effects[0].source_kind || $json.effects[0].kind, url: $json.effects[0].url }) }}",
             auth="genericCredentialType",
             generic_auth="httpBearerAuth",
             creds=WHISPER,
             timeout_ms=60000,
         )
     )
-    n_after_probe = code(f"Run — After Probe{sfx}", MAP_PROBE_JS, xm, rows[0])
-    n_after_upload = code(f"Run — After Upload{sfx}", AFTER_UPLOAD_JS.replace("__SW__", sw_name), xm, rows[1])
+    n_after_probe = code(f"Run — After Probe{sfx}", _effect_js(MAP_PROBE_JS, sw_name), xm, rows[0])
+    n_after_upload = code(f"Run — After Upload{sfx}", _effect_js(AFTER_UPLOAD_JS, sw_name), xm, rows[1])
+
+    # extract-text: path (inbox) OR kind+url — built from effect fields
+    extract_body = (
+        "={{ (() => { const e = $json.effects[0] || {}; "
+        "if (e.path) return JSON.stringify({ path: e.path }); "
+        "return JSON.stringify({ kind: e.kind || e.source_kind, url: e.url }); })() }}"
+    )
+    n_extract = harden(
+        http(
+            f"HTTP — Extract Text{sfx}",
+            method="POST",
+            url="={{ ($json.constants && $json.constants.whisper_base) || '" + WHISPER_BASE + "' }}/source/extract-text",
+            x=xh,
+            y=rows[2],
+            body=extract_body,
+            auth="genericCredentialType",
+            generic_auth="httpBearerAuth",
+            creds=WHISPER,
+            timeout_ms=180000,
+        )
+    )
+    n_after_extract = code(f"Run — After Extract{sfx}", _effect_js(MAP_EXTRACT_JS, sw_name), xm, rows[2])
 
     n_create = harden(
         pg(
             f"DB — Create Request{sfx}",
             "SELECT * FROM psy.create_lecture_request($1::uuid, $2::text, $3::uuid, $4::text, $5::text, $6::jsonb)",
             xh,
-            rows[2],
+            rows[3],
             """={{ [
   $json.user_id,
   $json.ctx.to.channel,
@@ -565,14 +740,14 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
 ] }}""",
         )
     )
-    n_after_create = code(f"Run — After Create{sfx}", MAP_CREATE_JS, xm, rows[2])
+    n_after_create = code(f"Run — After Create{sfx}", _effect_js(MAP_CREATE_JS, sw_name), xm, rows[3])
 
     n_confirm = harden(
         pg(
             f"DB — Confirm Request{sfx}",
             "SELECT * FROM psy.confirm_lecture_request($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::int)",
             xh,
-            rows[3],
+            rows[4],
             """={{ [
   $json.effects[0].request_id,
   $json.user_id,
@@ -582,18 +757,18 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
 ] }}""",
         )
     )
-    n_after_confirm = code(f"Run — After Confirm{sfx}", MAP_CONFIRM_JS, xm, rows[3])
+    n_after_confirm = code(f"Run — After Confirm{sfx}", _effect_js(MAP_CONFIRM_JS, sw_name), xm, rows[4])
 
     n_cancel = harden(
         pg(
             f"DB — Cancel Request{sfx}",
             "SELECT * FROM psy.cancel_lecture_request($1::uuid, $2::uuid)",
             xh,
-            rows[4],
+            rows[5],
             "={{ [ $json.effects[0].request_id, $json.user_id ] }}",
         )
     )
-    n_after_cancel = code(f"Run — After Cancel{sfx}", MAP_CANCEL_JS.replace("__SW__", sw_name), xm, rows[4])
+    n_after_cancel = code(f"Run — After Cancel{sfx}", _effect_js(MAP_CANCEL_JS, sw_name), xm, rows[5])
 
     n_status = harden(
         pg(
@@ -604,20 +779,55 @@ WHERE lr.user_id = $1::uuid AND lr.status IN ('queued', 'processing')
 ORDER BY lr.created_at DESC
 LIMIT 1""",
             xh,
-            rows[5],
+            rows[6],
             "={{ [ $json.user_id ] }}",
         )
     )
-    n_after_status = code(f"Run — After Status{sfx}", MAP_STATUS_JS, xm, rows[5])
+    n_after_status = code(f"Run — After Status{sfx}", _effect_js(MAP_STATUS_JS, sw_name), xm, rows[6])
 
-    n_skip = code(f"Run — Skip Effect{sfx}", SKIP_JS, xm, rows[6])
-    n_apply = code(f"Run — Apply Effect Result{sfx}", APPLY_JS.replace("__LIBS__", libs).replace("__SW__", sw_name), xa, y0 + 360)
+    n_ensure = harden(
+        pg(
+            f"DB — Ensure Course{sfx}",
+            """WITH ws AS (
+  SELECT id AS workspace_id FROM psy.workspaces WHERE owner_user_id = $1::uuid LIMIT 1
+),
+cleaned AS (
+  SELECT NULLIF(left(btrim(COALESCE($2::text, '')), 200), '') AS title
+),
+ins AS (
+  INSERT INTO psy.courses (user_id, workspace_id, title)
+  SELECT $1::uuid, ws.workspace_id, cleaned.title
+  FROM ws
+  CROSS JOIN cleaned
+  WHERE cleaned.title IS NOT NULL AND char_length(cleaned.title) >= 2
+  RETURNING id
+)
+SELECT
+  EXISTS (SELECT 1 FROM ins) AS ok,
+  CASE WHEN EXISTS (SELECT 1 FROM ins) THEN NULL ELSE 'bad_course' END AS reason,
+  (SELECT id FROM ins LIMIT 1) AS course_id""",
+            xh,
+            rows[7],
+            "={{ [ $json.user_id, $json.effects[0].title || $json.effects[0].new_course_title || null ] }}",
+        )
+    )
+    n_after_ensure = code(f"Run — After Ensure Course{sfx}", _effect_js(MAP_ENSURE_JS, sw_name), xm, rows[7])
+
+    n_skip = code(f"Run — Skip Effect{sfx}", _effect_js(SKIP_JS, sw_name), xm, rows[8])
+    n_apply = code(
+        f"Run — Apply Effect Result{sfx}",
+        APPLY_JS.replace("__LIBS__", libs).replace("__LOAD__", LOAD_STATE_JS).replace("__SW__", sw_name),
+        xa,
+        y0 + 360,
+    )
 
     nodes.extend(
         [
             n_probe,
             n_after_probe,
             n_after_upload,
+            n_extract,
+            n_after_extract,
             n_create,
             n_after_create,
             n_confirm,
@@ -626,24 +836,41 @@ LIMIT 1""",
             n_after_cancel,
             n_status,
             n_after_status,
+            n_ensure,
+            n_after_ensure,
             n_skip,
             n_apply,
         ]
     )
 
+    # Switch outputs follow EFFECT_CASES order; fallback → skip
     link(conn, sw_name, n_probe["name"], 0)
     link(conn, sw_name, n_after_upload["name"], 1)
-    link(conn, sw_name, n_create["name"], 2)
-    link(conn, sw_name, n_confirm["name"], 3)
-    link(conn, sw_name, n_cancel["name"], 4)
-    link(conn, sw_name, n_status["name"], 5)
-    link(conn, sw_name, n_skip["name"], 6)  # fallback
+    link(conn, sw_name, n_extract["name"], 2)
+    link(conn, sw_name, n_create["name"], 3)
+    link(conn, sw_name, n_confirm["name"], 4)
+    link(conn, sw_name, n_cancel["name"], 5)
+    link(conn, sw_name, n_status["name"], 6)
+    link(conn, sw_name, n_ensure["name"], 7)
+    link(conn, sw_name, n_skip["name"], 8)  # fallback
     link(conn, n_probe["name"], n_after_probe["name"])
+    link(conn, n_extract["name"], n_after_extract["name"])
     link(conn, n_create["name"], n_after_create["name"])
     link(conn, n_confirm["name"], n_after_confirm["name"])
     link(conn, n_cancel["name"], n_after_cancel["name"])
     link(conn, n_status["name"], n_after_status["name"])
-    for n in (n_after_probe, n_after_upload, n_after_create, n_after_confirm, n_after_cancel, n_after_status, n_skip):
+    link(conn, n_ensure["name"], n_after_ensure["name"])
+    for n in (
+        n_after_probe,
+        n_after_upload,
+        n_after_extract,
+        n_after_create,
+        n_after_confirm,
+        n_after_cancel,
+        n_after_status,
+        n_after_ensure,
+        n_skip,
+    ):
         link(conn, n["name"], n_apply["name"])
     return sw_name, n_apply["name"]
 
@@ -678,14 +905,14 @@ def build() -> tuple[str, list, dict]:
     nodes.append(
         sticky(
             "NOTE — Effects",
-            "## Effects (2 rounds, linear)\nSwitch on `effects[0].type`: probe → HTTP `/source/probe`; upload → adapter hand-over; "
-            "create/confirm/cancel → `psy.*` SQL; status → Load. Results go through `onEffectResult`. "
-            "Round 2 handles follow-ups (probe→create, confirm fail→cancel). Anything left after round 2 is dropped.\n"
-            "HTTP/SQL: `onError: continueRegularOutput` → human text.",
+            "## Effects (3 rounds, linear)\nSwitch on `effects[0].type`: probe → `/source/probe`; upload → adapter hand-over; "
+            "extract_text → `/source/extract-text` (PDF/DOCX/txt-by-link); create/confirm/cancel → `psy.*` SQL; status → Load. "
+            "Chain: probe|upload → extract_text → create_request. Round 3 covers the last hop. Leftover after round 3 is dropped.\n"
+            "HTTP/SQL: `onError: continueRegularOutput` → human text. New error codes stay distinct (no collapse to unsupported_link).",
             1520,
             -260,
-            1900,
-            200,
+            2400,
+            220,
             color=4,
         )
     )
@@ -693,7 +920,7 @@ def build() -> tuple[str, list, dict]:
         sticky(
             "NOTE — Out",
             "## Session / Out\nUpsert or DELETE `psy.intake_sessions`; output `{outgoing: [...]}` (one item).",
-            3520,
+            4700,
             -260,
             760,
             200,
@@ -729,21 +956,26 @@ def build() -> tuple[str, list, dict]:
     link(conn, "Run — Reduce Step", "IF — Has Effects")
 
     sw1, apply1 = build_round(nodes, conn, 1, 1500, -60, libs, ("IF — Has Effects", 0))
-    n_more = if_bool("IF — More Effects", "={{ ($json.effects || []).length > 0 }}", 2420, 300)
+    n_more = if_bool("IF — More Effects", "={{ ($json.effects || []).length > 0 }}", 2500, 300)
     nodes.append(n_more)
     link(conn, apply1, "IF — More Effects")
-    sw2, apply2 = build_round(nodes, conn, 2, 2700, -60, libs, ("IF — More Effects", 0))
+    sw2, apply2 = build_round(nodes, conn, 2, 2780, -60, libs, ("IF — More Effects", 0))
+    n_more2 = if_bool("IF — More Effects 2", "={{ ($json.effects || []).length > 0 }}", 3780, 300)
+    nodes.append(n_more2)
+    link(conn, apply2, "IF — More Effects 2")
+    sw3, apply3 = build_round(nodes, conn, 3, 4060, -60, libs, ("IF — More Effects 2", 0))
 
-    n_final = code("Run — Final State", FINAL_STATE_JS, 3560, 300)
+    n_final = code("Run — Final State", FINAL_STATE_JS, 5060, 300)
     n_upsert = harden(
-        pg("DB — Upsert Session", UPSERT_SESSION_SQL, 3800, 300, UPSERT_SESSION_PARAMS)
+        pg("DB — Upsert Session", UPSERT_SESSION_SQL, 5300, 300, UPSERT_SESSION_PARAMS)
     )
-    n_collect = code("Run — Collect Outgoing", COLLECT_JS, 4040, 300)
+    n_collect = code("Run — Collect Outgoing", COLLECT_JS, 5540, 300)
     nodes.extend([n_final, n_upsert, n_collect])
 
     link(conn, "IF — Has Effects", "Run — Final State", 1)
     link(conn, "IF — More Effects", "Run — Final State", 1)
-    link(conn, apply2, "Run — Final State")
+    link(conn, "IF — More Effects 2", "Run — Final State", 1)
+    link(conn, apply3, "Run — Final State")
     link(conn, "Run — Final State", "DB — Upsert Session")
     link(conn, "DB — Upsert Session", "Run — Collect Outgoing")
 

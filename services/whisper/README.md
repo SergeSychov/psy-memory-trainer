@@ -10,7 +10,7 @@ Self-hosted распознавание. Платного API речи нет. В
 
 Базовый URL задаёт `WHISPER_BASE_URL`. Тело запросов — JSON. Файлы по HTTP не загружаются: в запросе путь внутри `/data` контейнера (относительный путь считается от `/data`). n8n этот каталог не монтирует и файлы не читает: медиа попадает туда через `/drive/fetch`. Путь вне `DATA_DIR` отвечает `400`.
 
-Если задан `WHISPER_TOKEN`, `/extract-audio`, `/transcribe` и `/files/delete` требуют заголовок `Authorization: Bearer <токен>` или `X-Whisper-Token: <токен>` (без токена в env эти старые ручки остаются открытыми — только для внутренней сети). `/source/probe`, `/source/fetch` и `/inbox/upload` всегда требуют непустой `WHISPER_TOKEN` в окружении **и** тот же заголовок: пустой токен → `401`. `/drive/*` вместо этого требуют токен Google в `Authorization` (см. ниже). `/health` токен не проверяет. Порт наружу не публиковать.
+Если задан `WHISPER_TOKEN`, `/extract-audio`, `/transcribe` и `/files/delete` требуют заголовок `Authorization: Bearer <токен>` или `X-Whisper-Token: <токен>` (без токена в env эти старые ручки остаются открытыми — только для внутренней сети). `/source/probe`, `/source/fetch`, `/source/extract-text` и `/inbox/upload` всегда требуют непустой `WHISPER_TOKEN` в окружении **и** тот же заголовок: пустой токен → `401`. `/drive/*` вместо этого требуют токен Google в `Authorization` (см. ниже). `/health` токен не проверяет. Порт наружу не публиковать.
 
 Ошибка — JSON `{"error":"..."}`. Коды: `400` путь или файл негодный, `401` токен, `404` файла нет, `403` Drive не дал доступ, `507` не хватает диска, `502` ошибка Drive, `409` уже идёт другая нарезка, распознавание, скачивание или слишком много параллельных проб, `422` кривое тело, `504` ffmpeg / дедлайн скачивания. У `/source/*` и `/inbox/upload` в `error` короткий код, см. таблицу ниже.
 
@@ -157,7 +157,7 @@ Self-hosted распознавание. Платного API речи нет. В
 {"name": "lecture.mp3", "size_bytes": 52428800, "mime": "audio/mpeg", "duration_sec": 5400.0, "resolved_kind": "audio"}
 ```
 
-* `resolved_kind`: `audio`, `video` или `text` (`text/plain`, `.txt`, `.md`). Определяется по `Content-Type`, расширению и, если они молчат, по потокам ffprobe. Плейлистные MIME (`mpegurl`, `scpls`, `asx`, `dash+xml`) → `400 unsupported_type`. Не удалось: `400 unsupported_type`.
+* `resolved_kind`: `audio`, `video`, `text` (`text/plain`, `.txt`, `.md`), `pdf` или `docx`. Документ определяется по MIME (`application/pdf`, `...wordprocessingml.document`), имени (в том числе из `Content-Disposition` при `application/octet-stream`) и магии (`%PDF`; ZIP с `word/document.xml`); ffprobe для него не запускается, в ответе есть `pages` (для пробы по ссылке `null`, для `path` у PDF — из `pdfinfo`). Документ по ссылке больше 40 МБ (`SOURCE_DOC_MAX_BYTES`) → `413 too_large`. Старый Word/Excel/PowerPoint → `400 unsupported_format`, документы Google → `400 google_doc` (папка Drive → `400 folder`). Определяется по `Content-Type`, расширению и, если они молчат, по потокам ffprobe. Плейлистные MIME (`mpegurl`, `scpls`, `asx`, `dash+xml`) → `400 unsupported_type`. Не удалось: `400 unsupported_type`.
 * `duration_sec` — best-effort, иначе `null`. Первые 8 МБ тела передаются в ffprobe через stdin (сам ffprobe в сеть не ходит: иначе он обошёл бы защиту от SSRF). Для mp4 с moov в конце и для потоков без заголовка длительности результата не будет. Если ffprobe длительности не дал, но знает битрейт, значение оценивается как `size / bit_rate`. Для `path` ffprobe читает файл целиком.
 * `size_bytes` — `null`, если сервер не прислал размер.
 * Яндекс: публичный API `cloud-api.yandex.net/v1/disk/public/resources`; папка (`type=dir`) → `400 unsupported_link`, нет ресурса → `403 not_public`.
@@ -176,6 +176,19 @@ Self-hosted распознавание. Платного API речи нет. В
 
 Выход: `output_path`, `size_bytes`, `name`, `mime`, `resolved_kind` (может быть `null`), `elapsed_sec`.
 
+### `POST /source/extract-text`
+
+Текст PDF, DOCX, `.txt` или `.md` без LLM и без OCR (модуль `documents.py`). Токен `WHISPER_TOKEN` **обязателен**. Общий замок **не занимает**; параллельно не больше `SOURCE_EXTRACT_MAX_CONCURRENT` (по умолчанию 2), иначе `409 busy`.
+
+```json
+{"path": "inbox/<имя>"}
+{"kind": "gdrive_public", "url": "https://drive.google.com/file/d/<ID>/view"}
+```
+
+По `path` читается файл из `inbox/` (формат решает содержимое, не имя). По ссылке файл (не больше 40 МБ) сначала скачивается во временный `inbox/xt-<случайное>.bin` и удаляется после извлечения. PDF читает `pdftotext` из `poppler-utils` (без shell, таймаут `SOURCE_EXTRACT_MAX_SEC`, по умолчанию 120 с, не больше `SOURCE_DOC_MAX_PAGES` = 300 страниц, вывод режется по лимиту), DOCX — `python-docx` после проверки архива (число записей, распакованный размер, вложенные архивы, шифрование). Выход: `{"text", "chars", "pages", "name", "mime", "resolved_kind"}` (`pages` у DOCX — из метаданных или `null`, у текста `null`).
+
+Отказы: `400 pdf_scanned` (меньше ~40 символов на страницу, текстового слоя нет), `400 too_long_text` (больше 250 000 символов или больше 300 страниц), `400 unsupported_format` (не PDF/DOCX/txt/md, битый или защищённый файл, подозрительный архив), `413 too_large`, `504 timeout`.
+
 ### `POST /inbox/upload?path=inbox/<имя>`
 
 Сырое тело запроса (не JSON, не multipart) → файл `inbox/<имя>`. Для файлов из чата, которые n8n уже скачал через Bot API. Токен `WHISPER_TOKEN` **обязателен**. Лимит `INBOX_UPLOAD_MAX_BYTES` (25 МБ): по `Content-Length` и по фактическому объёму (`413 too_large`), тело пишется потоком в `.part`. Имя — один сегмент `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`, без `.part`, существующий файл перезаписывается; иное → `400`. Пустое тело → `400`. После записи — та же проверка `format_name` ffprobe, что у fetch. Замок не занимает.
@@ -189,11 +202,15 @@ Self-hosted распознавание. Платного API речи нет. В
 | `unsupported_link` | 400 | Не та схема или порт, `user:pass@`, папка Drive/Яндекса, чужой хост у Яндекса/Drive, **адрес запрещён защитой от SSRF** (по причине клиенту не говорим, причина только в логе) |
 | `not_public` | 403 | `401/403` от источника (и `404/410` у Яндекс/Drive), HTML вместо файла (страница входа, «нет доступа») |
 | `unsupported_type` | 400 | Не аудио/видео/текст; плейлистный MIME; опасный `format_name` (`hls`/`concat`/`sdp`/`dash`/`image2`) |
-| `too_large` | 413 | Размер больше лимита (по заголовку или по факту) |
+| `too_large` | 413 | Размер больше лимита (по заголовку или по факту); для PDF/DOCX по ссылке лимит 40 МБ |
+| `unsupported_format` | 400 | Старый `.doc`, таблицы и презентации; PDF/DOCX с неверной магией, битый, защищённый или подозрительный архив |
+| `google_doc` / `folder` | 400 | Нативный документ или папка Google (по MIME) |
+| `pdf_scanned` | 400 | `/source/extract-text`: у PDF нет текстового слоя (скан); OCR не делаем |
+| `too_long_text` | 400 | `/source/extract-text`: больше 250 000 символов или 300 страниц |
 | `download_failed` | 502 | DNS не резолвится, обрыв, `5xx`, больше 5 редиректов, битый сертификат, размер не сошёлся, пустое тело; у `direct_url` ещё `404`/`410` |
 | `download_failed` | 429 | Источник ограничил частоту |
 | `timeout` | 504 | Нет ответа за `SOURCE_TIMEOUT_SEC`; общий дедлайн `SOURCE_FETCH_MAX_SEC`; слишком медленное скачивание; у пробы ещё и общие 30 с |
-| `busy` | 409 | `/source/fetch` при занятом замке; `/source/probe` при >3 параллельных пробах |
+| `busy` | 409 | `/source/fetch` при занятом замке; `/source/probe` при >3 параллельных пробах; `/source/extract-text` при >2 параллельных извлечениях |
 | `not enough disk space` | 507 | Нет места |
 
 ### Защита от SSRF
@@ -249,6 +266,10 @@ Self-hosted распознавание. Платного API речи нет. В
 | `SOURCE_TIMEOUT_SEC` | `30` | Таймаут сокета (соединение и чтение) для `/source/*`, минимум 5 |
 | `SOURCE_FETCH_MAX_SEC` | `3300` | Общий дедлайн одного `/source/fetch` (open + чтение), минимум 1 |
 | `SOURCE_MIN_BYTES_PER_MIN` | `65536` (64 КиБ) | Минимум байт за 60 с чтения; иначе `504 timeout` |
+| `SOURCE_DOC_MAX_BYTES` | `41943040` (40 МБ) | Потолок PDF/DOCX по ссылке |
+| `SOURCE_DOC_MAX_PAGES` | `300` | Потолок страниц PDF |
+| `SOURCE_EXTRACT_MAX_SEC` | `120` | Таймаут `pdftotext` |
+| `SOURCE_EXTRACT_MAX_CONCURRENT` | `2` | Параллельные `/source/extract-text` |
 | `INBOX_UPLOAD_MAX_BYTES` | `26214400` (25 МБ) | Потолок тела `/inbox/upload` |
 | `SOURCE_YANDEX_API_BASE` | `https://cloud-api.yandex.net` | Меняется только в тестах |
 | `SOURCE_GDRIVE_BASE` | `https://drive.google.com` | Меняется только в тестах |
@@ -376,4 +397,4 @@ pytest services/whisper/tests -q
 
 Образ собран на сервере, pytest прогнан внутри образа (`tests/test_api.py`, `tests/test_drive_and_idle.py`; Drive подменён локальным HTTP-сервером).
 
-`tests/test_sources.py` (источники по ссылке, `/inbox/upload`, SSRF) ставит тестовую политику с подменным резолвером и локальным HTTP-сервером, ffmpeg и модель не нужны. Проверка TLS с пиннингом использует `openssl` для самоподписанного сертификата и пропускается, если его нет.
+`tests/test_documents.py` (PDF/DOCX, `/source/extract-text`) строит синтетические PDF и DOCX на лету; ему нужен `pdftotext` из `poppler-utils` (без него тесты PDF пропускаются). `tests/test_sources.py` (источники по ссылке, `/inbox/upload`, SSRF) ставит тестовую политику с подменным резолвером и локальным HTTP-сервером, ffmpeg и модель не нужны. Проверка TLS с пиннингом использует `openssl` для самоподписанного сертификата и пропускается, если его нет.

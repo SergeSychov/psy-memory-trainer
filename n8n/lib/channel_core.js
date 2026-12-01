@@ -113,6 +113,20 @@ function normalizeIncoming(raw) {
     ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);
   }
 
+  // Optional adapter-provided absolute URLs (Telegram entities / text_link / preview).
+  // Kept as strings only; classification lives in source_links.collectSourceUrls.
+  if (Array.isArray(raw.link_urls)) {
+    const links = [];
+    for (const u of raw.link_urls) {
+      if (typeof u !== 'string') continue;
+      const s = u.trim();
+      if (!s || s.length > LIMITS.url_max_length) continue;
+      links.push(s);
+      if (links.length >= LIMITS.max_urls_considered) break;
+    }
+    if (links.length) ev.link_urls = links;
+  }
+
   if (raw.kind === 'button') {
     if (typeof raw.button_id !== 'string' || !raw.button_id) throw bad('button_id');
     if (utf8Bytes(raw.button_id) > LIMITS.button_id_max_bytes) throw bad('button_id');

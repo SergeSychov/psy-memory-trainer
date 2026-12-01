@@ -38,7 +38,9 @@ SLUG = "psy_08_telegram_quiz"
 BOT_USERNAME = "natasha_study_bot"
 # psy_09_lecture_core id: `local` until the first import writes the real n8n id into the .id file.
 PSY_09_SLUG = "psy_09_lecture_core"
-TG_FILE_MAX_BYTES = 20 * 1024 * 1024  # Bot API getFile ceiling; bigger files go to psy_09 undownloaded
+# Sync with LIMITS.chat_files_enabled / chat_file_max_bytes (source_links.js).
+CHAT_FILES_ENABLED = False  # off until separate Telegram egress (option A)
+TG_FILE_MAX_BYTES = 12 * 1024
 
 
 def load_quiz_js() -> str:
@@ -316,9 +318,37 @@ const msg = raw.message || (raw.callback_query && raw.callback_query.message) ||
 const cq = raw.callback_query || null;
 const from = (cq && cq.from) || (msg && msg.from) || {};
 const chat = (msg && msg.chat) || {};
-const text = ((msg && msg.text) || '').trim();
+const bodyText = (msg && msg.text) || '';
+const text = bodyText.trim();
 const callback_data = (cq && cq.data) || '';
 const callback_query_id = (cq && cq.id) || null;
+// Telegram entity offsets are UTF-16 units (same as JS string indices).
+function entityLinkUrls(message, rawText) {
+  const ents = (message && Array.isArray(message.entities) ? message.entities : [])
+    .concat(message && Array.isArray(message.caption_entities) ? message.caption_entities : []);
+  const out = [];
+  const seen = new Set();
+  const push = (u) => {
+    const s = String(u || '').trim();
+    if (!s) return;
+    const key = s.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(s);
+  };
+  for (const e of ents) {
+    if (!e || e.offset == null || e.length == null) continue;
+    if (e.type === 'url') {
+      push(String(rawText).substring(e.offset, e.offset + e.length));
+    } else if (e.type === 'text_link' && e.url) {
+      push(String(e.url));
+    }
+  }
+  if (message && message.link_preview_options && message.link_preview_options.url) {
+    push(String(message.link_preview_options.url));
+  }
+  return out;
+}
 let command = '';
 if (text.startsWith('/')) {
   command = text.split(/\s+/)[0].split('@')[0].toLowerCase();
@@ -344,10 +374,32 @@ const MIME_EXT = {
   'audio/flac': 'flac', 'audio/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov',
   'video/webm': 'webm', 'video/x-matroska': 'mkv', 'video/mpeg': 'mpeg', 'text/plain': 'txt',
   'text/markdown': 'md', 'text/x-markdown': 'md',
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
 };
 const DEFAULT_EXT = { voice: 'ogg', audio: 'mp3', video: 'mp4', document: 'bin' };
+// Only UTF-8 text files are decoded here. PDF/DOCX go to /inbox/upload → psy_09 extract-text (never decode as text).
 const TEXT_EXT = ['txt', 'md', 'markdown'];
 const TEXT_MIME = ['text/plain', 'text/markdown', 'text/x-markdown'];
+const DOC_EXT = ['pdf', 'docx'];
+// NORMALIZE_JS is an r-string: use single braces ({{ would stay literal and break JS).
+const DOC_MIME = {
+  'application/pdf': 'pdf',
+  'application/x-pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+};
+const MEDIA_EXT = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wma', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3gp'];
+/** Same acceptance as lecture_intake.fileClass — refuse .doc/msword/etc before getFile. */
+function isAcceptedChatFile(f) {
+  if (!f) return false;
+  const ext = String(f.ext || '').toLowerCase();
+  const mime = String(f.mime || '').toLowerCase();
+  if (TEXT_EXT.includes(ext) || TEXT_MIME.includes(mime)) return true;
+  if (DOC_EXT.includes(ext) || DOC_MIME[mime]) return true;
+  if (f.kind === 'audio' || f.kind === 'video') return true;
+  if (mime.startsWith('audio/') || mime.startsWith('video/') || MEDIA_EXT.includes(ext)) return true;
+  return false;
+}
 const updateId = raw.update_id != null ? String(raw.update_id) : null;
 const msgId = msg && msg.message_id != null ? String(msg.message_id) : null;
 const chatIdStr = chat.id != null ? String(chat.id) : from.id != null ? String(from.id) : null;
@@ -409,7 +461,10 @@ if (userIdStr && chatIdStr && eventId) {
     const args = text.split(/\s+/).slice(1).join(' ');
     if (args) incoming_event.text = args;
   } else if (text) {
-    incoming_event = { ...base, kind: 'text', text };
+    // Pass body (not only trimmed) so trailing ZWSP survive into lib normalizeLinkText.
+    incoming_event = { ...base, kind: 'text', text: bodyText || text };
+    const links = entityLinkUrls(msg, bodyText || text);
+    if (links.length) incoming_event.link_urls = links;
   }
 }
 
@@ -525,9 +580,31 @@ const intakeBtn = norm.update_type === 'callback' && String(norm.callback_data |
 const intakeFlow = intakeOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
 if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
   const f = norm.incoming_file || null;
-  // Download only when the dialog waits for a source and Bot API getFile can serve it (<= 20 MB).
-  const canDownload = !!(f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
-    (f.size_bytes == null || f.size_bytes <= {TG_FILE_MAX_BYTES}));
+  // Same acceptance as Normalize / lecture_intake.fileClass (needed when chat_files_enabled flips on).
+  function isAcceptedChatFile(file) {{
+    if (!file) return false;
+    const ext = String(file.ext || '').toLowerCase();
+    const mime = String(file.mime || '').toLowerCase();
+    const textExt = ['txt', 'md', 'markdown'];
+    const textMime = ['text/plain', 'text/markdown', 'text/x-markdown'];
+    const docExt = ['pdf', 'docx'];
+    const docMime = {{
+      'application/pdf': 'pdf',
+      'application/x-pdf': 'pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    }};
+    const mediaExt = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wma', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3gp'];
+    if (textExt.includes(ext) || textMime.includes(mime)) return true;
+    if (docExt.includes(ext) || docMime[mime]) return true;
+    if (file.kind === 'audio' || file.kind === 'video') return true;
+    if (mime.startsWith('audio/') || mime.startsWith('video/') || mediaExt.includes(ext)) return true;
+    return false;
+  }}
+  // Chat downloads gated by LIMITS.chat_files_enabled (false until Telegram egress option A).
+  const chatFilesEnabled = {'true' if CHAT_FILES_ENABLED else 'false'};
+  const canDownload = !!(chatFilesEnabled && f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
+    isAcceptedChatFile(f) &&
+    f.size_bytes != null && f.size_bytes <= {TG_FILE_MAX_BYTES});
   return reply('lecture_intake', '', {{
     incoming_event: ev,
     intake_open: intakeOpen,
@@ -871,7 +948,7 @@ def read_psy_09_id() -> str:
 
 
 def tg_get_file(name: str, x: int, y: int) -> dict:
-    """Telegram getFile with binary download (Bot API limit 20 MB)."""
+    """Telegram getFile with binary download (only when size <= chat_file_max_bytes)."""
     return {
         "id": nid(),
         "name": name,
@@ -930,10 +1007,15 @@ def exec_psy_09(name: str, workflow_id: str, x: int, y: int) -> dict:
     }
 
 
+INTAKE_TELEGRAM_FILE_FAIL = (
+    "Не удалось получить файл из Telegram. Попробуйте прислать ссылкой на файл "
+    "(Яндекс Диск, Google Диск или прямую https-ссылку)."
+)
+
 INTAKE_DIRECT_JS = r"""
 // No download needed (command / text / button / oversized or out-of-step file): hand the event to psy_09 as is.
 const route = $('Run — Route').first().json;
-return [{ json: { incoming_event: route.incoming_event } }];
+return [{ json: { incoming_event: route.incoming_event, skip_exec: false } }];
 """.strip()
 
 INTAKE_DECODE_TEXT_JS = r"""
@@ -941,34 +1023,62 @@ INTAKE_DECODE_TEXT_JS = r"""
 // Never send these files to extract/ffmpeg.
 const route = $('Run — Route').first().json;
 const ev = route.incoming_event;
+const failText = """ + json.dumps(INTAKE_TELEGRAM_FILE_FAIL, ensure_ascii=False) + r""";
+function failOut() {
+  const chat = ev && ev.external_chat_id != null ? String(ev.external_chat_id) : null;
+  if (!chat) return [{ json: { skip_exec: true, outgoing: [] } }];
+  return [{
+    json: {
+      skip_exec: true,
+      outgoing: [{
+        to: { channel: 'telegram', external_chat_id: chat },
+        text: failText,
+        buttons: [[{ id: 'new:cancel', label: 'Отмена' }]],
+        expect: 'link',
+      }],
+    },
+  }];
+}
 let buf = null;
 try {
   buf = await this.helpers.getBinaryDataBuffer(0, 'data');
 } catch (_e) {
   buf = null;
 }
-if (!buf || !buf.length) {
-  // download failed: core still answers (reducer reports the problem)
-  return [{ json: { incoming_event: ev } }];
-}
+if (!buf || !buf.length) return failOut();
 let file_text = buf.toString('utf8');
 if (file_text.charCodeAt(0) === 0xfeff) file_text = file_text.slice(1);
 const textEvent = { ...ev, kind: 'text', text: file_text };
 delete textEvent.file;
-return [{ json: { incoming_event: textEvent, file_text } }];
+return [{ json: { incoming_event: textEvent, file_text, skip_exec: false } }];
 """.strip()
 
 INTAKE_ATTACH_INBOX_JS = r"""
 // Result of /inbox/upload: success => pass the inbox path (always inbox/<safe name>) to psy_09.
+// getFile/upload failure: do NOT call psy_09 (no «Принимаю файл» / internal) — refuse with a clear text.
 const route = $('Run — Route').first().json;
 const up = $input.first().json || {};
 const name = route.intake_inbox_name || '';
 const ok = !up.error && !!name && (up.size_bytes != null || !!up.path);
-const out = { incoming_event: route.incoming_event };
-if (ok) out.inbox_path = 'inbox/' + name;
-return [{ json: out }];
+const failText = """ + json.dumps(INTAKE_TELEGRAM_FILE_FAIL, ensure_ascii=False) + r""";
+if (!ok) {
+  const ev = route.incoming_event || {};
+  const chat = ev.external_chat_id != null ? String(ev.external_chat_id) : null;
+  if (!chat) return [{ json: { skip_exec: true, outgoing: [] } }];
+  return [{
+    json: {
+      skip_exec: true,
+      outgoing: [{
+        to: { channel: 'telegram', external_chat_id: chat },
+        text: failText,
+        buttons: [[{ id: 'new:cancel', label: 'Отмена' }]],
+        expect: 'link',
+      }],
+    },
+  }];
+}
+return [{ json: { incoming_event: route.incoming_event, inbox_path: 'inbox/' + name, skip_exec: false } }];
 """.strip()
-
 INTAKE_RENDER_JS = r"""
 // psy_09 -> { outgoing: OutgoingMessage[] }. One item per message, Telegram HTML-escaped.
 // keyboard_variant mirrors the lecture_intake button shapes (see Switch "IF — Intake Kb").
@@ -1002,13 +1112,25 @@ function variantOf(rows) {
 }
 
 let list;
-if (Array.isArray(res.outgoing)) {
+if (Array.isArray(res.outgoing) && res.outgoing.length) {
   list = res.outgoing;
+} else if (Array.isArray(res.outgoing) && !res.outgoing.length && !res.error) {
+  list = [];
 } else if (fallbackChat) {
-  list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text: 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.' }];
+  const coreErr = typeof res.error === 'string' ? res.error : '';
+  const text = coreErr
+    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или отправьте /cancel.'
+    : 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.';
+  list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text }];
 } else {
   list = [];
 }
+// Progress / hints (no buttons) before interactive cards — Telegram outs may fan out in parallel.
+list = list.slice().sort((a, b) => {
+  const ab = Array.isArray(a && a.buttons) && a.buttons.length ? 1 : 0;
+  const bb = Array.isArray(b && b.buttons) && b.buttons.length ? 1 : 0;
+  return ab - bb;
+});
 const out = [];
 for (const m of list) {
   if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;
@@ -2263,7 +2385,8 @@ RETURNING id, status;
             "## /new adapter\nRun — Route -> `lecture_intake` -> (optional getFile + whisper /inbox/upload) -> "
             "Execute psy_09_lecture_core (wait) -> Render -> Out.\n"
             "psy_09 id from `psy_09_lecture_core.id` (`local` until first import).\n"
-            "Media: upload to inbox/. .txt/.md: decoded to text event (never extract/ffmpeg).",
+            "Media + PDF/DOCX: upload to inbox/ (core calls /source/extract-text). "
+            ".txt/.md: decoded to text event (never extract/ffmpeg).",
             1200,
             y0 - 260,
             900,
@@ -2271,8 +2394,27 @@ RETURNING id, status;
             4,
         )
     )
-    ack_intake = tg_ack("Ack — Intake", 1280, y0 - 60)
+    # Answer callback only when present (messages must not call answerCallbackQuery).
+    # For «Начать» (new:ok) include a short toast so the spinner stops with feedback
+    # even before Exec — psy_09 finishes confirm.
+    nodes.append(
+        iff(
+            "IF — Intake Has Callback",
+            "={{ String($('Run — Normalize').first().json.callback_query_id || '') }}",
+            "",
+            1280,
+            y0 - 60,
+            op="notEquals",
+        )
+    )
+    ack_intake = tg_ack("Ack — Intake", 1520, y0 - 60)
     ack_intake["parameters"]["queryId"] = "={{ $('Run — Normalize').first().json.callback_query_id }}"
+    ack_intake["parameters"]["additionalFields"] = {
+        "text": (
+            "={{ $('Run — Normalize').first().json.callback_data === 'new:ok' "
+            "? 'Ставлю лекцию в очередь…' : '' }}"
+        ),
+    }
     nodes.append(ack_intake)
     nodes.append(
         iff(
@@ -2299,9 +2441,20 @@ RETURNING id, status;
     nodes.append(http_upload_inbox("HTTP — Whisper Inbox Upload", 2000, y0 + 100))
     nodes.append(code("Run — Intake Attach Inbox", INTAKE_ATTACH_INBOX_JS, 2240, y0 + 100))
     nodes.append(code("Run — Intake Direct", INTAKE_DIRECT_JS, 1520, y0 + 260))
-    nodes.append(exec_psy_09("Exec — psy_09 Lecture Core", psy_09_id, 2480, y0))
-    nodes.append(code("Run — Intake Render", INTAKE_RENDER_JS, 2720, y0))
-    link(connections, "Run — Switch Action", "Ack — Intake", src_output=cases.index("lecture_intake"))
+    nodes.append(
+        iff(
+            "IF — Intake Skip Core",
+            "={{ String($json.skip_exec) }}",
+            "true",
+            2480,
+            y0,
+            op="equals",
+        )
+    )
+    nodes.append(exec_psy_09("Exec — psy_09 Lecture Core", psy_09_id, 2720, y0 + 120))
+    nodes.append(code("Run — Intake Render", INTAKE_RENDER_JS, 2960, y0))
+    link(connections, "Run — Switch Action", "IF — Intake Has Callback", src_output=cases.index("lecture_intake"))
+    link(connections, "IF — Intake Has Callback", "Ack — Intake", src_output=0)
     link(connections, "Run — Switch Action", "IF — Intake Needs Download", src_output=cases.index("lecture_intake"))
     link(connections, "IF — Intake Needs Download", "TG — Get File", src_output=0)
     link(connections, "IF — Intake Needs Download", "Run — Intake Direct", src_output=1)
@@ -2309,12 +2462,15 @@ RETURNING id, status;
     link(connections, "IF — Intake File Is Text", "Run — Intake Decode Text", src_output=0)
     link(connections, "IF — Intake File Is Text", "HTTP — Whisper Inbox Upload", src_output=1)
     link(connections, "HTTP — Whisper Inbox Upload", "Run — Intake Attach Inbox")
-    link(connections, "Run — Intake Decode Text", "Exec — psy_09 Lecture Core")
-    link(connections, "Run — Intake Attach Inbox", "Exec — psy_09 Lecture Core")
-    link(connections, "Run — Intake Direct", "Exec — psy_09 Lecture Core")
+    link(connections, "Run — Intake Decode Text", "IF — Intake Skip Core")
+    link(connections, "Run — Intake Attach Inbox", "IF — Intake Skip Core")
+    link(connections, "Run — Intake Direct", "IF — Intake Skip Core")
+    # skip_exec=true → Render only (clear refuse, no psy_09 «Принимаю файл»)
+    link(connections, "IF — Intake Skip Core", "Run — Intake Render", src_output=0)
+    link(connections, "IF — Intake Skip Core", "Exec — psy_09 Lecture Core", src_output=1)
     link(connections, "Exec — psy_09 Lecture Core", "Run — Intake Render")
     append_intake_keyboard_outs(
-        nodes, connections, x=2960, y=y0 - 200, switch_from="Run — Intake Render"
+        nodes, connections, x=3200, y=y0 - 200, switch_from="Run — Intake Render"
     )
 
     # Wire head

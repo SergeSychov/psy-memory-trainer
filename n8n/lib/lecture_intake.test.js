@@ -7,8 +7,11 @@ const { validateOutgoing, utf8Bytes } = require('./channel_core');
 const {
   STEPS,
   BTN,
+  T,
   ERROR_TEXTS,
   CONFIRM_FAIL_TEXTS,
+  DOC_EXT,
+  fileClass,
   step,
   onEffectResult,
   renderNotification,
@@ -46,6 +49,15 @@ const file = (f) => ev('file', { file: { ref: 'ref1', kind: 'audio', ...f } });
 
 function ctx(extra) {
   return { now: NOW, courses: COURSES, quota_remaining: 2, active_request: null, ...extra };
+}
+
+/** Override LIMITS.chat_files_enabled for upload-path tests (default is off). */
+function ctxFiles(extra) {
+  return ctx({ chat_files_enabled: true, ...extra });
+}
+
+function runFiles(session, event, c) {
+  return run(session, event, c || ctxFiles());
 }
 
 function allText(res) {
@@ -177,7 +189,10 @@ test('pick existing course -> await_source with the source prompt', () => {
   assert.equal(r.session.step, 'await_source');
   assert.equal(r.session.data.course_id, COURSES[1].id);
   assert.match(r.outgoing[0].text, /Курс Б/);
-  assert.match(r.outgoing[0].text, /20 МБ/);
+  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.doesNotMatch(r.outgoing[0].text, /небольшим файлом|\d+\s*КБ/);
+  assert.match(r.outgoing[0].text, /ссылкой/);
+  assert.match(r.outgoing[0].text, /сообщением/);
   assert.match(r.outgoing[0].text, /2000/);
   assert.equal(r.outgoing[0].expect, 'link');
 });
@@ -189,14 +204,22 @@ test('course index out of range -> stale button, session kept', () => {
   assert.match(r.outgoing[0].text, /устарела/);
 });
 
-test('new course: button -> title prompt -> title accepted -> await_source', () => {
+test('new course: button -> title prompt -> ensure_course -> await_source', () => {
   let r = run(null, cmd('new'));
   r = run(r.session, btn(BTN.NEW_COURSE));
   assert.equal(r.session.step, 'new_course_title');
   r = run(r.session, text('  Моя   новая психология  '));
-  assert.equal(r.session.step, 'await_source');
+  assert.equal(r.session.step, 'new_course_title');
+  assert.equal(r.session.data.pending, 'ensure_course');
   assert.equal(r.session.data.new_course_title, 'Моя новая психология');
   assert.equal(r.session.data.course_id, null);
+  assert.deepEqual(r.effects, [{ type: 'ensure_course', title: 'Моя новая психология' }]);
+  assert.deepEqual(r.outgoing, []);
+  r = onEffectResult(r.session, { type: 'ensure_course', ok: true, course_id: 'course-new-1' }, ctx());
+  assert.equal(r.session.step, 'await_source');
+  assert.equal(r.session.data.course_id, 'course-new-1');
+  assert.equal(r.session.data.new_course_title, null);
+  assert.equal(r.session.data.created_new_course, true);
   assert.match(r.outgoing[0].text, /\(новый\)/);
 });
 
@@ -216,7 +239,34 @@ test('course title: angle brackets are stripped (no HTML injection)', () => {
   const base = run(run(null, cmd('new')).session, btn(BTN.NEW_COURSE)).session;
   const r = run(base, text('Курс <b>жирный</b>'));
   assert.equal(r.session.data.new_course_title, 'Курс bжирный/b');
-  assert.ok(!/[<>]/.test(allText(r)));
+  assert.equal(r.effects[0].type, 'ensure_course');
+  assert.equal(r.effects[0].title, 'Курс bжирный/b');
+  assert.ok(!/[<>]/.test(JSON.stringify(r.effects)));
+});
+
+test('new course + Drive link via entities: ensure → probe → extract (pdf)', () => {
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const clean = `https://drive.google.com/file/d/${id}/view?usp=sharing`;
+  let r = run(null, cmd('new'));
+  r = run(r.session, btn(BTN.NEW_COURSE));
+  r = run(r.session, text('test_course'));
+  assert.equal(r.effects[0].type, 'ensure_course');
+  r = onEffectResult(r.session, { type: 'ensure_course', ok: true, course_id: 'c-test' }, ctx());
+  assert.equal(r.session.step, 'await_source');
+  assert.equal(r.session.data.course_id, 'c-test');
+  r = run(r.session, { ...text(`\u200Bсмотри`), link_urls: [clean, clean] });
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.effects[0].source_kind, 'gdrive_public');
+  assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
+  r = onEffectResult(
+    r.session,
+    { type: 'probe_source', ok: true, resolved_kind: 'pdf', name: 'lec.pdf', size_bytes: 1004944, mime: 'application/octet-stream' },
+    ctx(),
+  );
+  assert.equal(r.effects[0].type, 'extract_text');
+  assert.equal(r.effects[0].kind, 'gdrive_public');
+  assert.equal(r.session.data.course_id, 'c-test');
+  assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
 });
 
 test('text instead of pressing a button in pick_course -> hint with buttons', () => {
@@ -228,12 +278,26 @@ test('text instead of pressing a button in pick_course -> hint with buttons', ()
 
 // ----------------------------------------------------------- links
 
-test('link in await_source -> probe_source effect, nothing sent to the user but a progress note', () => {
+test('Drive link with ZWSP / entity link_urls still probes in await_source', () => {
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const clean = `https://drive.google.com/file/d/${id}/view?usp=sharing`;
+  const dirty = `\u200B${clean}\u00A0`;
+  let r = run(toAwaitSource(), text(dirty));
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.effects[0].source_kind, 'gdrive_public');
+  assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
+  r = run(toAwaitSource(), { ...text('смотрите файл'), link_urls: [clean] });
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.effects[0].url, `https://drive.google.com/file/d/${id}/view`);
+});
+
+test('link in await_source -> probe_source effect without «Проверяю ссылку» (avoids card reordering)', () => {
   const r = run(toAwaitSource(), text('вот: https://yadi.sk/i/AbCdEf123_-x спасибо'));
   assert.equal(r.session.step, 'await_source');
   assert.equal(r.session.data.pending, 'probe');
   assert.deepEqual(r.effects, [{ type: 'probe_source', source_kind: 'yandex_public', url: 'https://yadi.sk/i/AbCdEf123_-x', maybe_folder: false }]);
-  assert.match(allText(r), /Проверяю ссылку/);
+  assert.deepEqual(r.outgoing, []);
+  assert.doesNotMatch(allText(r), /Проверяю ссылку/);
   assert.ok(!allText(r).includes('yadi.sk'));
 });
 
@@ -243,9 +307,20 @@ test('several links: first is used and the user is told', () => {
   assert.match(allText(r), /несколько ссылок/);
 });
 
+test('one Docs link via entity + text is not «несколько ссылок»', () => {
+  const id = '1AbCdEfGhI_jKlMnOpQrStUvWxYz0123';
+  const a = `https://docs.google.com/document/d/${id}/edit?usp=sharing&rtpof=true&sd=true`;
+  const b = `https://docs.google.com/document/d/${id}/edit`;
+  const r = run(toAwaitSource(), { ...text(`смотрите ${a}`), link_urls: [a, b, a] });
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.effects[0].url, `https://docs.google.com/document/d/${id}/edit`);
+  assert.doesNotMatch(allText(r), /несколько ссылок/);
+  assert.doesNotMatch(allText(r), /Проверяю ссылку/);
+});
+
 test('unsupported / dangerous links get a human error without echoing the link', () => {
   const s = toAwaitSource();
-  for (const bad of [SECRET_URL.replace('https', 'http'), 'https://127.0.0.1/secret-path-xyz?token=abc123', 'https://user:abc123@example.com/secret-path-xyz', 'ftp://example.com/secret-path-xyz', 'https://drive.google.com/drive/folders/AbCdEfGhIjKl?token=abc123']) {
+  for (const bad of [SECRET_URL.replace('https', 'http'), 'https://127.0.0.1/secret-path-xyz?token=abc123', 'https://user:abc123@example.com/secret-path-xyz', 'ftp://example.com/secret-path-xyz']) {
     const r = run(s, text(bad));
     assert.deepEqual(r.effects, [], bad);
     assert.equal(r.session.step, 'await_source');
@@ -280,7 +355,7 @@ test('probe ok -> create_request effect carries url + metadata, course ref, no q
 });
 
 test('probe errors map to human texts and let the user retry', () => {
-  for (const code of ['not_public', 'unsupported_link', 'too_large', 'too_long', 'download_failed']) {
+  for (const code of ['not_public', 'unsupported_link', 'unsupported_format', 'folder', 'google_doc', 'too_large', 'too_long', 'download_failed']) {
     const s = run(toAwaitSource(), text('https://example.com/a.mp4')).session;
     const r = onEffectResult(s, { type: 'probe_source', ok: false, error: code }, ctx());
     assert.equal(r.session.step, 'await_source');
@@ -314,57 +389,453 @@ test('probe file name containing a link is sanitised in the card', () => {
 
 // ----------------------------------------------------------- files
 
-test('chat file <= 20 MB -> upload_inbox effect', () => {
-  const r = run(toAwaitSource(), file({ name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: 5 * 1024 * 1024 }));
+test('chat files disabled: any chat media refused, no upload effect, await_source kept', () => {
+  assert.equal(LIMITS.chat_files_enabled, false);
+  for (const f of [
+    { kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 1000 },
+    { kind: 'audio', name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: 1000 },
+    { kind: 'video', name: 'lec.mp4', mime: 'video/mp4', size_bytes: 1000 },
+    { kind: 'audio', name: 'voice.ogg', mime: 'audio/ogg', size_bytes: 500 }, // Telegram voice → audio in Normalize
+    { kind: 'document', name: 'old.doc', mime: 'application/msword', size_bytes: 1000 },
+  ]) {
+    const r = run(toAwaitSource(), file(f));
+    assert.deepEqual(r.effects, [], f.name);
+    assert.equal(r.outgoing[0].text, T.chatFilesDisabled, f.name);
+    assert.match(r.outgoing[0].text, /Файлы через чат пока не принимаю/);
+    assert.match(r.outgoing[0].text, /Google Диск|Яндекс Диск/);
+    assert.match(r.outgoing[0].text, /ссылк/);
+    assert.match(r.outgoing[0].text, /текст лекции сообщением/);
+    assert.equal(r.session.step, 'await_source', f.name);
+    assert.equal(r.session.data.pending, null, f.name);
+  }
+});
+
+test('chat files disabled: link after file refuse still probes', () => {
+  let r = run(toAwaitSource(), file({ kind: 'document', name: 'a.pdf', mime: 'application/pdf', size_bytes: 2000 }));
+  assert.equal(r.outgoing[0].text, T.chatFilesDisabled);
+  assert.equal(r.session.step, 'await_source');
+  r = run(r.session, text('https://yadi.sk/i/AbCdEf123_-x'));
+  assert.equal(r.effects[0].type, 'probe_source');
+  assert.equal(r.session.step, 'await_source');
+  assert.doesNotMatch(allText(r), /Проверяю ссылку/);
+});
+
+test('chat file <= chat_file_max_bytes -> upload_inbox effect', () => {
+  const r = runFiles(toAwaitSource(), file({ name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: LIMITS.chat_file_max_bytes - 1 }));
   assert.equal(r.session.data.pending, 'upload');
   assert.equal(r.effects[0].type, 'upload_inbox');
   assert.equal(r.effects[0].file.ref, 'ref1');
   assert.equal(r.effects[0].as_text, false);
-  const exact = run(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes }));
+  const exact = runFiles(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes }));
   assert.equal(exact.effects[0].type, 'upload_inbox');
 });
 
-test('chat file > 20 MB -> "send a link" and no effects', () => {
-  const r = run(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes + 1 }));
+test('chat file > chat_file_max_bytes -> Disk link refusal, no effects, no quota side effects', () => {
+  const r = runFiles(toAwaitSource(), file({ size_bytes: LIMITS.chat_file_max_bytes + 1 }));
   assert.deepEqual(r.effects, []);
-  assert.match(allText(r), /20 МБ/);
+  assert.equal(r.outgoing[0].text, T.fileTooBig);
+  assert.match(allText(r), /великоват/);
+  assert.match(allText(r), /Google Диск|Яндекс Диск/);
   assert.match(allText(r), /ссылк/);
+  assert.ok(!/\d+\s*КБ|\d+\s*МБ/.test(T.fileTooBig), 'refusal text must not hardcode the threshold');
   assert.equal(r.session.step, 'await_source');
 });
 
-test('documents: audio/video accepted, text files as text, others refused', () => {
-  const doc = (name, mime) => run(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 1000 }));
+test('documents: audio/video accepted, text files as text, pdf/docx as document, others refused', () => {
+  const doc = (name, mime) => runFiles(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 1000 }));
   assert.equal(doc('lec.m4a', 'application/octet-stream').effects[0].as_text, false);
   assert.equal(doc('x.bin', 'video/mp4').effects[0].type, 'upload_inbox');
   assert.equal(doc('notes.txt', 'text/plain').effects[0].as_text, true);
   assert.equal(doc('notes.MD', '').effects[0].as_text, true);
-  const bad = doc('slides.pdf', 'application/pdf');
+  for (const bad of [doc('old.doc', 'application/msword'), doc('slides.pptx', ''), doc('table.xlsx', ''), doc('blob.bin', 'application/octet-stream')]) {
+    assert.deepEqual(bad.effects, []);
+    assert.equal(allText(bad), ERROR_TEXTS.unsupported_format);
+    assert.match(allText(bad), /\.doc/);
+    assert.match(allText(bad), /docx|PDF/i);
+    assert.equal(bad.session.step, 'await_source');
+  }
+});
+
+test('chat .doc / msword refused before upload effect (unsupported_format)', () => {
+  for (const f of [
+    { kind: 'document', name: 'FACES-III.doc', mime: 'application/msword', size_bytes: 76288 },
+    { kind: 'document', name: 'old.doc', mime: 'application/msword', size_bytes: 1000 },
+    { kind: 'document', name: 'x.DOC', mime: '', size_bytes: 1000 },
+  ]) {
+    const r = runFiles(toAwaitSource(), file(f));
+    assert.deepEqual(r.effects, []);
+    assert.equal(r.outgoing[0].text, ERROR_TEXTS.unsupported_format);
+    assert.match(r.outgoing[0].text, /\.doc/);
+    assert.match(r.outgoing[0].text, /Google Документ/);
+    assert.equal(r.session.step, 'await_source');
+  }
+});
+
+// ----------------------------------------------------------- step 2c: pdf / docx
+
+const TEXT_BODY = 'Выдуманный синтетический абзац про память. '.repeat(120); // > 2000 chars
+
+test('fileClass: pdf/docx are "document", txt/md "text", audio/video "media", .doc/ppt/xls refused', () => {
+  assert.equal(fileClass({ name: 'a.pdf' }), 'document');
+  assert.equal(fileClass({ name: 'A.PDF', mime: 'application/octet-stream' }), 'document');
+  assert.equal(fileClass({ name: 'noext', mime: 'application/pdf' }), 'document');
+  assert.equal(fileClass({ name: 'a.docx' }), 'document');
+  assert.equal(fileClass({ name: 'x', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), 'document');
+  assert.equal(fileClass({ name: 'a.txt', mime: 'text/plain' }), 'text');
+  assert.equal(fileClass({ name: 'a.md' }), 'text');
+  assert.equal(fileClass({ name: 'a.mp3' }), 'media');
+  assert.equal(fileClass({ name: 'a', kind: 'video' }), 'media');
+  for (const f of [{ name: 'a.doc', mime: 'application/msword' }, { name: 'a.ppt' }, { name: 'a.xlsx' }, { name: 'a.rtf' }, { name: 'a.zip', mime: 'application/zip' }]) {
+    assert.equal(fileClass(f), null, f.name);
+  }
+  assert.deepEqual([...DOC_EXT], ['pdf', 'docx']);
+});
+
+test('chat pdf / docx (<= chat_file_max_bytes) -> upload_inbox as a file, never as_text', () => {
+  for (const [name, mime, kind] of [
+    ['lec.pdf', 'application/pdf', 'pdf'],
+    ['lec.pdf', 'application/octet-stream', 'pdf'],
+    ['lec.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
+    ['LEC.DOCX', '', 'docx'],
+  ]) {
+    const r = runFiles(toAwaitSource(), file({ kind: 'document', name, mime, size_bytes: 8 * 1024 }));
+    assert.equal(r.effects.length, 1, name);
+    assert.equal(r.effects[0].type, 'upload_inbox');
+    assert.equal(r.effects[0].as_text, false);
+    assert.equal(r.effects[0].document, kind);
+    assert.equal(r.session.data.pending, 'upload');
+    assert.equal(r.session.data.upload_as_text, false);
+    assert.equal(r.session.data.upload_doc, kind);
+  }
+  const exact = runFiles(toAwaitSource(), file({ name: 'a.pdf', size_bytes: LIMITS.chat_file_max_bytes }));
+  assert.equal(exact.effects[0].type, 'upload_inbox');
+  // media upload effects carry no document marker
+  const media = runFiles(toAwaitSource(), file({ name: 'a.mp3', size_bytes: 10 }));
+  assert.equal(media.effects[0].document, undefined);
+});
+
+test('chat pdf > chat_file_max_bytes -> Disk link refusal, no effects', () => {
+  const r = runFiles(toAwaitSource(), file({ name: 'a.pdf', mime: 'application/pdf', size_bytes: LIMITS.chat_file_max_bytes + 1 }));
+  assert.deepEqual(r.effects, []);
+  assert.equal(r.outgoing[0].text, T.fileTooBig);
+  assert.match(allText(r), /ссылк/);
+});
+
+test('upload ok (pdf) -> extract_text by inbox path, nothing created yet, no text decoded', () => {
+  let r = runFiles(toAwaitSource(), file({ kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 5000 }));
+  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/tg_1_2.pdf', name: 'lec.pdf', size_bytes: 5000, mime: 'application/pdf' }, ctxFiles());
+  assert.equal(r.effects.length, 1);
+  assert.deepEqual(r.effects[0], { type: 'extract_text', path: 'inbox/tg_1_2.pdf', resolved_kind: 'pdf', name: 'lec.pdf' });
+  assert.equal(r.session.data.pending, 'extract');
+  assert.equal(r.session.step, 'await_source');
+  assert.deepEqual(r.outgoing, []);
+  // the user cannot start a second source meanwhile
+  const again = run(r.session, text('https://example.com/b.mp4'));
+  assert.deepEqual(again.effects, []);
+  assert.deepEqual(again.outgoing, []);
+});
+
+test('upload ok (docx) -> extract_text; missing inbox_path -> telegram_file error', () => {
+  const s = runFiles(toAwaitSource(), file({ kind: 'document', name: 'lec.docx', size_bytes: 5000 })).session;
+  const ok = onEffectResult(s, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/x.docx', name: 'lec.docx' }, ctxFiles());
+  assert.equal(ok.effects[0].type, 'extract_text');
+  assert.equal(ok.effects[0].resolved_kind, 'docx');
+  const bad = onEffectResult(s, { type: 'upload_inbox', ok: true, name: 'lec.docx' }, ctxFiles());
   assert.deepEqual(bad.effects, []);
-  assert.match(allText(bad), /не подходит/);
+  assert.equal(bad.outgoing[0].text, ERROR_TEXTS.telegram_file);
+  assert.equal(bad.session.step, 'await_source');
+});
+
+test('upload_inbox ok:false (getFile/upload fail) -> telegram_file, not internal', () => {
+  const s = runFiles(toAwaitSource(), file({ kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 5000 })).session;
+  const r = onEffectResult(s, { type: 'upload_inbox', ok: false, error: 'telegram_file' }, ctxFiles());
+  assert.deepEqual(r.effects, []);
+  assert.equal(r.outgoing[0].text, ERROR_TEXTS.telegram_file);
+  assert.match(ERROR_TEXTS.telegram_file, /Telegram/);
+  assert.match(ERROR_TEXTS.telegram_file, /ссылк/);
+  assert.ok(!/внутренн/i.test(ERROR_TEXTS.telegram_file));
+  assert.ok(!/Принимаю/i.test(ERROR_TEXTS.telegram_file));
+});
+
+test('upload ok (txt) is still decoded by the adapter: no extract_text', () => {
+  const s = runFiles(toAwaitSource(), file({ kind: 'document', name: 'n.txt', mime: 'text/plain', size_bytes: 3000 })).session;
+  const r = onEffectResult(s, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/n.txt', name: 'n.txt', text: TEXT_BODY }, ctxFiles());
+  assert.equal(r.effects[0].type, 'create_request');
+  assert.equal(r.effects[0].source_kind, 'text');
+});
+
+test('probe resolved_kind pdf|docx|text -> extract_text (with kind + url), not create_request', () => {
+  for (const [resolved_kind, name] of [['pdf', 'lec.pdf'], ['docx', 'lec.docx'], ['text', 'lec.txt']]) {
+    let r = run(toAwaitSource(), text('https://disk.yandex.ru/i/AbCdEf123_-x'));
+    r = onEffectResult(r.session, { type: 'probe_source', ok: true, resolved_kind, name, size_bytes: 1000, mime: 'application/octet-stream' }, ctx());
+    assert.equal(r.effects.length, 1, resolved_kind);
+    assert.deepEqual(r.effects[0], { type: 'extract_text', kind: 'yandex_public', url: 'https://disk.yandex.ru/i/AbCdEf123_-x', resolved_kind, name });
+    assert.equal(r.session.data.pending, 'extract');
+    assert.deepEqual(r.outgoing, []);
+  }
+});
+
+test('probe pdf by Google Drive / direct link keeps the right kind; media probe still goes to create_request', () => {
+  const gd = run(toAwaitSource(), text('https://drive.google.com/file/d/AbCdEfGhIjKlMnOp/view'));
+  const e = onEffectResult(gd.session, { type: 'probe_source', ok: true, resolved_kind: 'pdf', size_bytes: 10 }, ctx());
+  assert.equal(e.effects[0].type, 'extract_text');
+  assert.equal(e.effects[0].kind, 'gdrive_public');
+  assert.equal(e.effects[0].url, 'https://drive.google.com/file/d/AbCdEfGhIjKlMnOp/view');
+  for (const resolved_kind of ['audio', 'video', undefined]) {
+    const d = run(toAwaitSource(), text('https://example.com/a.mp4'));
+    const m = onEffectResult(d.session, { type: 'probe_source', ok: true, resolved_kind, size_bytes: 1000, duration_sec: 600 }, ctx());
+    assert.equal(m.effects[0].type, 'create_request', String(resolved_kind));
+    assert.equal(m.effects[0].source_kind, 'direct_url');
+  }
+});
+
+test('probe: document limits — 40 MB by link, 300 pages; media duration not applied to documents', () => {
+  const s = run(toAwaitSource(), text('https://example.com/a.pdf')).session;
+  const MiB = 1024 * 1024;
+  assert.equal(onEffectResult(s, { type: 'probe_source', ok: true, resolved_kind: 'pdf', size_bytes: 40 * MiB }, ctx()).effects[0].type, 'extract_text');
+  const big = onEffectResult(s, { type: 'probe_source', ok: true, resolved_kind: 'pdf', size_bytes: 40 * MiB + 1 }, ctx());
+  assert.deepEqual(big.effects, []);
+  assert.equal(big.outgoing[0].text, ERROR_TEXTS.too_large);
+  assert.match(ERROR_TEXTS.too_large, /40 МБ/);
+  const pages = onEffectResult(s, { type: 'probe_source', ok: true, resolved_kind: 'docx', pages: 301 }, ctx());
+  assert.deepEqual(pages.effects, []);
+  assert.equal(pages.outgoing[0].text, ERROR_TEXTS.too_long_text);
+  assert.equal(onEffectResult(s, { type: 'probe_source', ok: true, resolved_kind: 'pdf', pages: 300 }, ctx()).effects[0].type, 'extract_text');
+  const dur = onEffectResult(s, { type: 'probe_source', ok: true, resolved_kind: 'pdf', duration_sec: 999999 }, ctx());
+  assert.equal(dur.effects[0].type, 'extract_text');
+  assert.equal(onEffectResult(s, { type: 'probe_source', ok: true, resolved_kind: 'pdf', size_bytes: 5 * 1024 ** 3 }, ctx()).outgoing[0].text, ERROR_TEXTS.too_large);
+});
+
+test('probe -> extract -> create chain: link pdf ends in create_request source_kind=text with the text', () => {
+  let r = run(toAwaitSource(), text(SECRET_URL.replace('lecture.mp4', 'lecture.pdf')));
+  assert.equal(r.effects[0].type, 'probe_source');
+  r = onEffectResult(r.session, { type: 'probe_source', ok: true, resolved_kind: 'pdf', name: 'lecture.pdf', size_bytes: 123456, pages: 12 }, ctx());
+  assert.equal(r.effects[0].type, 'extract_text');
+  r = onEffectResult(r.session, { type: 'extract_text', ok: true, text: TEXT_BODY, chars: TEXT_BODY.length, pages: 12, name: 'lecture.pdf', mime: 'application/pdf', resolved_kind: 'pdf' }, ctx());
+  assert.equal(r.effects.length, 1);
+  const e = r.effects[0];
+  assert.equal(e.type, 'create_request');
+  assert.equal(e.source_kind, 'text');
+  assert.equal(e.source.text, TEXT_BODY);
+  assert.equal(e.source.chars, Array.from(TEXT_BODY).length);
+  assert.equal(e.source.name, 'lecture.pdf');
+  assert.equal(e.source.url, undefined); // the link is not stored for a text request
+  assert.equal(e.course_id, COURSES[0].id);
+  assert.equal(r.session.data.pending, 'create');
+  assert.equal(r.session.data.extract, null);
+  // ... and on to the confirmation card
+  r = onEffectResult(r.session, { type: 'create_request', ok: true, request_id: 'req-doc', quota_remaining: 2 }, ctx());
+  assert.equal(r.session.step, 'confirm');
+  const card = r.outgoing[0].text;
+  assert.match(card, /текст лекции/);
+  assert.match(card, /PDF/);
+  assert.match(card, /lecture\.pdf/);
+  assert.match(card, new RegExp(`${Array.from(TEXT_BODY).length} символов`));
+  assertSafeText(card, 'doc card');
+});
+
+test('upload -> extract -> create chain: chat docx ends in create_request source_kind=text', () => {
+  let r = runFiles(toAwaitSource(), file({ kind: 'document', name: 'lec.docx', size_bytes: 9000 }));
+  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/tg_1_3.docx', name: 'lec.docx', size_bytes: 9000 }, ctxFiles());
+  assert.equal(r.effects[0].type, 'extract_text');
+  r = onEffectResult(r.session, { type: 'extract_text', ok: true, text: TEXT_BODY, pages: 4, resolved_kind: 'docx' }, ctxFiles());
+  assert.equal(r.effects[0].type, 'create_request');
+  assert.equal(r.effects[0].source_kind, 'text');
+  assert.equal(r.effects[0].source.name, 'lec.docx'); // name falls back to the one known before extract
+  r = onEffectResult(r.session, { type: 'create_request', ok: true, request_id: 'r2' }, ctxFiles());
+  assert.match(r.outgoing[0].text, /DOCX/);
+  const ok = run(r.session, btn(BTN.OK));
+  assert.deepEqual(ok.effects, [{ type: 'confirm_request', request_id: 'r2' }]);
+});
+
+test('plain text by link (resolved_kind=text) -> extract -> create with no document format line', () => {
+  let r = run(toAwaitSource(), text('https://example.com/lecture.txt'));
+  r = onEffectResult(r.session, { type: 'probe_source', ok: true, resolved_kind: 'text', name: 'lecture.txt', size_bytes: 5000 }, ctx());
+  assert.equal(r.effects[0].type, 'extract_text');
+  r = onEffectResult(r.session, { type: 'extract_text', ok: true, text: TEXT_BODY, resolved_kind: 'text' }, ctx());
+  assert.equal(r.effects[0].source_kind, 'text');
+  r = onEffectResult(r.session, { type: 'create_request', ok: true, request_id: 'r3' }, ctx());
+  assert.ok(!/Формат:/.test(r.outgoing[0].text));
+});
+
+test('extract_text errors map to their own distinct texts; user can retry', () => {
+  const afterProbe = () => {
+    const r = run(toAwaitSource(), text('https://example.com/a.pdf'));
+    return onEffectResult(r.session, { type: 'probe_source', ok: true, resolved_kind: 'pdf', size_bytes: 100 }, ctx()).session;
+  };
+  for (const code of ['pdf_scanned', 'too_long_text', 'text_too_short', 'unsupported_format', 'too_large', 'download_failed', 'not_public']) {
+    const r = onEffectResult(afterProbe(), { type: 'extract_text', ok: false, error: code }, ctx());
+    assert.equal(r.outgoing[0].text, ERROR_TEXTS[code], code);
+    assert.deepEqual(r.effects, [], code);
+    assert.equal(r.session.step, 'await_source');
+    assert.equal(r.session.data.pending, null);
+    assert.equal(r.session.data.extract, null);
+    assert.equal(r.outgoing[0].expect, 'link');
+  }
+  const unknown = onEffectResult(afterProbe(), { type: 'extract_text', ok: false, error: 'weird' }, ctx());
+  assert.equal(unknown.outgoing[0].text, errorText('pipeline_failed'));
+  // after an error a new source is accepted
+  const retry = run(onEffectResult(afterProbe(), { type: 'extract_text', ok: false, error: 'pdf_scanned' }, ctx()).session, text('https://example.com/b.mp4'));
+  assert.equal(retry.effects[0].type, 'probe_source');
+});
+
+test('extract_text ok but the text is too short / too long is checked again by the lib', () => {
+  const s = () => {
+    const r = run(toAwaitSource(), text('https://example.com/a.pdf'));
+    return onEffectResult(r.session, { type: 'probe_source', ok: true, resolved_kind: 'pdf' }, ctx()).session;
+  };
+  const short = onEffectResult(s(), { type: 'extract_text', ok: true, text: 'коротко совсем', resolved_kind: 'pdf' }, ctx());
+  assert.deepEqual(short.effects, []);
+  assert.match(allText(short), /маловато/);
+  assert.match(allText(short), /14 символов/);
+  const empty = onEffectResult(s(), { type: 'extract_text', ok: true, text: '', resolved_kind: 'pdf' }, ctx());
+  assert.deepEqual(empty.effects, []);
+  const long = onEffectResult(s(), { type: 'extract_text', ok: true, text: 'я'.repeat(LIMITS.text_max_chars + 1), resolved_kind: 'pdf' }, ctx());
+  assert.deepEqual(long.effects, []);
+  assert.equal(long.outgoing[0].text, ERROR_TEXTS.too_long_text);
+  const exact = onEffectResult(s(), { type: 'extract_text', ok: true, text: 'я'.repeat(LIMITS.text_max_chars), resolved_kind: 'pdf' }, ctx());
+  assert.equal(exact.effects[0].type, 'create_request');
+  const pages = onEffectResult(s(), { type: 'extract_text', ok: true, text: TEXT_BODY, pages: 301, resolved_kind: 'pdf' }, ctx());
+  assert.deepEqual(pages.effects, []);
+  assert.equal(pages.outgoing[0].text, ERROR_TEXTS.too_long_text);
+});
+
+test('extract_text result in a stale state is ignored', () => {
+  const r = onEffectResult(toAwaitSource(), { type: 'extract_text', ok: true, text: TEXT_BODY }, ctx());
+  assert.deepEqual(r.effects, []);
+  assert.deepEqual(r.outgoing, []);
+});
+
+test('request created after the user cancelled mid-extract is released', () => {
+  let r = run(toAwaitSource(), text('https://example.com/a.pdf'));
+  r = onEffectResult(r.session, { type: 'probe_source', ok: true, resolved_kind: 'pdf' }, ctx());
+  const cancelled = run(r.session, cmd('cancel'));
+  assert.equal(cancelled.session, null);
+  const late = onEffectResult(null, { type: 'extract_text', ok: true, text: TEXT_BODY }, ctx({ to: { channel: 'telegram', external_chat_id: '111' } }));
+  assert.deepEqual(late.effects, []);
+});
+
+test('drive folder refuses; Docs document probes; Sheets → unsupported_format', () => {
+  const s = toAwaitSource();
+  const folder = run(s, text('https://drive.google.com/drive/folders/AbCdEfGhIjKl?token=abc123'));
+  assert.deepEqual(folder.effects, []);
+  assert.equal(folder.outgoing[0].text, ERROR_TEXTS.folder);
+  assertSafeText(allText(folder), 'folder');
+  const doc = run(s, text('https://docs.google.com/document/d/AbCdEfGhIjKlMnOp/edit?rtpof=true&sd=true'));
+  assert.equal(doc.effects[0].type, 'probe_source');
+  assert.equal(doc.effects[0].source_kind, 'gdrive_public');
+  assert.equal(doc.effects[0].url, 'https://docs.google.com/document/d/AbCdEfGhIjKlMnOp/edit');
+  assert.doesNotMatch(allText(doc), /Проверяю ссылку/);
+  const sheet = run(s, text('https://docs.google.com/spreadsheets/d/AbCdEfGhIjKlMnOp/edit'));
+  assert.deepEqual(sheet.effects, []);
+  assert.equal(sheet.outgoing[0].text, ERROR_TEXTS.unsupported_format);
+  assertSafeText(allText(sheet), 'sheets');
+});
+
+test('probe errors folder / google_doc / unsupported_format reach the user with their own texts', () => {
+  for (const code of ['folder', 'google_doc', 'unsupported_format', 'unsupported_link', 'pdf_scanned', 'too_long_text']) {
+    const s = run(toAwaitSource(), text('https://example.com/a.mp4')).session;
+    const r = onEffectResult(s, { type: 'probe_source', ok: false, error: code }, ctx());
+    assert.equal(r.outgoing[0].text, ERROR_TEXTS[code], code);
+    assert.equal(r.session.step, 'await_source');
+  }
+});
+
+test('error texts are all different from each other (no collapsing into "one file")', () => {
+  const codes = ['unsupported_format', 'unsupported_link', 'folder', 'google_doc', 'not_public', 'pdf_scanned', 'too_long_text', 'too_long', 'too_large', 'download_failed', 'text_too_short', 'telegram_file'];
+  const seen = new Map();
+  for (const code of codes) {
+    assert.ok(ERROR_TEXTS[code], `missing ERROR_TEXTS.${code}`);
+    assert.ok(!seen.has(ERROR_TEXTS[code]), `${code} duplicates ${seen.get(ERROR_TEXTS[code])}`);
+    seen.set(ERROR_TEXTS[code], code);
+    assert.ok(/[а-яё]/i.test(ERROR_TEXTS[code]));
+  }
+  // the misleading old phrase must not come back anywhere except folder (which is about a folder)
+  for (const [code, t] of Object.entries(ERROR_TEXTS)) {
+    if (code !== 'folder') assert.ok(!/нужна ссылка на один файл/i.test(t), code);
+  }
+});
+
+test('error texts: meaning of each code (spec table)', () => {
+  // unsupported_link: only about the link shape, no format list
+  assert.match(ERROR_TEXTS.unsupported_link, /ссылк/);
+  assert.ok(!/PDF|DOCX|аудио|видео|папк/i.test(ERROR_TEXTS.unsupported_link));
+  // unsupported_format: Sheets/Slides + old .doc; point to Docs / docx / PDF
+  for (const w of [/\.doc/, /docx/i, /PDF/, /таблиц/, /презентац/, /Google Документ/]) {
+    assert.match(ERROR_TEXTS.unsupported_format, w);
+  }
+  assert.match(ERROR_TEXTS.folder, /папк/);
+  assert.match(ERROR_TEXTS.folder, /один файл/);
+  assert.match(ERROR_TEXTS.google_doc, /Google/);
+  assert.match(ERROR_TEXTS.google_doc, /docs\.google\.com\/document/);
+  assert.match(ERROR_TEXTS.google_doc, /PDF/);
+  assert.match(ERROR_TEXTS.google_doc, /DOCX/);
+  assert.match(ERROR_TEXTS.pdf_scanned, /скан/);
+  assert.match(ERROR_TEXTS.too_long_text, /250000/);
+  assert.match(ERROR_TEXTS.too_long_text, /глав/);
+  assert.match(ERROR_TEXTS.too_long_text, /по одной/);
+  // too_long is only about duration, too_large only about file size
+  assert.match(ERROR_TEXTS.too_long, /2 часа/);
+  assert.ok(!/символ|МБ/.test(ERROR_TEXTS.too_long));
+  assert.match(ERROR_TEXTS.too_large, /40 МБ/);
+  assert.ok(!/символ|час/.test(ERROR_TEXTS.too_large));
+  assert.match(ERROR_TEXTS.text_too_short, /2000/);
+});
+
+test('hints mention PDF/DOCX (links + message text; no chat-file KB while disabled)', () => {
+  assert.equal(LIMITS.chat_files_enabled, false);
+  const prompt = allText(run(run(null, cmd('new')).session, btn('new:course:0')));
+  assert.match(prompt, /PDF/);
+  assert.match(prompt, /DOCX/);
+  assert.match(prompt, /скан/);
+  assert.match(prompt, /книг/);
+  assert.doesNotMatch(prompt, /небольшим файлом|\d+\s*КБ/);
+  assert.match(prompt, /ссылкой/);
+  assert.match(prompt, /сообщением/);
+  assert.match(prompt, /250000/);
+  const refused = allText(run(toAwaitSource(), file({ kind: 'document', name: 'a.doc', size_bytes: 10 })));
+  assert.equal(refused, T.chatFilesDisabled);
+  const need = allText(run(toAwaitSource(), text('просто привет')));
+  assert.match(need, /ссылк/);
+  assert.doesNotMatch(need, /\d+\s*КБ/);
+});
+
+test('the whole prompt stays within the Telegram limit and is valid', () => {
+  const r = run(run(null, cmd('new')).session, btn('new:course:0'));
+  assert.doesNotThrow(() => validateOutgoing(r.outgoing[0]));
+  assert.ok(r.outgoing[0].text.length < 1500);
+});
+
+test('renderNotification: new codes render their own text and keep the quota', () => {
+  for (const code of ['pdf_scanned', 'too_long_text', 'unsupported_format', 'folder', 'google_doc']) {
+    const t = renderNotification('request_failed', { error_code: code });
+    assert.ok(t.includes(ERROR_TEXTS[code]), code);
+    assert.match(t, /Квота не списана/);
+  }
 });
 
 test('upload ok (media) -> create_request chat_file with inbox_path', () => {
-  let r = run(toAwaitSource(), file({ name: 'lec.mp3', size_bytes: 1000 }));
-  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/abc.mp3', name: 'lec.mp3', size_bytes: 1000 }, ctx());
+  let r = runFiles(toAwaitSource(), file({ name: 'lec.mp3', size_bytes: 1000 }));
+  r = onEffectResult(r.session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/abc.mp3', name: 'lec.mp3', size_bytes: 1000 }, ctxFiles());
   assert.equal(r.effects[0].type, 'create_request');
   assert.equal(r.effects[0].source_kind, 'chat_file');
   assert.equal(r.effects[0].source.inbox_path, 'inbox/abc.mp3');
 });
 
 test('upload ok (text file) -> create_request text; too short text refused', () => {
-  const doc = () => run(toAwaitSource(), file({ kind: 'document', name: 'n.txt', mime: 'text/plain', size_bytes: 3000 }));
+  const doc = () => runFiles(toAwaitSource(), file({ kind: 'document', name: 'n.txt', mime: 'text/plain', size_bytes: 3000 }));
   const okText = 'слово '.repeat(500);
-  let r = onEffectResult(doc().session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/n.txt', name: 'n.txt', text: okText }, ctx());
+  let r = onEffectResult(doc().session, { type: 'upload_inbox', ok: true, inbox_path: 'inbox/n.txt', name: 'n.txt', text: okText }, ctxFiles());
   assert.equal(r.effects[0].source_kind, 'text');
   assert.equal(r.effects[0].source.text, okText);
-  r = onEffectResult(doc().session, { type: 'upload_inbox', ok: true, name: 'n.txt', text: 'коротко' }, ctx());
+  r = onEffectResult(doc().session, { type: 'upload_inbox', ok: true, name: 'n.txt', text: 'коротко' }, ctxFiles());
   assert.deepEqual(r.effects, []);
   assert.match(allText(r), /маловато/);
 });
 
 test('upload failure -> human text, back to await_source', () => {
-  const s = run(toAwaitSource(), file({ size_bytes: 10 })).session;
-  const r = onEffectResult(s, { type: 'upload_inbox', ok: false, error: 'internal' }, ctx());
+  const s = runFiles(toAwaitSource(), file({ size_bytes: 10 })).session;
+  const r = onEffectResult(s, { type: 'upload_inbox', ok: false, error: 'internal' }, ctxFiles());
   assert.equal(r.outgoing[0].text, ERROR_TEXTS.internal);
   assert.equal(r.session.step, 'await_source');
   assert.equal(r.session.data.pending, null);
@@ -694,9 +1165,13 @@ test('a full happy path never leaks the user link and always produces valid mess
   };
   feed(step(session, cmd('new'), ctx()));
   feed(step(session, btn('new:newcourse'), ctx()));
-  feed(step(session, text('Моя психология'), ctx()));
-  let r = feed(step(session, text(SECRET_URL), ctx()));
+  let r = feed(step(session, text('Моя психология'), ctx()));
+  assert.equal(r.effects[0].type, 'ensure_course');
+  feed(onEffectResult(session, { type: 'ensure_course', ok: true, course_id: 'c-happy' }, ctx()));
+  r = feed(step(session, text(SECRET_URL), ctx()));
   r = feed(onEffectResult(session, { type: 'probe_source', ok: true, name: 'lecture.mp4', size_bytes: 1e8, duration_sec: 3000 }, ctx()));
+  assert.equal(r.effects[0].course_id, 'c-happy');
+  assert.equal(r.effects[0].new_course_title, null);
   r = feed(onEffectResult(session, { type: 'create_request', ok: true, request_id: 'r1', quota_remaining: 1 }, ctx()));
   r = feed(step(session, btn('new:ok'), ctx()));
   assert.equal(r.effects[0].type, 'confirm_request');
@@ -778,5 +1253,9 @@ test('formatSize / formatDuration', () => {
 test('error texts mention concrete limits from LIMITS', () => {
   assert.match(ERROR_TEXTS.too_long, /2 часа/);
   assert.match(ERROR_TEXTS.too_large, /4 ГБ/);
-  assert.match(ERROR_TEXTS.too_large, /20 МБ/);
+  assert.match(ERROR_TEXTS.too_large, /40 МБ/);
+  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.doesNotMatch(ERROR_TEXTS.too_large, /\d+\s*КБ/);
+  assert.ok(!/\d+\s*КБ|\d+\s*МБ/.test(T.fileTooBig));
+  assert.match(T.chatFilesDisabled, /Файлы через чат пока не принимаю/);
 });

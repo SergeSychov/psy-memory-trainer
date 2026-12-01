@@ -407,6 +407,32 @@ test('help and welcome texts list /new for every variant', () => {
   assert.ok(welcomeText({ joinedCourse: true, courseTitle: 'Тест' }).includes(line));
 });
 
+test('helpText mentions PDF/DOCX for /new (Disk link or message text; chat files off)', () => {
+  const { CHAT_FILE_MAX_BYTES, CHAT_FILES_ENABLED } = require('./quiz_session');
+  const { LIMITS } = require('./source_links');
+  assert.equal(CHAT_FILE_MAX_BYTES, LIMITS.chat_file_max_bytes);
+  assert.equal(CHAT_FILES_ENABLED, false);
+  assert.equal(LIMITS.chat_files_enabled, false);
+  for (const ownsCourses of [false, true]) {
+    const h = helpText({ ownsCourses });
+    const lines = h.split('\n').filter((l) => /PDF/.test(l));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /DOCX/);
+    assert.doesNotMatch(lines[0], /небольшим файлом|\d+\s*КБ/);
+    assert.match(lines[0], /ссылкой на Диск/);
+    assert.match(lines[0], /текстом сообщением/);
+    assert.match(lines[0], /скан/);
+    assert.match(lines[0], /\/new/);
+    assert.ok(h.length < 4096);
+  }
+  // existing command lines are intact and the PDF line follows /new
+  const h = helpText({ ownsCourses: false });
+  assert.ok(h.indexOf('/new — добавить лекцию') < h.indexOf('PDF'));
+  assert.ok(h.includes('Ответы — кнопками A–D.'));
+  // welcome stays short: PDF/DOCX are listed only in /help
+  assert.doesNotMatch(welcomeText({ isNew: true }), /PDF/);
+});
+
 test('invite course/revoke callbacks stay within 64 bytes', () => {
   assert.deepEqual(parseCallback(`inv:course:${UUID}`), {
     kind: 'inv_course',
