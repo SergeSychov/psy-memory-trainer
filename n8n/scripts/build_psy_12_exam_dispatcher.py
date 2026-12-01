@@ -144,6 +144,7 @@ CROSS JOIN (
 
 HEALTH_FLAGS_JS = r"""
 // GET /health: {status, busy, ...}. Unreachable / error -> not busy (nothing of whisper is running on the CPU).
+// Busy whisper also holds parse: /source/extract-text answers 409 busy and the file would be skipped.
 const h = (items[0] && items[0].json) || {};
 const busy = h.error === undefined && h.busy === true;
 return [{ json: { whisper_busy: busy, skip_embed: busy } }];
@@ -165,7 +166,7 @@ WHERE j.id = (
       c.status = 'queued'
       OR (c.status = 'running' AND c.started_at < now() - interval '90 minutes')
     )
-    AND NOT ($1::boolean AND c.step = 'embed')
+    AND NOT ($1::boolean AND c.step IN ('parse', 'embed'))
     AND NOT EXISTS (
       SELECT 1 FROM psy.exam_jobs p
       WHERE p.exam_set_id = c.exam_set_id
@@ -921,7 +922,7 @@ def build() -> tuple[str, list, dict]:
         sticky(
             "NOTE — In",
             "## In / Gate\nSchedule every 2 min. One cheap SELECT: queued exam jobs, preparing sets, queued exam outbox. "
-            "Nothing to do → stop. Then `GET /health`: whisper busy → the embed job waits (same CPU).\n"
+            "Nothing to do → stop. Then `GET /health`: whisper busy → parse and embed jobs wait (same CPU; extract-text is single-slot).\n"
             "**Not active — STOP 3 activates it (needs migration 0010 + owner approval).** psy_10 is not touched.",
             -40,
             -300,
@@ -1032,6 +1033,9 @@ def build() -> tuple[str, list, dict]:
             always=False,
         )
     )
+    # whisper serves one document at a time (409 busy otherwise): one extra file per request, in order.
+    extract = next(n for n in nodes if n["name"] == "HTTP — Extract Extra Text")
+    extract["parameters"]["options"]["batching"] = {"batch": {"batchSize": 1, "batchInterval": 500}}
     add(code("Run — Parse Chunk", PARSE_CHUNK_JS, 3400, -120))
     add(harden(pg("DB — Insert Chunks", INSERT_CHUNKS_SQL, 3640, -120, "={{ [ $json.exam_set_id, $json.chunks_json ] }}")))
     add(code("Run — Parse Finish", PARSE_FINISH_JS, 3880, -120))

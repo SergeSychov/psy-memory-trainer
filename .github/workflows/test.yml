@@ -30,6 +30,7 @@ jobs:
           n8n/lib/exam_session.test.js
           n8n/lib/exam_training.test.js
           n8n/lib/psy_08_menu_workflow.test.js
+          n8n/lib/psy_12_exam_dispatcher_workflow.test.js
 
   whisper:
     runs-on: ubuntu-latest
