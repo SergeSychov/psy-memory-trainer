@@ -413,7 +413,7 @@ function formatSummary({ correctCount, total, missSubtopics }) {
     lines.push('Ошибок по подтемам нет — отличная сессия.');
   }
   lines.push('');
-  lines.push('Новая сессия: /quiz');
+  lines.push('Новая сессия: кнопка «Квиз».');
   return lines.join('\n');
 }
 
@@ -475,22 +475,82 @@ function inviteRefusalText(reason) {
   }
 }
 
-// Exam mode (step 3). Chat files stay off: a list comes as message text or a public link.
-const EXAM_HELP_LINE =
-  '/exam — режим «Экзамен» (список вопросов текстом или публичной ссылкой; файлы из чата пока не принимаю)';
+// Bottom reply panel + welcome/help inline (Telegram). Labels must match Normalize mapping.
+const MENU_LABELS = {
+  quiz: 'Квиз',
+  exam: 'Экзамен',
+  new: 'Добавить лекцию',
+  stop: 'Стоп',
+  help: 'Справка',
+};
+const MENU_LABEL_TO_COMMAND = {
+  [MENU_LABELS.quiz.toLowerCase()]: '/quiz',
+  [MENU_LABELS.exam.toLowerCase()]: '/exam',
+  [MENU_LABELS.new.toLowerCase()]: '/new',
+  [MENU_LABELS.stop.toLowerCase()]: '/stop',
+  [MENU_LABELS.help.toLowerCase()]: '/help',
+};
+const MENU_CALLBACK_RE = /^menu:(quiz|exam|new|stop|help)$/;
+
+/** Exact label (trim) → slash-command, or ''. Does not match longer phrases. */
+function commandFromMenuLabel(text) {
+  const key = String(text == null ? '' : text).trim().toLowerCase();
+  return MENU_LABEL_TO_COMMAND[key] || '';
+}
+
+/** menu:quiz|exam|new|stop|help → slash-command, or ''. */
+function commandFromMenuCallback(data) {
+  const m = MENU_CALLBACK_RE.exec(String(data || ''));
+  return m ? `/${m[1]}` : '';
+}
+
+function menuCallbackData(action) {
+  return `menu:${action}`;
+}
+
+/** ReplyKeyboardMarkup shape (Bot API). n8n Telegram node maps this via replyKeyboard rows. */
+function mainReplyKeyboard() {
+  return {
+    keyboard: [
+      [{ text: MENU_LABELS.quiz }, { text: MENU_LABELS.exam }],
+      [{ text: MENU_LABELS.new }, { text: MENU_LABELS.stop }],
+      [{ text: MENU_LABELS.help }],
+    ],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
+/** Inline under /start and /help — same five actions, callback prefix menu: */
+function menuInlineKeyboard() {
+  return inlineKeyboardRows([
+    [
+      { text: MENU_LABELS.quiz, callback_data: menuCallbackData('quiz') },
+      { text: MENU_LABELS.exam, callback_data: menuCallbackData('exam') },
+    ],
+    [
+      { text: MENU_LABELS.new, callback_data: menuCallbackData('new') },
+      { text: MENU_LABELS.stop, callback_data: menuCallbackData('stop') },
+    ],
+    [{ text: MENU_LABELS.help, callback_data: menuCallbackData('help') }],
+  ]);
+}
 
 function helpText({ ownsCourses } = {}) {
   const newLine = CHAT_FILES_ENABLED
-    ? `(для /new: аудио, видео, текст, PDF или DOCX — небольшим файлом (до ${CHAT_FILE_MAX_KB} КБ); больше — ссылкой на Диск; не сканы)\n`
-    : '(для /new: аудио, видео, текст, PDF или DOCX — ссылкой на Диск или текстом сообщением; не сканы)\n';
-  let text =
-    'Квиз без подсказок модели: вопросы уже в базе.\n/quiz — выбрать курс и лекцию\n/stop — остановить сессию\n/new — добавить лекцию\n'
-    + newLine
-    + EXAM_HELP_LINE
-    + '\nОтветы — кнопками A–D.';
+    ? `Добавить лекцию: аудио, видео, текст, PDF или DOCX — небольшим файлом (до ${CHAT_FILE_MAX_KB} КБ) или ссылкой на Диск; не сканы.`
+    : 'Добавить лекцию: аудио, видео, текст, PDF или DOCX — ссылкой на Диск или текстом сообщением; не сканы.';
+  let text = [
+    'Квиз по лекциям, экзамен по списку вопросов, загрузка лекции — кнопками внизу или под сообщением.',
+    '',
+    'Экзамен: список вопросов — текстом сообщения или публичной ссылкой; файлы из чата пока не принимаются.',
+    newLine,
+    'Ответы в квизе — кнопками A–D.',
+    'Старые команды тоже работают.',
+  ].join('\n');
   if (ownsCourses) {
     text +=
-      '\n/invite — ссылка-приглашение в свой курс\n/invites — активные приглашения и отзыв';
+      '\nВладельцу курса: /invite — ссылка-приглашение, /invites — список и отзыв.';
   }
   return text;
 }
@@ -498,15 +558,15 @@ function helpText({ ownsCourses } = {}) {
 function welcomeText({ isNew, joinedCourse, courseTitle, ownsCourses } = {}) {
   if (joinedCourse) {
     const title = escapeHtml(courseTitle ? String(courseTitle) : 'курс');
-    return `Вы подключены к курсу «${title}».\n\nКоманды:\n/quiz — квиз по лекции\n/new — добавить лекцию\n/exam — режим «Экзамен»\n/stop — прервать сессию\n/help — справка`;
+    return `Вы подключены к курсу «${title}».\n\nДальше — кнопки внизу или «Справка».`;
   }
   if (isNew) {
-    return 'Добро пожаловать!\n\nУ вас своё пространство с бесплатной квотой на лекции.\n/quiz — квиз (если есть доступные курсы)\n/new — добавить лекцию\n/exam — режим «Экзамен»\n/help — справка\n\nЕсли есть ссылка-приглашение — откройте её, чтобы подключиться к курсу.';
+    return 'Добро пожаловать!\n\nУ вас своё пространство с бесплатной квотой на лекции.\nКнопки внизу и под сообщением — квиз, экзамен, лекция, стоп и справка.\n\nЕсли есть ссылка-приглашение — откройте её, чтобы подключиться к курсу.';
   }
   let text =
-    'Снова здравствуйте!\n\nКоманды:\n/quiz — квиз по лекции\n/new — добавить лекцию\n/exam — режим «Экзамен»\n/stop — прервать сессию\n/help — справка';
+    'Снова здравствуйте!\n\nКнопки внизу и под сообщением — квиз, экзамен, лекция, стоп и справка.';
   if (ownsCourses) {
-    text += '\n/invite, /invites — для владельца курса';
+    text += '\nВладельцу курса: /invite и /invites.';
   }
   return text;
 }
@@ -693,6 +753,10 @@ function parseCallback(data) {
   if (raw.startsWith('next:')) {
     return { kind: 'next', sessionId: raw.slice(5) };
   }
+  if (MENU_CALLBACK_RE.test(raw)) {
+    const cmd = commandFromMenuCallback(raw);
+    return { kind: 'menu', command: cmd, action: raw.slice('menu:'.length) };
+  }
   return { kind: 'unknown', raw };
 }
 
@@ -764,4 +828,11 @@ module.exports = {
   tallyAnswer,
   CHAT_FILES_ENABLED,
   CHAT_FILE_MAX_BYTES,
+  MENU_LABELS,
+  MENU_LABEL_TO_COMMAND,
+  commandFromMenuLabel,
+  commandFromMenuCallback,
+  menuCallbackData,
+  mainReplyKeyboard,
+  menuInlineKeyboard,
 };

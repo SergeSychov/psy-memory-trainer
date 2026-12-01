@@ -365,15 +365,16 @@ test('renderOutgoing escapes HTML, splitText, keyboard variants', () => {
   assert.ok(rendered[0].keyboard.inline_keyboard);
 });
 
-test('chat files stay disabled; quiz/new help still mention /exam', () => {
+test('chat files stay disabled; help/welcome mention exam without slash lists', () => {
   assert.equal(CHAT_FILES_ENABLED, false);
   assert.equal(LIMITS.chat_files_enabled, false);
   assert.match(T.T_MONTHLY.chatFileRefuse, /не принимаю/);
   const help = helpText({ ownsCourses: true });
-  assert.match(help, /\/exam/);
-  assert.match(help, /\/quiz/);
-  assert.match(help, /\/new/);
-  assert.match(welcomeText({ isNew: false, ownsCourses: true }), /\/exam/);
+  assert.match(help, /Экзамен/);
+  assert.match(help, /квиз/i);
+  assert.match(help, /Добавить лекцию/);
+  assert.doesNotMatch(help, /\/exam\s*—/);
+  assert.match(welcomeText({ isNew: false, ownsCourses: true }), /экзамен/i);
 });
 
 test('training button ids parse only under exam: and stay within 64 bytes', () => {

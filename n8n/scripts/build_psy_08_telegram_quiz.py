@@ -107,6 +107,46 @@ def tg_trigger(x: int, y: int) -> dict:
     }
 
 
+# Persistent bottom panel (ReplyKeyboardMarkup). Same labels as quiz_session.MENU_LABELS.
+# Layout 2+2+1. Attached on every plain sendMessage; never combined with inlineKeyboard
+# (Telegram allows only one reply_markup per message — sticky panel stays from prior plain outs).
+MAIN_REPLY_ROWS = [
+    ["Квиз", "Экзамен"],
+    ["Добавить лекцию", "Стоп"],
+    ["Справка"],
+]
+MENU_INLINE_ROWS = [
+    [("Квиз", "menu:quiz"), ("Экзамен", "menu:exam")],
+    [("Добавить лекцию", "menu:new"), ("Стоп", "menu:stop")],
+    [("Справка", "menu:help")],
+]
+
+
+def _reply_keyboard_param(rows: list[list[str]]) -> dict:
+    return {
+        "rows": [
+            {"row": {"buttons": [{"text": label, "additionalFields": {}} for label in row]}}
+            for row in rows
+        ]
+    }
+
+
+def _menu_inline_param(rows: list[list[tuple[str, str]]]) -> dict:
+    return {
+        "rows": [
+            {
+                "row": {
+                    "buttons": [
+                        {"text": text, "additionalFields": {"callback_data": cb}}
+                        for text, cb in row
+                    ]
+                }
+            }
+            for row in rows
+        ]
+    }
+
+
 def tg_send(
     name: str,
     x: int,
@@ -114,8 +154,54 @@ def tg_send(
     *,
     text: str,
     chat_id: str,
+    reply_keyboard: bool = True,
 ) -> dict:
-    """Plain sendMessage via Telegram node (no dynamic inline keyboard)."""
+    """sendMessage without inline keyboard.
+
+    By default attaches the persistent reply panel (resize + is_persistent).
+    Pass reply_keyboard=False only if a rare plain message must not re-assert the panel
+    (we do not use remove_keyboard anywhere).
+    """
+    params: dict = {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": chat_id,
+        "text": text,
+        "additionalFields": {
+            "appendAttribution": False,
+            "parse_mode": "HTML",
+        },
+        "replyMarkup": "none",
+    }
+    if reply_keyboard:
+        # is_persistent is not in the n8n UI schema but Object.assign's into reply_markup.
+        params["replyMarkup"] = "replyKeyboard"
+        params["replyKeyboard"] = _reply_keyboard_param(MAIN_REPLY_ROWS)
+        params["replyKeyboardOptions"] = {
+            "resize_keyboard": True,
+            "is_persistent": True,
+        }
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [x, y],
+        "credentials": TG,
+        "parameters": params,
+        "onError": "continueRegularOutput",
+    }
+
+
+def tg_send_menu_inline(
+    name: str,
+    x: int,
+    y: int,
+    *,
+    text: str,
+    chat_id: str,
+) -> dict:
+    """sendMessage with fixed menu:* inline keyboard (welcome / help). No replyKeyboard here."""
     return {
         "id": nid(),
         "name": name,
@@ -132,7 +218,8 @@ def tg_send(
                 "appendAttribution": False,
                 "parse_mode": "HTML",
             },
-            "replyMarkup": "none",
+            "replyMarkup": "inlineKeyboard",
+            "inlineKeyboard": _menu_inline_param(MENU_INLINE_ROWS),
         },
         "onError": "continueRegularOutput",
     }
@@ -390,13 +477,37 @@ function entityLinkUrls(message, rawText) {
   }
   return out;
 }
+// Bottom-panel labels and menu:* callbacks → same commands as /quiz|/exam|/new|/stop|/help.
+// Exact match after trim (case-insensitive). Longer phrases stay plain text.
+const MENU_LABEL_TO_CMD = {
+  'квиз': '/quiz',
+  'экзамен': '/exam',
+  'добавить лекцию': '/new',
+  'стоп': '/stop',
+  'справка': '/help',
+};
 let command = '';
+let menu_source = ''; // 'label' | 'callback' | ''
 if (text.startsWith('/')) {
   command = text.split(/\s+/)[0].split('@')[0].toLowerCase();
+} else if (!cq) {
+  const fromLabel = MENU_LABEL_TO_CMD[text.toLowerCase()];
+  if (fromLabel) {
+    command = fromLabel;
+    menu_source = 'label';
+  }
+}
+if (cq && callback_data) {
+  const mm = String(callback_data).match(/^menu:(quiz|exam|new|stop|help)$/);
+  if (mm) {
+    command = '/' + mm[1];
+    menu_source = 'callback';
+  }
 }
 // Lightweight /start parse (full rules also in quiz_session.parseStartPayload).
+// Only real /start text (not menu). Invite payload path unchanged.
 let start_payload = { kind: 'not_start' };
-if (command === '/start') {
+if (command === '/start' && menu_source === '' && text.startsWith('/')) {
   const parts = text.split(/\s+/).filter(Boolean);
   if (parts.length === 1) {
     start_payload = { kind: 'plain' };
@@ -489,7 +600,12 @@ if (userIdStr && chatIdStr && eventId) {
   const display = [from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || '';
   if (display) base.display_name = display;
   if (cq) {
-    if (callback_data) incoming_event = { ...base, kind: 'button', button_id: callback_data };
+    if (menu_source === 'callback' && command) {
+      // menu:* acts as the matching slash-command (intake/train waiting text must not swallow it).
+      incoming_event = { ...base, kind: 'command', command: command.slice(1) };
+    } else if (callback_data) {
+      incoming_event = { ...base, kind: 'button', button_id: callback_data };
+    }
   } else if (incoming_file) {
     const file = { ref: incoming_file.file_id, kind: incoming_file.kind, name: incoming_file.name };
     if (incoming_file.mime) file.mime = incoming_file.mime;
@@ -499,8 +615,10 @@ if (userIdStr && chatIdStr && eventId) {
     if (caption) incoming_event.text = caption;
   } else if (command) {
     incoming_event = { ...base, kind: 'command', command: command.slice(1) };
-    const args = text.split(/\s+/).slice(1).join(' ');
-    if (args) incoming_event.text = args;
+    if (menu_source !== 'label') {
+      const args = text.split(/\s+/).slice(1).join(' ');
+      if (args) incoming_event.text = args;
+    }
   } else if (text) {
     // Pass body (not only trimmed) so trailing ZWSP survive into lib normalizeLinkText.
     incoming_event = { ...base, kind: 'text', text: bodyText || text };
@@ -516,6 +634,7 @@ return [{
     chat_id: chat.id || (from.id || null),
     text,
     command,
+    menu_source,
     start_payload,
     from_first_name: from.first_name || null,
     callback_data,
@@ -616,6 +735,7 @@ if (!known) {{
 
 // ---- lecture intake (/new): routed BEFORE the quiz branches to psy_09_lecture_core ----
 // Does NOT touch quiz callbacks (q:, course:, lec:, page:, ans:, ...): only `new:` buttons.
+// Menu labels / menu:* are already commands in Normalize, so they do not fall into intakeFlow text.
 const intakeExpMs = intakeRow.intake_expires_at ? new Date(intakeRow.intake_expires_at).getTime() : null;
 const intakeOpen = !!intakeRow.intake_session_id && (
   intakeRow.intake_open === true || intakeRow.intake_open === 't' ||
@@ -656,16 +776,16 @@ const examTrainFlow = TRAINING_WIRED && examTrainingOpen && !!ev && (
   examTrainBtn || ev.kind === 'text' || (ev.kind === 'command' && ev.command === 'stop')
 );
 if (norm.command === '/exam' && intakeOpen) {{
-  return reply('help', 'Сейчас идёт добавление лекции. Завершите его или отмените (/cancel), затем отправьте /exam.');
+  return reply('help', 'Сейчас идёт добавление лекции. Завершите его или отмените (/cancel), затем нажмите «Экзамен».');
 }}
 if (norm.command === '/exam' && examTrainingOpen) {{
-  return reply('help', 'Сейчас идёт тренировка. Завершите её (/stop) или дойдите до конца, затем отправьте /exam.');
+  return reply('help', 'Сейчас идёт тренировка. Завершите её («Стоп») или дойдите до конца, затем нажмите «Экзамен».');
 }}
 if (norm.command === '/new' && examOpen) {{
-  return reply('help', 'Сейчас идёт подготовка экзамена. Завершите её или отмените (/cancel), затем отправьте /new.');
+  return reply('help', 'Сейчас идёт подготовка экзамена. Завершите её или отмените (/cancel), затем нажмите «Добавить лекцию».');
 }}
 if (norm.command === '/new' && examTrainingOpen) {{
-  return reply('help', 'Сейчас идёт тренировка. Завершите её (/stop), затем отправьте /new.');
+  return reply('help', 'Сейчас идёт тренировка. Завершите её («Стоп»), затем нажмите «Добавить лекцию».');
 }}
 if (examTrainFlow) {{
   return reply('exam_train', '', {{
@@ -745,12 +865,14 @@ if (norm.command === '/help') {{
 
 if (norm.command === '/stop') {{
   if (!hasOpen && !examTrainingOpen) {{
-    return reply('stop_idle', 'Активной сессии нет. Начните новую: /quiz');
+    return reply('stop_idle', 'Активной сессии нет. Начните новую: кнопка «Квиз».');
   }}
   // quiz-only /stop keeps its text; an exam training is stopped by a separate (soft-failing) node
   const stopText = hasOpen
-    ? (examTrainingOpen ? 'Сессию остановил. Когда будете готовы — /quiz или /exam' : 'Сессию остановил. Когда будете готовы — /quiz')
-    : 'Тренировку остановил. Когда будете готовы — /exam';
+    ? (examTrainingOpen
+      ? 'Сессию остановил. Когда будете готовы — «Квиз» или «Экзамен».'
+      : 'Сессию остановил. Когда будете готовы — «Квиз».')
+    : 'Тренировку остановил. Когда будете готовы — «Экзамен».';
   return reply('stop', stopText, {{
     stop_session_id: hasOpen ? session.id : null,
     stop_exam: examTrainingOpen,
@@ -759,7 +881,7 @@ if (norm.command === '/stop') {{
 
 if (norm.command === '/quiz') {{
   if (hasOpen && (session.status === 'active' || session.status === 'awaiting_next')) {{
-    return reply('busy', 'У вас уже есть активная сессия. Завершите её или отправьте /stop.');
+    return reply('busy', 'У вас уже есть активная сессия. Завершите её или нажмите «Стоп».');
   }}
   return reply('pick_course', 'Выберите курс:', {{ course_offset: 0 }});
 }}
@@ -819,7 +941,7 @@ if (norm.update_type === 'callback') {{
   }}
   if (cb.kind === 'lecture') {{
     if (hasOpen && (session.status === 'active' || session.status === 'awaiting_next')) {{
-      return reply('busy', 'У вас уже есть активная сессия. /stop — сбросить.');
+      return reply('busy', 'У вас уже есть активная сессия. «Стоп» — сбросить.');
     }}
     return reply('start_quiz', '', {{ lecture_id: cb.lectureId }});
   }}
@@ -841,11 +963,12 @@ if (norm.update_type === 'callback') {{
     }}
     return reply('next', '', {{ session_id: session.id }});
   }}
+  // menu:* is normalized to command before this branch; leftover menu callbacks → stale.
   return reply('stale', '');
 }}
 
 return reply('help',
-  'Не понял сообщение. Команды: /start, /quiz, /new, /exam, /stop, /help');
+  'Не понял. Нажмите кнопку внизу или «Справка».');
 """
 
 
@@ -949,7 +1072,7 @@ if (!sessionId) {{
   return [{{ json: {{
     ...planned,
     action: 'reply',
-    out_text: 'Не удалось начать сессию. Попробуйте /quiz ещё раз.',
+    out_text: 'Не удалось начать сессию. Нажмите «Квиз» ещё раз.',
     keyboard: null,
   }} }}];
 }}
@@ -1869,18 +1992,61 @@ LEFT JOIN LATERAL (
     ]
     nodes.append(switch_action(1080, 300, cases))
 
-    # Shared simple replies
+    # Shared simple replies. welcome/help: fixed menu:* inline (one reply_markup only).
+    # /start also chains a plain reply-panel message so the sticky keyboard is installed.
+    # busy/stop_idle: plain + reply panel. menu:* callbacks also need answerCallbackQuery.
     y_simple = 0
     for i, action in enumerate(["welcome", "help", "busy", "stop_idle"]):
-        send = tg_send(
-            f"Out — {action}",
-            1280,
-            y_simple + i * 120,
-            text="={{ $json.out_text }}",
-            chat_id="={{ $json.chat_id }}",
-        )
+        if action in ("welcome", "help"):
+            send = tg_send_menu_inline(
+                f"Out — {action}",
+                1280,
+                y_simple + i * 120,
+                text="={{ $json.out_text }}",
+                chat_id="={{ $json.chat_id }}",
+            )
+        else:
+            send = tg_send(
+                f"Out — {action}",
+                1280,
+                y_simple + i * 120,
+                text="={{ $json.out_text }}",
+                chat_id="={{ $json.chat_id }}",
+            )
         nodes.append(send)
         link(connections, "Run — Switch Action", send["name"], src_output=cases.index(action))
+
+    nodes.append(
+        tg_send(
+            "Out — Welcome Panel",
+            1520,
+            y_simple,
+            text="={{ 'Кнопки внизу закрепил.' }}",
+            chat_id="={{ $('Run — Route').first().json.chat_id }}",
+        )
+    )
+    link(connections, "Out — welcome", "Out — Welcome Panel")
+
+    # Dismiss spinner when the user tapped menu:* (welcome/help/busy/stop_idle/stop).
+    nodes.append(
+        iff(
+            "IF — Menu Has Callback",
+            "={{ String($('Run — Normalize').first().json.menu_source || '') }}",
+            "callback",
+            1280,
+            y_simple + 4 * 120,
+            op="equals",
+        )
+    )
+    nodes.append(tg_ack("Ack — Menu", 1520, y_simple + 4 * 120))
+    for action in ("welcome", "help", "busy", "stop_idle", "stop"):
+        link(
+            connections,
+            "Run — Switch Action",
+            "IF — Menu Has Callback",
+            src_output=cases.index(action),
+        )
+    link(connections, "IF — Menu Has Callback", "Ack — Menu", src_output=0)
 
     # stop: (exam training, soft-fail) -> quiz session -> reply. Both updates are guarded; either may be a no-op.
     nodes.append(
@@ -2016,7 +2182,7 @@ return [{{ json: {{
         )
     )
     nodes.append(
-        tg_send(
+        tg_send_menu_inline(
             "Out — Ensure Welcome",
             1880,
             560,
@@ -2024,11 +2190,23 @@ return [{{ json: {{
             chat_id="={{ $json.chat_id }}",
         )
     )
+    # New-user welcome has inline menu only; also send a tiny plain message with reply panel
+    # so the sticky bottom keyboard is installed (Telegram: one reply_markup per message).
+    nodes.append(
+        tg_send(
+            "Out — Ensure Welcome Panel",
+            1880,
+            640,
+            text="={{ 'Кнопки внизу закрепил.' }}",
+            chat_id="={{ $('Run — Route').first().json.chat_id }}",
+        )
+    )
     link(connections, "Run — Switch Action", "DB — Ensure User", src_output=cases.index("ensure_user"))
     link(connections, "DB — Ensure User", "Run — After Ensure")
     link(connections, "Run — After Ensure", "IF — Ensure Has Invite")
     link(connections, "IF — Ensure Has Invite", "DB — Redeem Invite", src_output=0)
     link(connections, "IF — Ensure Has Invite", "Out — Ensure Welcome", src_output=1)
+    link(connections, "Out — Ensure Welcome", "Out — Ensure Welcome Panel")
 
     # redeem_invite
     nodes.append(
