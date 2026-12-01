@@ -111,8 +111,9 @@ JSON-экспорт и `.id` файлы. Деплой: `python3 n8n/scripts/pull
 | Сессия | 10 MCQ; приоритет неотвеченных; A–D inline; «Дальше»; итог X/10 + подтемы с ошибками |
 | Пишет | `psy.users`/`workspaces` (ensure), `psy.invites`/`course_members`, `psy.quiz_sessions`, `psy.cards`, `psy.reviews` |
 | Зависимость | миграции `0006_quiz_sessions.sql`, `0007_workspaces_invites.sql`; для `/new` — `0008_lecture_sources_quota.sql` (`psy.intake_sessions`; без неё `Load — Intake Session` мягко падает, квиз работает) и workflow **`psy_09_lecture_core`** (id в `psy_09_lecture_core.id`, `local` до первого импорта; после импорта пересобрать `psy_08 --local`) |
+| Адаптер `/exam` (шаг 3) | `Load — Exam Session` (`exam_intake_sessions` + открытая `exam_sessions`; мягко падает без миграции `0010`) → `Run — Route` отдаёт `exam_intake` **до** ветки `/new`: `/exam`, `/exam_status`, `exam:ok\|cancel\|skip_src\|go\|new\|course:N\|page:N\|train:N`, текст/файл при открытом диалоге; `/cancel` и `/status` при открытом экзамене уходят в `psy_11`, иначе в `psy_09` (если открыты оба — экзамен). Остальные `exam:*` (кнопки тренировки) пока только гасят спиннер (`stale`). `/exam` при открытой загрузке лекции и `/new` при открытом экзамене — короткий отказ. Файл из чата в диалоге экзамена не скачивается (ядро отказывает: список — текстом или публичной ссылкой). `Exec — psy_11 Exam Core` (wait) → `Run — Exam Render` → `IF — Exam Kb` (варианты `cancel`, `pair`, `k/nav/t1\|t2`) / `Out — Exam Plain`. Эффект `start_training` пока не подключён к тренировке: бот пишет, что тренировка появится позже (`EXAM_TRAINING_WIRED=False`). `/stop` дополнительно закрывает открытую `exam_sessions` (`DB — Stop Exam Session`, мягкий сбой) |
 | Адаптер `/new` | `Run — Normalize` → `incoming_event` (IncomingEvent: command/text/button/file; `voice`→`audio`) · `Load — Intake Session` · `Run — Route` отдаёт `lecture_intake` **до** старых веток: `/new`, `/cancel`, `/status`, `new:*`, текст/файл при открытой незаистёкшей `intake_sessions` (остальные callbacks квиза не трогаются; `/stop` — квиз; неизвестный пользователь → «Напишите /start») · `LIMITS.chat_files_enabled=false` (до Telegram egress option A): любой файл из чата → отказ до getFile, квота не списывается, `await_source` жив; при `true` снова: файл принятого формата и ≤ `chat_file_max_bytes` (12 КБ) → `TG — Get File` → медиа/`pdf`/`docx`: `HTTP — Whisper Inbox Upload`, `.txt/.md`: декод UTF-8 → `kind=text` → `Exec — psy_09 Lecture Core` (wait) → `Run — Intake Render` (escapeHtml) → `IF — Intake Kb` / `Out — Intake Plain` |
-| Версия | `psy_08_telegram_quiz_v3`; экспорт: `python3 n8n/scripts/build_psy_08_telegram_quiz.py --local` (без webhookId) |
+| Версия | `psy_08_telegram_quiz_v4` (v3 + адаптер `/exam`); экспорт: `python3 n8n/scripts/build_psy_08_telegram_quiz.py --local` (без webhookId) |
 | Активация | только этот workflow; импорт с сохранением active (как в PR #17); перед activate — `getWebhookInfo` |
 
 ## Шаг 2 (загрузка лекции) — библиотеки и workflow-билдеры
@@ -150,3 +151,35 @@ JSON-экспорт и `.id` файлы. Деплой: `python3 n8n/scripts/pull
 | Пишет | `psy.outbox`, `psy.lecture_requests.inbox_cleaned_at`; остальное — внутри `finalize_pending_requests` (статус заявки, квота `+1` только по успеху) |
 | Workflow ids | `psy_02`/`03`/`04`/`05` берутся из `.id` при сборке |
 | Версия / экспорт | `psy_10_pipeline_dispatcher_v1`; `python3 n8n/scripts/build_psy_10_pipeline_dispatcher.py --local` (`--deploy` — только после «ок») |
+
+## Шаг 3 (режим «Экзамен») — psy_11 и psy_12
+
+Библиотеки: `n8n/lib/exam_parse.js`, `exam_intake.js`, `exam_session.js`. Миграция `db/migrations/0010_exam_mode.sql`. JSON собран локально (`--local`, `active=false`, без `webhookId`, `.id` = `local`), **в живую n8n не импортирован, миграция на прод не применена**. Общие узлы билдеров — `n8n/scripts/_exam_common.py`.
+
+## psy_11_exam_core
+
+| | |
+|---|---|
+| Триггер | `In — Execute` (только Execute Workflow из адаптера канала, `waitForSubWorkflow: true`) — **не активировать** |
+| Credentials | `psy Supabase (psy_n8n)`, `psy Whisper token` |
+| Вход / выход | `IncomingEvent` или `{ incoming_event }` → один item `{ outgoing: OutgoingMessage[] }` (+ флаг `start_training` для адаптера) |
+| Логика | `exam_parse.js` + `exam_intake.js` встраиваются при сборке (в модульной обёртке: имена верхнего уровня не пересекаются с `lecture_intake`); `step()` и `onEffectResult()` |
+| Эффекты | `probe_source` / `extract_text` (те же HTTP whisper, что в psy_09) · `parse_list` (правила; вызов DeepSeek в билдере не выполняется, при бюджете ≥ 80 % и сбое чтения бюджета — только правила) · `create_exam_set` · `attach_source` · `confirm_exam_set` · `cancel_exam` (→ `fail_exam_set` с `cancelled`) · `show_exam_status` · `start_training` (проверка владельца/готовности, передача адаптеру). **4 раунда**, линейно |
+| Пишет | `psy.exam_intake_sessions` (upsert/DELETE), через SQL-функции `create_exam_set`, `confirm_exam_set` (квота не списывается), `fail_exam_set` |
+| Экспорт | `python3 n8n/scripts/build_psy_11_exam_core.py --local` |
+
+## psy_12_exam_dispatcher
+
+| | |
+|---|---|
+| Триггер | `In — Schedule`, каждые 2 мин — **не активировать** до живой проверки и «ок» |
+| Credentials | `psy Supabase (psy_n8n)`, `psy Whisper token` (`/source/extract-text`; `GET /health` без токена), `DeepSeek account`, `TelegramStudy` |
+| Env (имена) | `OLLAMA_BASE_URL`, `OLLAMA_EMBED_MODEL` (по умолчанию `bge-m3`); читаются в try/catch, если `$env` закрыт — режим без эмбеддингов |
+| Очередь | один job за тик: `psy.exam_jobs` `parse` → `embed` → `generate` (`SKIP LOCKED`, `attempts<3`, зависшие `running` возвращаются в очередь); конец — `finalize_exam_set` / `fail_exam_set` |
+| parse | собирает `exam_chunks` из конспектов курса, глоссария и дополнительных материалов (нарезка 800 / перекрытие 100, ≤ 1500 чанков); транскрипты не нарезаются; пусто → `no_knowledge_base` |
+| embed | Ollama `/api/embeddings` (bge-m3, 1024). Пока whisper занят (`/health busy=true`) — пропуск тика. Ollama недоступна → job `done` с пометкой `keyword_fallback`, поиск идёт по `tsv` |
+| generate | по вопросу: retrieval (`match_exam_chunks`) → DeepSeek flash (`thinking: disabled`) → эталон только по фрагментам; нет фрагментов → `grounded:false`, `coverage='weak'`. Оценка токенов `символов / 2`; потолок набора **$0.20**, остановка месяца при 80 % от $5; цены miss 0.3 / hit 0.006 / out 1.2; каждый вызов → `psy.llm_usage` с `exam_set_id` |
+| Outbox | только `exam_ready` / `exam_failed` → `renderExamNotification` → Telegram (HTML + escape); `cancelled`/`superseded` пропускаются; для `no_knowledge_base`, `budget_stop`, `set_cap`, `generation_incomplete`, `job_timeout` добавлены фразы |
+| Экспорт | `python3 n8n/scripts/build_psy_12_exam_dispatcher.py --local` |
+| **Перед активацией** | В билдере `psy_10` claim outbox уже ограничен `kind IN (request_done, request_failed, request_expired)` — `exam_*` отдаёт `psy_12`. На живой инстанс фильтр попадёт только после пересборки/импорта `psy_10` (STOP 3, с бэкапом) |
+

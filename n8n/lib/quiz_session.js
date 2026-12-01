@@ -475,6 +475,10 @@ function inviteRefusalText(reason) {
   }
 }
 
+// Exam mode (step 3). Chat files stay off: a list comes as message text or a public link.
+const EXAM_HELP_LINE =
+  '/exam — режим «Экзамен» (список вопросов текстом или публичной ссылкой; файлы из чата пока не принимаю)';
+
 function helpText({ ownsCourses } = {}) {
   const newLine = CHAT_FILES_ENABLED
     ? `(для /new: аудио, видео, текст, PDF или DOCX — небольшим файлом (до ${CHAT_FILE_MAX_KB} КБ); больше — ссылкой на Диск; не сканы)\n`
@@ -482,7 +486,8 @@ function helpText({ ownsCourses } = {}) {
   let text =
     'Квиз без подсказок модели: вопросы уже в базе.\n/quiz — выбрать курс и лекцию\n/stop — остановить сессию\n/new — добавить лекцию\n'
     + newLine
-    + 'Ответы — кнопками A–D.';
+    + EXAM_HELP_LINE
+    + '\nОтветы — кнопками A–D.';
   if (ownsCourses) {
     text +=
       '\n/invite — ссылка-приглашение в свой курс\n/invites — активные приглашения и отзыв';
@@ -493,13 +498,13 @@ function helpText({ ownsCourses } = {}) {
 function welcomeText({ isNew, joinedCourse, courseTitle, ownsCourses } = {}) {
   if (joinedCourse) {
     const title = escapeHtml(courseTitle ? String(courseTitle) : 'курс');
-    return `Вы подключены к курсу «${title}».\n\nКоманды:\n/quiz — квиз по лекции\n/new — добавить лекцию\n/stop — прервать сессию\n/help — справка`;
+    return `Вы подключены к курсу «${title}».\n\nКоманды:\n/quiz — квиз по лекции\n/new — добавить лекцию\n/exam — режим «Экзамен»\n/stop — прервать сессию\n/help — справка`;
   }
   if (isNew) {
-    return 'Добро пожаловать!\n\nУ вас своё пространство с бесплатной квотой на лекции.\n/quiz — квиз (если есть доступные курсы)\n/new — добавить лекцию\n/help — справка\n\nЕсли есть ссылка-приглашение — откройте её, чтобы подключиться к курсу.';
+    return 'Добро пожаловать!\n\nУ вас своё пространство с бесплатной квотой на лекции.\n/quiz — квиз (если есть доступные курсы)\n/new — добавить лекцию\n/exam — режим «Экзамен»\n/help — справка\n\nЕсли есть ссылка-приглашение — откройте её, чтобы подключиться к курсу.';
   }
   let text =
-    'Снова здравствуйте!\n\nКоманды:\n/quiz — квиз по лекции\n/new — добавить лекцию\n/stop — прервать сессию\n/help — справка';
+    'Снова здравствуйте!\n\nКоманды:\n/quiz — квиз по лекции\n/new — добавить лекцию\n/exam — режим «Экзамен»\n/stop — прервать сессию\n/help — справка';
   if (ownsCourses) {
     text += '\n/invite, /invites — для владельца курса';
   }

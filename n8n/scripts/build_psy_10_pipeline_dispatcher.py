@@ -193,6 +193,8 @@ CROSS JOIN (
       FROM psy.outbox o
       WHERE o.status = 'queued'
         AND o.attempts < 3
+        -- step 3: exam_* outbox is owned by psy_12; do not claim or burn attempts here
+        AND o.kind IN ('request_done', 'request_failed', 'request_expired')
         AND EXISTS (
           SELECT 1 FROM psy.user_identities ui
           WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL
@@ -224,6 +226,8 @@ OUTBOX_SQL = """WITH picked AS (
   FROM psy.outbox o
   WHERE o.status = 'queued'
     AND o.attempts < 3
+    -- step 3: exam_ready / exam_failed are delivered by psy_12_exam_dispatcher
+    AND o.kind IN ('request_done', 'request_failed', 'request_expired')
     AND EXISTS (
       SELECT 1 FROM psy.user_identities ui
       WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL

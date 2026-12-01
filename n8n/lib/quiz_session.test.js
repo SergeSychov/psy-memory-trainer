@@ -433,6 +433,31 @@ test('helpText mentions PDF/DOCX for /new (Disk link or message text; chat files
   assert.doesNotMatch(welcomeText({ isNew: true }), /PDF/);
 });
 
+test('help and welcome texts mention /exam (Экзамен); help keeps chat files off for /new and /exam', () => {
+  const helpLine =
+    '/exam — режим «Экзамен» (список вопросов текстом или публичной ссылкой; файлы из чата пока не принимаю)';
+  for (const ownsCourses of [false, true]) {
+    const h = helpText({ ownsCourses });
+    assert.ok(h.includes(helpLine));
+    assert.match(h, /Экзамен/);
+    // exam line is its own line and does not touch the single PDF line of /new
+    assert.equal(h.split('\n').filter((l) => /PDF/.test(l)).length, 1);
+    assert.ok(h.split('\n').includes(helpLine));
+    // /new keeps the "chat files off" wording
+    assert.match(h, /ссылкой на Диск или текстом сообщением/);
+    assert.ok(h.indexOf('PDF') < h.indexOf('/exam'));
+    assert.ok(h.indexOf('/exam') < h.indexOf('Ответы — кнопками A–D.'));
+    assert.ok(h.length < 4096);
+  }
+  const examLine = '/exam — режим «Экзамен»';
+  assert.ok(welcomeText({ isNew: true }).includes(examLine));
+  assert.ok(welcomeText({ isNew: false, ownsCourses: false }).includes(examLine));
+  assert.ok(welcomeText({ isNew: false, ownsCourses: true }).includes(examLine));
+  assert.ok(welcomeText({ joinedCourse: true, courseTitle: 'Тест' }).includes(examLine));
+  // welcome stays short and does not describe chat files
+  assert.doesNotMatch(welcomeText({ isNew: true }), /файлы из чата/);
+});
+
 test('invite course/revoke callbacks stay within 64 bytes', () => {
   assert.deepEqual(parseCallback(`inv:course:${UUID}`), {
     kind: 'inv_course',

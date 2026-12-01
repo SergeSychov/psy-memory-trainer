@@ -33,11 +33,16 @@ LIB = REPO / "n8n" / "lib"
 
 TG = {"telegramApi": {"id": "xxaZ5HTQ7zihMvte", "name": "TelegramStudy"}}
 WF_NAME = "psy_08_telegram_quiz"
-WF_VER = "psy_08_telegram_quiz_v3"
+WF_VER = "psy_08_telegram_quiz_v4"
 SLUG = "psy_08_telegram_quiz"
 BOT_USERNAME = "natasha_study_bot"
 # psy_09_lecture_core id: `local` until the first import writes the real n8n id into the .id file.
 PSY_09_SLUG = "psy_09_lecture_core"
+# psy_11_exam_core id (exam mode, step 3): `local` until the first import writes the real id into the .id file.
+PSY_11_SLUG = "psy_11_exam_core"
+# The training reducer (exam_session.js) is a later STOP: until it is wired, a ready-set "train" tap only
+# hands off (psy_11 returns start_training) and the adapter says the training is not connected yet.
+EXAM_TRAINING_WIRED = False
 # Sync with LIMITS.chat_files_enabled / chat_file_max_bytes (source_links.js).
 CHAT_FILES_ENABLED = False  # off until separate Telegram egress (option A)
 TG_FILE_MAX_BYTES = 12 * 1024
@@ -496,8 +501,14 @@ def route_js(quiz_lib: str) -> str:
 
 const norm = $('Run — Normalize').first().json;
 const userRow = $('Load — User Session').first().json;
-// Intake session comes from the adjacent "Load — Intake Session" (may be empty/errored if psy.intake_sessions is absent).
-const intakeRow = ($input.first().json && !$input.first().json.error) ? $input.first().json : {{}};
+// Intake session comes from "Load — Intake Session" (may be empty/errored if psy.intake_sessions is absent);
+// the exam rows come from the adjacent "Load — Exam Session" (psy.exam_* from migration 0010, soft-fails the same way).
+let intakeRow = {{}};
+try {{
+  const ir = $('Load — Intake Session').first().json;
+  if (ir && !ir.error) intakeRow = ir;
+}} catch (_e) {{}}
+const examRow = ($input.first().json && !$input.first().json.error) ? $input.first().json : {{}};
 const known = !!(userRow.user_id);
 const userId = userRow.user_id || null;
 const displayName = userRow.display_name || null;
@@ -578,6 +589,41 @@ const ev = norm.incoming_event || null;
 const intakeCmd = ['/new', '/cancel', '/status'].includes(norm.command);
 const intakeBtn = norm.update_type === 'callback' && String(norm.callback_data || '').startsWith('new:');
 const intakeFlow = intakeOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
+
+// ---- exam mode (/exam): routed BEFORE lecture intake and the quiz branches to psy_11_exam_core ----
+// Only the `exam:` buttons of the intake dialog go to psy_11; training buttons (exam:ans|rate|check|next|mode|stop)
+// belong to the training reducer, which is not wired into this adapter yet. Chat files are refused by the core
+// (no download here). Quiz callbacks (q:, course:, lec:, page:, ans:, ...) are never touched.
+const examExpMs = examRow.exam_expires_at ? new Date(examRow.exam_expires_at).getTime() : null;
+const examOpen = !!examRow.exam_session_id && (
+  examRow.exam_open === true || examRow.exam_open === 't' ||
+  (examRow.exam_open == null && (examExpMs == null || examExpMs > Date.now()))
+);
+const examTrainingOpen = !!examRow.exam_training_id;
+const EXAM_INTAKE_BTN = /^exam:(ok|cancel|skip_src|go|new|(course|page|train):\\d{{1,6}})$/;
+const examBtnAny = norm.update_type === 'callback' && String(norm.callback_data || '').startsWith('exam:');
+const examBtn = examBtnAny && EXAM_INTAKE_BTN.test(String(norm.callback_data));
+// /cancel and /status: an open exam dialog wins (it never coexists with a lecture dialog); otherwise psy_09 as before.
+const examCmd = ['/exam', '/exam_status'].includes(norm.command) ||
+  (examOpen && ['/cancel', '/status'].includes(norm.command));
+const examFlow = examOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
+if (norm.command === '/exam' && intakeOpen) {{
+  return reply('help', 'Сейчас идёт добавление лекции. Завершите его или отмените (/cancel), затем отправьте /exam.');
+}}
+if (norm.command === '/new' && examOpen) {{
+  return reply('help', 'Сейчас идёт подготовка экзамена. Завершите её или отмените (/cancel), затем отправьте /new.');
+}}
+if (ev && (examCmd || examBtn || examFlow)) {{
+  return reply('exam_intake', '', {{
+    incoming_event: ev,
+    exam_open: examOpen,
+    exam_step: examRow.exam_step || null,
+  }});
+}}
+if (examBtnAny && !examBtn) {{
+  return reply('stale', '');
+}}
+
 if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
   const f = norm.incoming_file || null;
   // Same acceptance as Normalize / lecture_intake.fileClass (needed when chat_files_enabled flips on).
@@ -632,10 +678,17 @@ if (norm.command === '/help') {{
 }}
 
 if (norm.command === '/stop') {{
-  if (!hasOpen) {{
+  if (!hasOpen && !examTrainingOpen) {{
     return reply('stop_idle', 'Активной сессии нет. Начните новую: /quiz');
   }}
-  return reply('stop', 'Сессию остановил. Когда будете готовы — /quiz', {{ stop_session_id: session.id }});
+  // quiz-only /stop keeps its text; an exam training is stopped by a separate (soft-failing) node
+  const stopText = hasOpen
+    ? (examTrainingOpen ? 'Сессию остановил. Когда будете готовы — /quiz или /exam' : 'Сессию остановил. Когда будете готовы — /quiz')
+    : 'Тренировку остановил. Когда будете готовы — /exam';
+  return reply('stop', stopText, {{
+    stop_session_id: hasOpen ? session.id : null,
+    stop_exam: examTrainingOpen,
+  }});
 }}
 
 if (norm.command === '/quiz') {{
@@ -726,7 +779,7 @@ if (norm.update_type === 'callback') {{
 }}
 
 return reply('help',
-  'Не понял сообщение. Команды: /start, /quiz, /new, /stop, /help');
+  'Не понял сообщение. Команды: /start, /quiz, /new, /exam, /stop, /help');
 """
 
 
@@ -1230,6 +1283,162 @@ def append_intake_keyboard_outs(
     return sw["name"]
 
 
+# --------------------------------------------------------------------------- exam adapter (/exam, step 3)
+
+def read_psy_11_id() -> str:
+    """Id of psy_11_exam_core from n8n/workflows/psy_11_exam_core.id (`local` until it is imported once)."""
+    id_path = WORKFLOWS / f"{PSY_11_SLUG}.id"
+    return id_path.read_text(encoding="utf-8").strip() if id_path.exists() else "local"
+
+
+EXAM_DIRECT_JS = r"""
+// Exam intake never downloads anything (a chat file is refused by the core: list = message text or public link).
+// Hand the normalized event to psy_11 as is.
+const route = $('Run — Route').first().json;
+return [{ json: { incoming_event: route.incoming_event } }];
+""".strip()
+
+EXAM_RENDER_JS = r"""
+// psy_11 -> { outgoing: OutgoingMessage[] }. One item per message, Telegram HTML-escaped.
+// keyboard_variant mirrors the exam_intake button shapes (see Switch "IF — Exam Kb"):
+//   cancel · pair · `k/nav/tail` (k=1..4 single-button rows exam:course:|exam:train:, nav row exam:page:, tail row).
+const route = $('Run — Route').first().json;
+const res = $input.first().json || {};
+const TRAINING_WIRED = __TRAINING_WIRED__;
+const escapeHtml = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fallbackChat = route.chat_id == null ? null : String(route.chat_id);
+
+function variantOf(rows) {
+  if (!rows.length) return 'none';
+  const shape = rows.map((r) => r.length).join(',');
+  if (shape === '1') return 'cancel';
+  if (shape === '2') return 'pair';
+  let i = 0;
+  let k = 0;
+  const isItem = (r) => r.length === 1 && (String(r[0].id).startsWith('exam:course:') || String(r[0].id).startsWith('exam:train:'));
+  while (i < rows.length && isItem(rows[i])) { k += 1; i += 1; }
+  if (k < 1 || k > 4) return 'plain';
+  let nav = 'none';
+  if (i < rows.length && rows[i].length >= 1 && rows[i].every((b) => String(b.id).startsWith('exam:page:'))) {
+    const prev = rows[i].some((b) => String(b.label).includes('◀'));
+    const next = rows[i].some((b) => String(b.label).includes('▶'));
+    nav = rows[i].length === 2 ? 'both' : prev ? 'prev' : next ? 'next' : 'plain';
+    if (nav === 'plain') return 'plain';
+    i += 1;
+  }
+  if (i !== rows.length - 1) return 'plain';
+  const tail = rows[i];
+  if (tail.length === 1 && tail[0].id === 'exam:cancel') return k + '/' + nav + '/t1';
+  if (tail.length === 2 && tail[0].id === 'exam:new' && tail[1].id === 'exam:cancel') return k + '/' + nav + '/t2';
+  return 'plain';
+}
+
+let list;
+if (Array.isArray(res.outgoing) && res.outgoing.length) {
+  list = res.outgoing.slice();
+} else if (Array.isArray(res.outgoing) && !res.outgoing.length && !res.error) {
+  list = [];
+} else if (fallbackChat) {
+  const coreErr = typeof res.error === 'string' ? res.error : '';
+  const text = coreErr
+    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или отправьте /cancel.'
+    : 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.';
+  list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text }];
+} else {
+  list = [];
+}
+// The training reducer is not wired into this adapter yet: say so instead of silently doing nothing.
+if (res.start_training && !TRAINING_WIRED && fallbackChat) {
+  list.push({
+    to: { channel: 'telegram', external_chat_id: fallbackChat },
+    text: 'Тренировка по этому набору пока не подключена к боту — она появится в следующем обновлении. Набор сохранён.',
+  });
+}
+// Progress / hints (no buttons) before interactive cards — Telegram outs may fan out in parallel.
+list = list.slice().sort((a, b) => {
+  const ab = Array.isArray(a && a.buttons) && a.buttons.length ? 1 : 0;
+  const bb = Array.isArray(b && b.buttons) && b.buttons.length ? 1 : 0;
+  return ab - bb;
+});
+const out = [];
+for (const m of list) {
+  if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;
+  const chat_id = (m.to && m.to.external_chat_id != null ? String(m.to.external_chat_id) : fallbackChat);
+  if (!chat_id) continue;
+  let text = escapeHtml(m.text);
+  if (text.length > 4096) text = escapeHtml(m.text.slice(0, 3000));
+  const rows = Array.isArray(m.buttons)
+    ? m.buttons.filter((r) => Array.isArray(r) && r.length && r.every((b) => b && b.label && b.id))
+    : [];
+  const inline = rows.map((r) => r.map((b) => ({ text: String(b.label), callback_data: String(b.id) })));
+  const keyboard_variant = variantOf(rows);
+  out.push({
+    json: {
+      chat_id,
+      out_text: text,
+      keyboard: inline.length && keyboard_variant !== 'plain' ? { inline_keyboard: inline } : null,
+      keyboard_variant,
+      kb_rows: inline.length,
+    },
+  });
+}
+return out;
+""".strip().replace("__TRAINING_WIRED__", "true" if EXAM_TRAINING_WIRED else "false")
+
+
+def _exam_rows(item_expr: str, k: int, nav: str, tail_cols: int) -> dict:
+    """k item rows x1 [+ nav row 1-2 cols] + tail row (1 col: Отмена | 2 cols: Новый набор / Отмена)."""
+    rows = []
+    for r in range(k):
+        rows.append({"row": {"buttons": [_btn(item_expr, r, 0)]}})
+    idx = k
+    if nav != "none":
+        cols = 2 if nav == "both" else 1
+        rows.append({"row": {"buttons": [_btn(item_expr, idx, c) for c in range(cols)]}})
+        idx += 1
+    rows.append({"row": {"buttons": [_btn(item_expr, idx, c) for c in range(tail_cols)]}})
+    return {"rows": rows}
+
+
+def append_exam_keyboard_outs(
+    nodes: list, connections: dict, *, x: int, y: int, switch_from: str
+) -> str:
+    """Switch `IF — Exam Kb` by keyboard_variant -> Telegram outs. Returns the switch name.
+
+    Variants: cancel (1 btn) · pair (1 row, 2 btns) · `k/nav/t1|t2`: k=1..4 item rows × nav none|next|prev|both,
+    then a tail row (t1 = [Отмена], t2 = [Новый набор, Отмена]). Anything else -> plain text.
+    """
+    navs = ["none", "next", "prev", "both"]
+    cases = ["cancel", "pair"] + [
+        f"{k}/{nav}/{tail}" for k in range(1, 5) for nav in navs for tail in ("t1", "t2")
+    ]
+    sw = switch_keyboard_variant("IF — Exam Kb", x, y, cases)
+    nodes.append(sw)
+    link(connections, switch_from, sw["name"])
+    for idx, case in enumerate(cases):
+        dy = idx * 100
+        if case == "cancel":
+            inline = _rows_from_kb("$json", 1, 1)
+        elif case == "pair":
+            inline = _rows_from_kb("$json", 1, 2)
+        else:
+            k_s, nav, tail = case.split("/")
+            inline = _exam_rows("$json", int(k_s), nav, 1 if tail == "t1" else 2)
+        out = tg_send_intake_markup(f"Out — Exam ({case})", x + 220, y + dy, inline=inline)
+        nodes.append(out)
+        link(connections, sw["name"], out["name"], src_output=idx)
+    plain = tg_send(
+        "Out — Exam Plain",
+        x + 220,
+        y + len(cases) * 100,
+        text="={{ $json.out_text }}",
+        chat_id="={{ $json.chat_id }}",
+    )
+    nodes.append(plain)
+    link(connections, sw["name"], plain["name"], src_output=len(cases))
+    return sw["name"]
+
+
 def build() -> str:
     quiz_lib = load_quiz_js()
     nodes: list[dict] = []
@@ -1238,7 +1447,7 @@ def build() -> str:
     nodes.append(
         sticky(
             "NOTE — Quiz",
-            f"## {WF_NAME}\n`{WF_VER}`\nSelf-serve /start + workspaces/invites + /new (adapter → psy_09).\nНет LLM. Activate only this WF.",
+            f"## {WF_NAME}\n`{WF_VER}`\nSelf-serve /start + workspaces/invites + /new (adapter → psy_09) + /exam (adapter → psy_11).\nНет LLM. Activate only this WF.",
             -400,
             200,
             420,
@@ -1314,6 +1523,35 @@ LIMIT 1;
     intake_load["alwaysOutputData"] = True
     intake_load["onError"] = "continueRegularOutput"
     nodes.append(intake_load)
+
+    # Exam rows (migration 0010). Same soft-fail contract: if psy.exam_* is absent the quiz path keeps working.
+    exam_load = pg(
+        "Load — Exam Session",
+        """
+SELECT
+  e.id AS exam_session_id,
+  e.step AS exam_step,
+  e.expires_at AS exam_expires_at,
+  (e.expires_at > now()) AS exam_open,
+  t.id AS exam_training_id
+FROM (SELECT 1) AS _
+LEFT JOIN psy.exam_intake_sessions e ON e.user_id = NULLIF($1::text, '')::uuid
+LEFT JOIN LATERAL (
+  SELECT s.id
+  FROM psy.exam_sessions s
+  WHERE s.user_id = NULLIF($1::text, '')::uuid
+    AND s.status IN ('active','awaiting_rating','awaiting_next')
+  ORDER BY s.started_at DESC
+  LIMIT 1
+) t ON TRUE;
+""".strip(),
+        720,
+        300,
+        query_replacement="={{ [$('Load — User Session').first().json.user_id || ''] }}",
+    )
+    exam_load["alwaysOutputData"] = True
+    exam_load["onError"] = "continueRegularOutput"
+    nodes.append(exam_load)
     nodes.append(code("Run — Route", route_js(quiz_lib), 840, 300))
 
     cases = [
@@ -1336,6 +1574,7 @@ LIMIT 1;
         "stale",
         "noop",
         "lecture_intake",  # appended last: keeps existing output indices stable
+        "exam_intake",
     ]
     nodes.append(switch_action(1080, 300, cases))
 
@@ -1352,33 +1591,56 @@ LIMIT 1;
         nodes.append(send)
         link(connections, "Run — Switch Action", send["name"], src_output=cases.index(action))
 
-    # stop: update then reply
+    # stop: (exam training, soft-fail) -> quiz session -> reply. Both updates are guarded; either may be a no-op.
+    nodes.append(
+        pg(
+            "DB — Stop Exam Session",
+            """
+UPDATE psy.exam_sessions
+SET status = 'stopped', finished_at = now(), updated_at = now()
+WHERE $2::boolean
+  AND user_id = NULLIF($1::text, '')::uuid
+  AND status IN ('active','awaiting_rating','awaiting_next')
+RETURNING id;
+""".strip(),
+            1280,
+            480,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.user_id || '', "
+                "$('Run — Route').first().json.stop_exam === true] }}"
+            ),
+        )
+    )
     nodes.append(
         pg(
             "DB — Stop Session",
             """
 UPDATE psy.quiz_sessions
 SET status = 'stopped', current_question_id = NULL, asked_at = NULL, updated_at = now()
-WHERE id = $1::uuid
+WHERE id = NULLIF($1::text, '')::uuid
   AND user_id = $2::uuid
   AND status IN ('picking_course','picking_lecture','active','awaiting_next')
 RETURNING id;
 """.strip(),
-            1280,
+            1520,
             560,
-            query_replacement="={{ [$json.stop_session_id, $json.user_id] }}",
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.stop_session_id || '', "
+                "$('Run — Route').first().json.user_id] }}"
+            ),
         )
     )
     nodes.append(
         tg_send(
             "Out — stop",
-            1520,
+            1760,
             560,
-            text="={{ $('Run — Route').item.json.out_text }}",
-            chat_id="={{ $('Run — Route').item.json.chat_id }}",
+            text="={{ $('Run — Route').first().json.out_text }}",
+            chat_id="={{ $('Run — Route').first().json.chat_id }}",
         )
     )
-    link(connections, "Run — Switch Action", "DB — Stop Session", src_output=cases.index("stop"))
+    link(connections, "Run — Switch Action", "DB — Stop Exam Session", src_output=cases.index("stop"))
+    link(connections, "DB — Stop Exam Session", "DB — Stop Session")
     link(connections, "DB — Stop Session", "Out — stop")
 
     # ensure_user (+ optional redeem)
@@ -2473,11 +2735,54 @@ RETURNING id, status;
         nodes, connections, x=3200, y=y0 - 200, switch_from="Run — Intake Render"
     )
 
+    # exam_intake (/exam, /exam_status, exam:* intake buttons, text while the exam dialog is open) -> psy_11
+    psy_11_id = read_psy_11_id()
+    y1 = 5600
+    nodes.append(
+        sticky(
+            "NOTE — Exam intake",
+            "## /exam adapter\nRun — Route -> `exam_intake` -> Execute psy_11_exam_core (wait) -> Render -> Out.\n"
+            "psy_11 id from `psy_11_exam_core.id` (`local` until first import).\n"
+            "No download: a chat file is refused by the core (list = message text or public link). "
+            "Training buttons (exam:ans|rate|...) are not routed here yet (STOP 2+).",
+            1200,
+            y1 - 260,
+            900,
+            200,
+            4,
+        )
+    )
+    nodes.append(
+        iff(
+            "IF — Exam Has Callback",
+            "={{ String($('Run — Normalize').first().json.callback_query_id || '') }}",
+            "",
+            1280,
+            y1 - 60,
+            op="notEquals",
+        )
+    )
+    ack_exam = tg_ack("Ack — Exam", 1520, y1 - 60)
+    ack_exam["parameters"]["queryId"] = "={{ $('Run — Normalize').first().json.callback_query_id }}"
+    nodes.append(ack_exam)
+    nodes.append(code("Run — Exam Direct", EXAM_DIRECT_JS, 1280, y1))
+    nodes.append(exec_psy_09("Exec — psy_11 Exam Core", psy_11_id, 1520, y1))
+    nodes.append(code("Run — Exam Render", EXAM_RENDER_JS, 1760, y1))
+    link(connections, "Run — Switch Action", "IF — Exam Has Callback", src_output=cases.index("exam_intake"))
+    link(connections, "IF — Exam Has Callback", "Ack — Exam", src_output=0)
+    link(connections, "Run — Switch Action", "Run — Exam Direct", src_output=cases.index("exam_intake"))
+    link(connections, "Run — Exam Direct", "Exec — psy_11 Exam Core")
+    link(connections, "Exec — psy_11 Exam Core", "Run — Exam Render")
+    append_exam_keyboard_outs(
+        nodes, connections, x=2000, y=y1 - 200, switch_from="Run — Exam Render"
+    )
+
     # Wire head
     link(connections, "In — Telegram", "Run — Normalize")
     link(connections, "Run — Normalize", "Load — User Session")
     link(connections, "Load — User Session", "Load — Intake Session")
-    link(connections, "Load — Intake Session", "Run — Route")
+    link(connections, "Load — Intake Session", "Load — Exam Session")
+    link(connections, "Load — Exam Session", "Run — Route")
     link(connections, "Run — Route", "Run — Switch Action")
 
     for n in nodes:
@@ -2493,8 +2798,12 @@ RETURNING id, status;
             "DB — Revoke Invite",
             "DB — Redeem Invite",
             "DB — Ensure User",
+            "DB — Stop Exam Session",
+            "DB — Stop Session",
         ):
             n["alwaysOutputData"] = True
+        if n["name"] == "DB — Stop Exam Session":
+            n["onError"] = "continueRegularOutput"  # psy.exam_sessions absent (0010 not applied) must not break /stop
 
     local_only = "--local" in sys.argv
     # Strip instance-local trigger path ids before writing JSON to git.

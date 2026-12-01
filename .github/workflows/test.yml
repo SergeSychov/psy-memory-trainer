@@ -24,6 +24,10 @@ jobs:
           n8n/lib/lecture_intake.test.js
           n8n/lib/migration_0008.test.js
           n8n/lib/migration_0009.test.js
+          n8n/lib/migration_0010.test.js
+          n8n/lib/exam_parse.test.js
+          n8n/lib/exam_intake.test.js
+          n8n/lib/exam_session.test.js
 
   whisper:
     runs-on: ubuntu-latest
@@ -45,7 +49,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:15
+        # pgvector image: migration 0010 adds optional vector(1024) when extension exists.
+        # CREATE EXTENSION stays in CI prepare (not in migrations).
+        image: pgvector/pgvector:pg15
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -69,6 +75,7 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
           CREATE SCHEMA IF NOT EXISTS extensions;
+          CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
           CREATE OR REPLACE FUNCTION extensions.gen_random_uuid()
           RETURNS uuid
           LANGUAGE sql
@@ -117,6 +124,9 @@ jobs:
           echo "=== db/migrations/0009_lecture_doc_error_codes.sql ==="
           psql -v ON_ERROR_STOP=1 -f db/migrations/0009_lecture_doc_error_codes.sql
 
+          echo "=== db/migrations/0010_exam_mode.sql ==="
+          psql -v ON_ERROR_STOP=1 -f db/migrations/0010_exam_mode.sql
+
           # DML grants for CI role (migrations grant IF role exists; ensure schema USAGE).
           psql -v ON_ERROR_STOP=1 <<'SQL'
           GRANT USAGE ON SCHEMA psy TO psy_n8n;
@@ -128,3 +138,5 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/step2_quota.sql
       - name: SQL error-code tests under psy_n8n (step 2c)
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/step2c_error_codes.sql
+      - name: SQL exam-mode tests under psy_n8n (step 3)
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/step3_exam.sql
