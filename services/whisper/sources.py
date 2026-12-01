@@ -387,6 +387,12 @@ def _open_gdocs(doc_id: str, cfg: SourceConfig, policy: Policy, deadline: float 
             if html_title is False:
                 html_title = _fetch_gdocs_html_title(doc_id, cfg, policy, deadline)
             title = html_title if isinstance(html_title, str) else None
+        # Export always appends .txt/.docx; strip that once even for Office-named Docs
+        # (e.g. disposition «FACES-III.doc.txt» → «FACES-III.doc»).
+        if title:
+            export_ext = f".{fmt}"
+            if title.lower().endswith(export_ext) and len(title) > len(export_ext):
+                title = title[: -len(export_ext)].rstrip() or title
         return Opened(resp, name=title or fallback_name, mime=mime_hint, kind_hint=kind_hint)
     if last_not_public is not None:
         raise last_not_public

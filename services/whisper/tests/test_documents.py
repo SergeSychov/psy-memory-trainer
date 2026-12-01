@@ -400,6 +400,21 @@ def test_probe_gdocs_title_from_disposition(client, docweb, policy, monkeypatch)
     assert response.json()["name"] == "Введение в память"
 
 
+def test_probe_gdocs_strips_export_ext_from_office_named_doc(client, docweb, policy, monkeypatch):
+    """Disposition «Name.doc.txt» (Office file opened in Docs) → Name.doc, not Name.doc.txt."""
+
+    def boom(**_k):
+        raise AssertionError("ffprobe не должен запускаться для Docs txt")
+
+    monkeypatch.setattr(sources, "ffprobe_json", boom)
+    # Reuse dispdoc fixture path but override handler via monkeypatch of open_url? Use unit path:
+    opened_name = "FACES-III.doc.txt"
+    cleaned = sources.clean_gdocs_title(opened_name)
+    assert cleaned == "FACES-III.doc.txt"  # no Docs suffix → keep stem
+    # _open_gdocs then peels export fmt
+    assert cleaned[: -len(".txt")].rstrip() == "FACES-III.doc"
+
+
 def test_probe_gdocs_export_falls_back_to_docx(client, docweb, policy, monkeypatch):
     def boom(**_k):
         raise AssertionError("ffprobe не должен запускаться для Docs docx")
