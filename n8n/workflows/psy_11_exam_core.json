@@ -2,7 +2,7 @@
   "name": "psy_11_exam_core",
   "nodes": [
     {
-      "id": "e016eff0-3147-42d7-b1b8-8fcbfc6e8948",
+      "id": "791f8675-aefd-4c0b-8d05-331f6f5f1f41",
       "name": "NOTE — In",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "269ce736-3f89-4f00-ba63-20e7e8e54401",
+      "id": "fa000843-b4fb-4ada-bdd1-e3577a7cd980",
       "name": "NOTE — Reduce",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -34,7 +34,7 @@
       }
     },
     {
-      "id": "47e302fd-15c3-4eda-955b-59639a8b27f7",
+      "id": "3de33e82-870d-4fa0-b773-db44d8740eb4",
       "name": "NOTE — Effects",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -50,7 +50,7 @@
       }
     },
     {
-      "id": "cbc322c9-b975-4e30-9ed1-cc5b317503c7",
+      "id": "f43c1060-be80-4e20-a242-09702004c13e",
       "name": "NOTE — Out",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -66,7 +66,7 @@
       }
     },
     {
-      "id": "3252670e-df6a-4ad2-ac02-dbeafc17cb01",
+      "id": "c94109ca-390a-44e4-875f-9bdfcbb1dccd",
       "name": "In — Execute",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1,
@@ -77,7 +77,7 @@
       "parameters": {}
     },
     {
-      "id": "97bd241d-53a7-4c39-9e38-f33ad9841fa3",
+      "id": "5d03cef9-a3ed-4280-aef2-4878b369ac4f",
       "name": "Run — Init Constants",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -90,7 +90,7 @@
       }
     },
     {
-      "id": "374c1027-6e46-49d3-b83e-5f7e0481ffc9",
+      "id": "2ce565f8-e267-4b81-8c43-17318be01fc4",
       "name": "DB — Resolve Identity",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -115,7 +115,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1a959423-acae-4a95-aad7-0234d1daadcc",
+      "id": "b95975fd-5896-44cf-8556-45e175aae740",
       "name": "Load — Context",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -140,7 +140,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "5c7176a4-5729-4945-a960-8a3b3495e06d",
+      "id": "ab2d5fb8-43d7-4853-9b33-be70cfd0875f",
       "name": "Run — Reduce Step",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -153,7 +153,7 @@
       }
     },
     {
-      "id": "8bcb6330-5314-4b88-ad6b-e666c91df2b2",
+      "id": "d3716ace-caa0-4e0a-a4af-d509b35dc928",
       "name": "IF — Has Effects",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -170,7 +170,7 @@
           },
           "conditions": [
             {
-              "id": "9e42e950-99d0-4db3-88d2-eb4f437223df",
+              "id": "9a78766d-5804-4e82-be72-1ce10674fc6f",
               "leftValue": "={{ ($json.effects || []).length > 0 }}",
               "rightValue": "",
               "operator": {
@@ -185,7 +185,7 @@
       }
     },
     {
-      "id": "cd488050-121c-4617-9c87-e5b92ec7ba35",
+      "id": "8b6f4ad7-ce3e-41c6-a5c8-7687f92319d2",
       "name": "Run — Switch Effect",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -205,7 +205,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "70fcf013-34b2-4f85-9df1-55b60588995c",
+                    "id": "6f595ad5-b207-44cc-a613-036a31447938",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "probe_source",
                     "operator": {
@@ -228,7 +228,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "5e741a1c-7fbd-4c8a-a1e4-70d63d6a8832",
+                    "id": "6071dc72-1da9-4109-97a7-b2c8e91aedbb",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "extract_text",
                     "operator": {
@@ -251,7 +251,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "73398bcc-61b6-4bc6-b56e-b856c5dde127",
+                    "id": "2d5182e6-3ffe-4264-83f2-e8cccb92c436",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "parse_list",
                     "operator": {
@@ -274,7 +274,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "53fec043-3053-4e06-bef5-c5c5a0046803",
+                    "id": "995440b3-8dc3-4b46-a81c-235b324b42bf",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "create_exam_set",
                     "operator": {
@@ -297,7 +297,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3149c464-930a-4e97-b6fd-16be5ed09c29",
+                    "id": "cbfe4e87-5d8c-4f97-b41c-5e54f07f1596",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "attach_source",
                     "operator": {
@@ -320,7 +320,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "007d6811-162a-45fa-8867-52375515a92f",
+                    "id": "fec8dd02-040c-44ed-b908-9566c5c2728b",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "confirm_exam_set",
                     "operator": {
@@ -343,7 +343,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "1e252991-617a-4440-accf-038b3e114323",
+                    "id": "8d7e8594-2352-42ee-9cb4-c1a07a573a1a",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "cancel_exam",
                     "operator": {
@@ -366,7 +366,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "98e0f749-021d-447c-9f2c-2ca7ff953d09",
+                    "id": "ecef82eb-37f1-4eb4-875e-181c7b1927b2",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "show_exam_status",
                     "operator": {
@@ -389,7 +389,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "bf4af360-87da-4587-b7c5-008d5539af9e",
+                    "id": "4170a23d-3892-4d9d-8944-fc9e3e739e93",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "start_training",
                     "operator": {
@@ -411,7 +411,7 @@
       }
     },
     {
-      "id": "d8b50ba9-f658-49c2-b085-ee169161b227",
+      "id": "a23666b7-7ed1-4e95-a4b2-af20d34691dd",
       "name": "HTTP — Probe Source",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -442,7 +442,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "54374687-1c2e-4bd1-a93a-5a6f0ecc67bc",
+      "id": "f6043ad4-6ee6-42a5-b59c-e81b6166aa29",
       "name": "Run — After Probe",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -455,7 +455,7 @@
       }
     },
     {
-      "id": "03d71cf2-8bc1-4868-9bf4-127df13e4592",
+      "id": "bdf15248-a68c-4ac5-96f9-c2717c83b5de",
       "name": "HTTP — Extract Text",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -486,7 +486,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "57179ed6-8715-4853-8fec-a1730fc203b9",
+      "id": "2ce93ddc-ea23-4764-a769-7ea55f29b5d9",
       "name": "Run — After Extract",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -499,7 +499,7 @@
       }
     },
     {
-      "id": "92368ba0-3220-456b-b0e5-0d067dd21b0b",
+      "id": "870c6f4c-44ae-4dae-954e-d4d3844225a5",
       "name": "Run — After Parse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -512,7 +512,7 @@
       }
     },
     {
-      "id": "878f9b02-c5f7-4a56-8f6e-f707c21d8e57",
+      "id": "4aec60cd-e727-415f-b009-d6f5230e614b",
       "name": "DB — Parse Budget",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -535,7 +535,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "a399823e-f606-450b-9c48-3995703493a8",
+      "id": "ca1281a1-fccd-40f0-b945-2f601e54a545",
       "name": "Run — Parse Prepare",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -548,7 +548,7 @@
       }
     },
     {
-      "id": "6d4804a6-914d-45cb-befc-e587413dfdfd",
+      "id": "0901c1e1-01ac-4602-b706-4a35f969f660",
       "name": "IF — Parse Skip",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -565,7 +565,7 @@
           },
           "conditions": [
             {
-              "id": "b8fa99a5-6877-4faa-b2ee-1836aaeb6776",
+              "id": "1c9f9dbb-0fb8-4bbc-acca-e5a2bf4cb8e6",
               "leftValue": "={{ $json.parse_skip === true }}",
               "rightValue": "",
               "operator": {
@@ -580,7 +580,7 @@
       }
     },
     {
-      "id": "13f59160-446a-41e7-a96b-9ed202358b9e",
+      "id": "16868704-0fb0-4875-9e14-3ec2caffb506",
       "name": "HTTP — DeepSeek Parse List",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -610,7 +610,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "f1d0b028-f29a-4946-b82f-9823efbb04c6",
+      "id": "6dd316c2-c061-467d-bd9d-47701624b999",
       "name": "DB — Log Parse Usage",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -635,7 +635,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "18900206-ac08-4305-9993-23017c8415e7",
+      "id": "49c1dac9-7979-4895-88b0-4674c3538ec8",
       "name": "DB — Create Exam Set",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -660,7 +660,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "ec73a2e2-5320-4ac3-abf0-b41effa839e4",
+      "id": "7260d438-faf6-46b0-89e6-e4b7ddcbe0ea",
       "name": "Run — After Create",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -673,7 +673,7 @@
       }
     },
     {
-      "id": "61b5e428-ee93-4c98-97a6-b6e8ee9fbb0b",
+      "id": "bdd4cdb5-c473-4fb5-98b6-fa513cd861a4",
       "name": "DB — Attach Source",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -698,7 +698,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "2c81de98-0fd3-4a1a-bcfd-aa352ce974cc",
+      "id": "83c66e40-5fe6-4845-84c9-c8a3a919ab0b",
       "name": "Run — After Attach",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -711,7 +711,7 @@
       }
     },
     {
-      "id": "33aa8bec-bd61-4abc-945b-cde5929d5de6",
+      "id": "595cbb53-368e-4f10-9c48-9758240b6a4b",
       "name": "DB — Confirm Exam Set",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -736,7 +736,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "f92afda1-b96b-4dd7-ad8d-79362abd43b5",
+      "id": "c2edcfb1-9402-4bd6-9917-66f6fb7aebbc",
       "name": "Run — After Confirm",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -749,7 +749,7 @@
       }
     },
     {
-      "id": "d38842fc-f11b-4302-9abb-491f33bf1dd1",
+      "id": "93ccaf8f-7055-4b84-8590-18f4fe1a3b9d",
       "name": "DB — Cancel Exam",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -774,7 +774,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "6e67237c-9df7-4258-b86e-c875f42f8334",
+      "id": "fcabcd07-af31-4eb0-a181-8bae77d0fdb9",
       "name": "Run — After Cancel",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -787,7 +787,7 @@
       }
     },
     {
-      "id": "94aef138-4fa8-470e-862e-c6883805670d",
+      "id": "d95570fd-5053-4c29-a285-197905e33533",
       "name": "Load — Exam Status",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -812,7 +812,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7b51ecc1-97ee-4d04-9e23-8a9fcd91bb51",
+      "id": "9fde7704-dae0-4629-87c5-bb30a39cfad3",
       "name": "Run — After Status",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -825,7 +825,7 @@
       }
     },
     {
-      "id": "b26005de-246a-48d6-819c-a3609384954e",
+      "id": "a8011911-ff2f-4c95-abb0-aaadd5d08690",
       "name": "DB — Check Training Set",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -850,7 +850,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "69aef594-57f3-43d2-a0e2-2112320f1f9c",
+      "id": "7a762ee0-7b38-4cfd-bfe8-b1abfcbe6760",
       "name": "Run — After Training",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -863,7 +863,7 @@
       }
     },
     {
-      "id": "3db66425-19aa-429f-b51b-b980fe31a609",
+      "id": "e7cf14c3-544f-474f-ad45-9b55597d0c6d",
       "name": "Run — Skip Effect",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -876,7 +876,7 @@
       }
     },
     {
-      "id": "eb10bb2a-41fd-41ca-b650-7420aa23af6d",
+      "id": "1c82c377-d091-47e9-9d25-ab18c62df9d8",
       "name": "Run — Apply Effect Result",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -889,7 +889,7 @@
       }
     },
     {
-      "id": "c47ffb31-1854-4271-bf6c-8ebea51274ae",
+      "id": "2d307e71-dbf6-40b2-800d-7c6782a494c3",
       "name": "IF — More Effects",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -906,7 +906,7 @@
           },
           "conditions": [
             {
-              "id": "f75b9c34-ed6c-41da-8c6d-f7cf4cc102ef",
+              "id": "e2cce08b-4183-4505-9e45-0623512011bf",
               "leftValue": "={{ ($json.effects || []).length > 0 }}",
               "rightValue": "",
               "operator": {
@@ -921,7 +921,7 @@
       }
     },
     {
-      "id": "d0fac07a-bb1f-459d-b11d-e61ecd043047",
+      "id": "18539d78-6745-4de7-9c95-c2eb6a9bddd3",
       "name": "Run — Switch Effect 2",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -941,7 +941,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7ca69b94-4c96-409a-938c-45e669edefcc",
+                    "id": "98918b0f-2f47-4180-8454-2b286c294a5f",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "probe_source",
                     "operator": {
@@ -964,7 +964,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "41a4f56d-47dd-49bb-b260-d5f4a00d0c54",
+                    "id": "0f7e9101-4f63-4fc2-9176-6a016e5f525f",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "extract_text",
                     "operator": {
@@ -987,7 +987,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "68acae47-2f84-4c39-b0c3-9cc2a87bdf96",
+                    "id": "03bd52ab-b209-4998-8272-be391d736b5d",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "parse_list",
                     "operator": {
@@ -1010,7 +1010,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "5370addb-783e-45b2-8d40-a75536dc1fce",
+                    "id": "36f40a61-5574-45c7-bb2d-e2ef5bdc5c9e",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "create_exam_set",
                     "operator": {
@@ -1033,7 +1033,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "76c3552d-8163-48ab-8248-30fe0fa35e04",
+                    "id": "5a61448a-94dc-458c-952e-1eadee792614",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "attach_source",
                     "operator": {
@@ -1056,7 +1056,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "b6b1e0c2-f0ac-4276-83ca-920cce3b13b8",
+                    "id": "b6b53e2f-c8d1-4afc-abb1-899c258f94e3",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "confirm_exam_set",
                     "operator": {
@@ -1079,7 +1079,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f01d0cab-fced-4206-bda7-898492f7ab13",
+                    "id": "a157b54b-f9f3-4e53-835a-80e7cf54543d",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "cancel_exam",
                     "operator": {
@@ -1102,7 +1102,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f3fd42ad-4171-4f6b-9077-8103fcb80b21",
+                    "id": "6d6eb8d5-1542-4c8b-964e-61da53640f24",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "show_exam_status",
                     "operator": {
@@ -1125,7 +1125,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0b7de964-61eb-4c7a-b4d2-a6bb65bf0a2b",
+                    "id": "12ddc509-c0b0-4ebe-aba2-f17416182a10",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "start_training",
                     "operator": {
@@ -1147,7 +1147,7 @@
       }
     },
     {
-      "id": "703eddf9-65ca-4a1f-849a-93f2dc5ea5fd",
+      "id": "d4510a9a-542e-4fdb-8c7a-8d12c20ca58d",
       "name": "HTTP — Probe Source 2",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1178,7 +1178,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "69324f01-83c0-4315-8997-7cb54952217c",
+      "id": "90093f2c-aa2f-4d3e-a2f9-ee03bb81bd06",
       "name": "Run — After Probe 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1191,7 +1191,7 @@
       }
     },
     {
-      "id": "448423b7-c0d0-4615-8867-8c31d12d2da4",
+      "id": "c6e605ec-dfeb-466b-b6b0-578b2cf0c99c",
       "name": "HTTP — Extract Text 2",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1222,7 +1222,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "c7bc2ba8-de46-4b15-8a5c-23910f7f6865",
+      "id": "f48e7cd5-a529-4b32-af74-3225070351c9",
       "name": "Run — After Extract 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1235,7 +1235,7 @@
       }
     },
     {
-      "id": "9f4703b7-a029-459b-a6e0-73a21639a66c",
+      "id": "5417ddb5-d0e8-4515-8802-5d5a99ee4f83",
       "name": "Run — After Parse 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1248,7 +1248,7 @@
       }
     },
     {
-      "id": "f2f3c573-73ff-481c-8408-0c9f79ee02c9",
+      "id": "d1ed3c34-beec-44a5-bd4c-81dcb08935f5",
       "name": "DB — Parse Budget 2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1271,7 +1271,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "c0fe46a9-aa4c-41f3-a668-2dd604a482fe",
+      "id": "63e58ee6-7668-4bf0-b37b-18702900c314",
       "name": "Run — Parse Prepare 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1284,7 +1284,7 @@
       }
     },
     {
-      "id": "2acc5e91-75d9-4072-92c2-f55240510d32",
+      "id": "ce2cf6b9-0ac4-423b-ad24-bd4f6482358f",
       "name": "IF — Parse Skip 2",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1301,7 +1301,7 @@
           },
           "conditions": [
             {
-              "id": "74d0b14e-55f6-49da-a9b5-e423a4b08ff3",
+              "id": "d2204d32-35d6-47bb-9c36-979bf7bf7ca8",
               "leftValue": "={{ $json.parse_skip === true }}",
               "rightValue": "",
               "operator": {
@@ -1316,7 +1316,7 @@
       }
     },
     {
-      "id": "06455488-21c8-4901-a874-9997c61f926c",
+      "id": "87cbfbbc-9fc9-4e11-bebc-488725b3b9d7",
       "name": "HTTP — DeepSeek Parse List 2",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1346,7 +1346,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "611da2b9-fad2-4611-8c05-7847ed238866",
+      "id": "a86be44c-9047-42b3-9e42-dd0977fbeeb2",
       "name": "DB — Log Parse Usage 2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1371,7 +1371,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "ad3a66b2-62fb-4427-b686-21dd28db9f6f",
+      "id": "be075688-c628-4b9f-b50a-a6f63300395f",
       "name": "DB — Create Exam Set 2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1396,7 +1396,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "66203acc-248e-437f-b2c2-6cf0a90b04b6",
+      "id": "74106a5d-7d46-4b57-acaf-fcfd3baf2534",
       "name": "Run — After Create 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1409,7 +1409,7 @@
       }
     },
     {
-      "id": "d4d83878-5413-4822-adfa-a11423d340b6",
+      "id": "590f0b99-c209-41c0-bb61-007c60bf5d8a",
       "name": "DB — Attach Source 2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1434,7 +1434,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "92754ea4-7d82-4a11-8812-583d0045682f",
+      "id": "19c3c7c7-d42e-41eb-a2aa-b3fc9ba3af03",
       "name": "Run — After Attach 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1447,7 +1447,7 @@
       }
     },
     {
-      "id": "74bc5fbc-a00d-4b95-9e35-c1316ca636d8",
+      "id": "e744d554-f6c4-4124-87bc-a44186e052c3",
       "name": "DB — Confirm Exam Set 2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1472,7 +1472,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "b42613f4-5832-424d-a6e4-09c5136f9682",
+      "id": "3bbb999c-8a52-42cb-9a8b-4a660a131d04",
       "name": "Run — After Confirm 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1485,7 +1485,7 @@
       }
     },
     {
-      "id": "dc138db9-ad06-4294-adbc-529a038ea7f4",
+      "id": "052d79b2-2531-4711-9b51-aad61d360820",
       "name": "DB — Cancel Exam 2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1510,7 +1510,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "92a2147c-ad0f-42b9-b3de-27584bec00fa",
+      "id": "944f8d95-002d-4a1a-851b-f93f92922acf",
       "name": "Run — After Cancel 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1523,7 +1523,7 @@
       }
     },
     {
-      "id": "585b9291-baea-4af4-9d07-e832d9fc391f",
+      "id": "0e7aced0-5292-4810-b7bc-60084086bd8d",
       "name": "Load — Exam Status 2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1548,7 +1548,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "48ccbdb0-d051-4fec-b0f0-71b156eb2b9a",
+      "id": "25a416f3-9307-479d-a300-c03f7eb96e25",
       "name": "Run — After Status 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1561,7 +1561,7 @@
       }
     },
     {
-      "id": "3c5dac4d-2cae-488a-a32f-cf2849077dd4",
+      "id": "8418ba83-55c0-4e38-85b4-323e82cb60ce",
       "name": "DB — Check Training Set 2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1586,7 +1586,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "0ea1d124-9913-4b02-9f4c-c366c2a1820a",
+      "id": "b0997d43-5bbb-4805-ba90-efc985313dfb",
       "name": "Run — After Training 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1599,7 +1599,7 @@
       }
     },
     {
-      "id": "f270325a-cb5c-4eb7-85ad-78fdaf7d43ec",
+      "id": "6418f6eb-4e6b-45b5-8bd7-42b48b34cb7d",
       "name": "Run — Skip Effect 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1612,7 +1612,7 @@
       }
     },
     {
-      "id": "9f1d5040-4709-498f-9e77-f344891658ea",
+      "id": "40c98ecd-b25e-428a-920b-9d6f435beb6c",
       "name": "Run — Apply Effect Result 2",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1625,7 +1625,7 @@
       }
     },
     {
-      "id": "a516c78f-5c5f-4868-a486-75c20638aa83",
+      "id": "1db8d742-62b3-4b99-a676-ac0f0be6b34b",
       "name": "IF — More Effects 2",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1642,7 +1642,7 @@
           },
           "conditions": [
             {
-              "id": "34433b61-620c-4c90-b753-99b93156426a",
+              "id": "afc6432b-60cd-48a4-8f80-bd00af999559",
               "leftValue": "={{ ($json.effects || []).length > 0 }}",
               "rightValue": "",
               "operator": {
@@ -1657,7 +1657,7 @@
       }
     },
     {
-      "id": "2621d2c7-ddd5-4247-9bab-54b4ad27798f",
+      "id": "8f097623-f527-4c93-9d27-4d767c6140c9",
       "name": "Run — Switch Effect 3",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -1677,7 +1677,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "1ea14951-c439-423b-b4b6-cdff26c51084",
+                    "id": "2f124b31-42c1-4ce7-95a4-b2dfc1d02a65",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "probe_source",
                     "operator": {
@@ -1700,7 +1700,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0adad90d-355f-40d2-a167-eef8e8d22ae1",
+                    "id": "3aaa0e44-c903-42b6-8c69-75120544c06d",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "extract_text",
                     "operator": {
@@ -1723,7 +1723,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "c8ee8959-1658-4498-b4db-26c13a7db6b4",
+                    "id": "b87695cb-abdc-460c-a1fc-4567e613b7fe",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "parse_list",
                     "operator": {
@@ -1746,7 +1746,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "65503d2b-f04f-4820-b666-9e2cc7a5778c",
+                    "id": "78da4a62-afc9-4210-8220-a24478b4cc1f",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "create_exam_set",
                     "operator": {
@@ -1769,7 +1769,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f7016f5e-0a6a-4bac-91e2-ddf8931ec831",
+                    "id": "06bf59ae-e655-4c4c-8fe3-66589ae4d2b0",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "attach_source",
                     "operator": {
@@ -1792,7 +1792,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "65817fca-42b5-473a-b88f-6b32201e58c5",
+                    "id": "1018feb6-0f21-4964-b732-5fde434e60ac",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "confirm_exam_set",
                     "operator": {
@@ -1815,7 +1815,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3c0903ca-bb9a-43c1-aa63-e63a6dae516e",
+                    "id": "10adaf42-8dfc-4020-8a12-354ae6ca8d27",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "cancel_exam",
                     "operator": {
@@ -1838,7 +1838,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "5a3d973e-b221-4149-9ff7-2f9f9fe8ef5e",
+                    "id": "c1a29854-ee8b-479a-8532-4ede7937819c",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "show_exam_status",
                     "operator": {
@@ -1861,7 +1861,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "189f7e88-03f8-4738-9715-ba74c274688c",
+                    "id": "bf465d0b-7608-48f4-9a6c-f8f37097a505",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "start_training",
                     "operator": {
@@ -1883,7 +1883,7 @@
       }
     },
     {
-      "id": "54a96c4b-df59-49a3-ac5b-daa70af053d2",
+      "id": "5b8e876e-de83-44df-b68e-7fa47aba77df",
       "name": "HTTP — Probe Source 3",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1914,7 +1914,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "d66557dd-06e5-48aa-89be-58aaea29731a",
+      "id": "c2814a7a-94f9-4fa6-a401-80e43496f524",
       "name": "Run — After Probe 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1927,7 +1927,7 @@
       }
     },
     {
-      "id": "bb2ffcb5-7449-4ff9-95ad-4858aee348f5",
+      "id": "220fb839-fbba-4a26-b055-2a2825ed7c54",
       "name": "HTTP — Extract Text 3",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1958,7 +1958,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "416c7feb-29b4-47c9-b597-d113cd5b940f",
+      "id": "df84d955-757e-43ff-9a3c-7db00adc71d5",
       "name": "Run — After Extract 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1971,7 +1971,7 @@
       }
     },
     {
-      "id": "a9e14543-3382-4715-9c6b-64cebe15e63e",
+      "id": "5fbdb71b-4525-4c01-aa02-a8597ba895f3",
       "name": "Run — After Parse 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1984,7 +1984,7 @@
       }
     },
     {
-      "id": "6e3b9ed8-8b02-4182-b2bf-b3eec6339afe",
+      "id": "299eae42-ce21-439a-a5fb-c757954b6533",
       "name": "DB — Parse Budget 3",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2007,7 +2007,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "c113b97c-ec57-406f-8b1a-96216fc1706c",
+      "id": "f46d48fa-1946-4661-9a8e-4f2edc5ff631",
       "name": "Run — Parse Prepare 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2020,7 +2020,7 @@
       }
     },
     {
-      "id": "18690267-76c1-4b6d-85b0-ed4535690850",
+      "id": "88a0c919-d049-433e-bdc2-b4d00806d2b4",
       "name": "IF — Parse Skip 3",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -2037,7 +2037,7 @@
           },
           "conditions": [
             {
-              "id": "c613bd54-cb2c-4ef5-950a-2d7b8da865bc",
+              "id": "c3379953-62e4-4a11-8f50-19cc1fcc5c11",
               "leftValue": "={{ $json.parse_skip === true }}",
               "rightValue": "",
               "operator": {
@@ -2052,7 +2052,7 @@
       }
     },
     {
-      "id": "478e78f1-9560-433b-9410-79f009b5a32a",
+      "id": "f604f097-23ca-410f-883d-3d0591453a9e",
       "name": "HTTP — DeepSeek Parse List 3",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -2082,7 +2082,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "e3dfc8ea-ba06-4601-8da3-505fd67525f2",
+      "id": "aba6032d-38b2-4d0a-817e-2cb47d580e7c",
       "name": "DB — Log Parse Usage 3",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2107,7 +2107,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "f384db7a-4a6f-4938-b7ce-02fd0b01fc17",
+      "id": "9941e79e-1d01-4c35-ab6c-7bb8b21343ce",
       "name": "DB — Create Exam Set 3",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2132,7 +2132,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1f6880c7-27ce-436e-a0f4-9c1b2264cc68",
+      "id": "ba9536f9-140c-43a4-92cc-85c4d20f0b32",
       "name": "Run — After Create 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2145,7 +2145,7 @@
       }
     },
     {
-      "id": "8bcf3869-8911-4832-8a76-df5ba98fe7f9",
+      "id": "1c54c373-bf40-43dc-97d6-fc7d508588a1",
       "name": "DB — Attach Source 3",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2170,7 +2170,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "bdcbf87a-8216-453e-b7d7-a0ca7748474f",
+      "id": "59f71580-e1d0-430c-96b4-4b7cc0ba784d",
       "name": "Run — After Attach 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2183,7 +2183,7 @@
       }
     },
     {
-      "id": "3c98f5e5-0951-4263-a435-169167e5f79f",
+      "id": "c0af567d-4016-4056-a30d-2513fe8d22b0",
       "name": "DB — Confirm Exam Set 3",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2208,7 +2208,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "33841289-b3ec-4224-99e3-78ccf961b45a",
+      "id": "883cbbdf-5695-4bbf-88e5-d34568bdc0d4",
       "name": "Run — After Confirm 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2221,7 +2221,7 @@
       }
     },
     {
-      "id": "34a2538d-352c-4491-9edb-20402b7e70c5",
+      "id": "1d622a5e-103d-4c92-a1e5-dfb68c6740e9",
       "name": "DB — Cancel Exam 3",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2246,7 +2246,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "9fd7548a-20a7-4ea1-9835-c8d5c3aef2e6",
+      "id": "e82c10e8-4c65-491c-8b72-707c32795746",
       "name": "Run — After Cancel 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2259,7 +2259,7 @@
       }
     },
     {
-      "id": "2f37376e-8d39-40f7-89f1-6c095c633f8b",
+      "id": "1fb03723-e0f1-4b33-8dbf-642d65627a8c",
       "name": "Load — Exam Status 3",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2284,7 +2284,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "37343634-c7d4-4769-b618-48f3c59839e6",
+      "id": "e0b5b104-6c16-409f-b7e7-08097f13d6b7",
       "name": "Run — After Status 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2297,7 +2297,7 @@
       }
     },
     {
-      "id": "fa2b8a56-f2b4-4207-bcd9-e144708412ca",
+      "id": "f91fd8df-a174-4bf6-a4ba-e7a4276365fa",
       "name": "DB — Check Training Set 3",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2322,7 +2322,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "4b64a754-e846-461b-b9ed-228aeb1b52d8",
+      "id": "46675e15-1cd5-4ad8-bf38-2d14546a5925",
       "name": "Run — After Training 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2335,7 +2335,7 @@
       }
     },
     {
-      "id": "2d4ffa89-f07b-4ae0-9574-c3d58284e308",
+      "id": "ce51c173-005b-4c45-9c58-4402f9f233ba",
       "name": "Run — Skip Effect 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2348,7 +2348,7 @@
       }
     },
     {
-      "id": "370878df-5d86-4a09-9f64-745624c1ecb8",
+      "id": "2b8b9c12-a6ca-4ee5-a56b-1ef3877589a1",
       "name": "Run — Apply Effect Result 3",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2361,7 +2361,7 @@
       }
     },
     {
-      "id": "cd86ce04-8192-42b7-a95d-f75e0eb54aae",
+      "id": "cb6c8915-8f3f-474f-8365-6669b43d9f5d",
       "name": "IF — More Effects 3",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -2378,7 +2378,7 @@
           },
           "conditions": [
             {
-              "id": "3ddbdd13-56b7-495e-a8aa-80d44e220cc4",
+              "id": "8c58a73a-fef4-4151-bc3e-61600e49857a",
               "leftValue": "={{ ($json.effects || []).length > 0 }}",
               "rightValue": "",
               "operator": {
@@ -2393,7 +2393,7 @@
       }
     },
     {
-      "id": "fa0cc03b-569e-4df8-a314-a6a9a6a931f7",
+      "id": "224efe0b-b4ab-4e15-b2a2-33f4415ec3df",
       "name": "Run — Switch Effect 4",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -2413,7 +2413,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "41fb5e31-ba1e-46d8-a96a-5ddaa82d9a6a",
+                    "id": "f72721f0-15f1-41f6-a359-b414be5fde0a",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "probe_source",
                     "operator": {
@@ -2436,7 +2436,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0de8cf79-e690-4b04-9f98-d458268a8d65",
+                    "id": "036bdf97-2642-4356-90d2-e97d1666ea81",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "extract_text",
                     "operator": {
@@ -2459,7 +2459,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3de8866a-06a4-44e8-91c6-d37350f3c9bc",
+                    "id": "ada85697-4b71-4408-9bab-41f4a7f72cfa",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "parse_list",
                     "operator": {
@@ -2482,7 +2482,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7e2baf00-bfef-4283-9afc-84b6c2b33ffe",
+                    "id": "28d2f42b-b68e-436f-b375-d162ff5dade2",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "create_exam_set",
                     "operator": {
@@ -2505,7 +2505,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "8b99bab8-c72e-44db-903d-d67f985c3a16",
+                    "id": "8ed9ad6c-98c9-46c5-9829-78f8cd4d89cf",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "attach_source",
                     "operator": {
@@ -2528,7 +2528,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "bce89cea-f47a-4ef8-806a-efd83d47744c",
+                    "id": "2eb3ca78-31b9-44e8-b0ec-586ae8a5a94f",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "confirm_exam_set",
                     "operator": {
@@ -2551,7 +2551,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "be582ebb-9aeb-4562-a2a3-4d7ee4fb1f60",
+                    "id": "0d15689a-9da4-42d0-9caa-2a5186ea126a",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "cancel_exam",
                     "operator": {
@@ -2574,7 +2574,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "8702b419-a191-40ba-be10-03b39aecd741",
+                    "id": "a0db7021-dff7-42af-8b73-4606d522a0c9",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "show_exam_status",
                     "operator": {
@@ -2597,7 +2597,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d47bac21-eed7-4212-a427-3b9b6caa1915",
+                    "id": "606ddc5a-39e7-4759-9dc0-b0dc74149e0b",
                     "leftValue": "={{ $json.effects[0].type }}",
                     "rightValue": "start_training",
                     "operator": {
@@ -2619,7 +2619,7 @@
       }
     },
     {
-      "id": "79a02938-0f7d-4c35-90f9-ae0489a2f1d7",
+      "id": "6f3b8122-11e2-442a-85ce-1db46954bbf9",
       "name": "HTTP — Probe Source 4",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -2650,7 +2650,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "60ac085f-cf44-46e1-b5b5-722efbff73dd",
+      "id": "e8052275-601f-4bdf-b5bb-93beff1dbcde",
       "name": "Run — After Probe 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2663,7 +2663,7 @@
       }
     },
     {
-      "id": "51908e10-39a6-433d-86c4-075881c6a0ed",
+      "id": "4fb40535-c920-401c-acab-5a401533f704",
       "name": "HTTP — Extract Text 4",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -2694,7 +2694,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "b2ffb7ae-a1a1-4820-8e6e-20c987000cf7",
+      "id": "a30fb4e1-4512-4a09-b5b8-925de7efa110",
       "name": "Run — After Extract 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2707,7 +2707,7 @@
       }
     },
     {
-      "id": "c4e80b6c-2b56-4921-997f-7686c1d1025b",
+      "id": "c67f0850-4035-492d-8042-51475b22b87e",
       "name": "DB — Create Exam Set 4",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2732,7 +2732,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "f5e7ac72-5d56-4f99-a25a-63100bd41768",
+      "id": "cfd2df92-f547-484c-9f90-c8e3a03e4b95",
       "name": "Run — After Create 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2745,7 +2745,7 @@
       }
     },
     {
-      "id": "9c0fa1b6-9a04-449b-b031-f5db3de4294e",
+      "id": "3c01db41-90de-418a-adc4-8a4991489f97",
       "name": "DB — Attach Source 4",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2770,7 +2770,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "9cc487d6-51be-41d0-bb89-0e5f7900f049",
+      "id": "4ced9e36-ef02-4958-990e-3fa57756b43f",
       "name": "Run — After Attach 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2783,7 +2783,7 @@
       }
     },
     {
-      "id": "98092e59-a948-43e4-9a8a-189f6e50d581",
+      "id": "36a52da3-f1f6-4772-91fa-8cec63417a14",
       "name": "DB — Confirm Exam Set 4",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2808,7 +2808,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1759e28c-0765-448c-bd8a-68ba5ae82540",
+      "id": "e84e2f34-961b-4468-b135-29f79368b4ba",
       "name": "Run — After Confirm 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2821,7 +2821,7 @@
       }
     },
     {
-      "id": "68082eb9-346c-454d-8f83-4fd5c77a5ab6",
+      "id": "1c3e3de5-2e52-417d-b798-f6ec4707b1e2",
       "name": "DB — Cancel Exam 4",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2846,7 +2846,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "cb136578-b0c6-4aed-bb6e-e810d87cf424",
+      "id": "19955e92-5d97-43a8-b7a6-af9a937f0760",
       "name": "Run — After Cancel 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2859,7 +2859,7 @@
       }
     },
     {
-      "id": "bcbde300-8c73-49b4-b31c-1584039c5eda",
+      "id": "81acc55f-0957-4a10-9600-32d4648f76d9",
       "name": "Load — Exam Status 4",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2884,7 +2884,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "fa28c5dd-0b93-414c-b2a5-bf17baacf4be",
+      "id": "3a201572-d32d-467a-a322-59034eb14970",
       "name": "Run — After Status 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2897,7 +2897,7 @@
       }
     },
     {
-      "id": "39dcb500-8208-4bb1-a9b6-d47483bb8bda",
+      "id": "4cdcb3fc-6c80-4f98-85ec-7b136983a676",
       "name": "DB — Check Training Set 4",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2922,7 +2922,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1aa8c29c-0ce2-433b-b59e-72f95d82c0ca",
+      "id": "84831f45-39fa-4d18-906e-e82c12b6bb4e",
       "name": "Run — After Training 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2935,7 +2935,7 @@
       }
     },
     {
-      "id": "57493eef-6366-41b5-a94f-8922b51a5d87",
+      "id": "f0297884-dcca-4971-b473-7958be794366",
       "name": "Run — Skip Effect 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2948,7 +2948,7 @@
       }
     },
     {
-      "id": "c563bc2b-1df8-4c4c-94a6-cb3aed874af3",
+      "id": "63894d7b-d551-49f9-b877-e89f62bfdbdc",
       "name": "Run — Apply Effect Result 4",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2961,7 +2961,7 @@
       }
     },
     {
-      "id": "5faa0687-8caa-4de8-a75e-7bcec42177a6",
+      "id": "0590ae96-72e0-4662-af6f-12f65310fb42",
       "name": "Run — Final State",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2974,7 +2974,7 @@
       }
     },
     {
-      "id": "b3e0996f-5b01-4369-9ad2-056155925ae3",
+      "id": "063e7725-ac09-49c9-9024-688f7d32794e",
       "name": "DB — Upsert Session",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2999,7 +2999,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "57850aad-376e-4d98-8f3e-3df2b6591ba1",
+      "id": "0e3f1a6c-8932-4d4f-96c8-3f17f8028b32",
       "name": "Run — Collect Outgoing",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

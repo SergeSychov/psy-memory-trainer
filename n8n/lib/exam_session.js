@@ -256,8 +256,8 @@ function stopRow() {
 }
 
 function modeButton(state, item) {
-  if (effectiveMode(state, item) === MODES.CHOOSE) return { id: BTN.MODE_OWN, label: '✍ Своими словами' };
-  return hasMcq(item) ? { id: BTN.MODE_CHOOSE, label: '🔤 Варианты A–D' } : null;
+  if (effectiveMode(state, item) === MODES.CHOOSE) return { id: BTN.MODE_OWN, label: 'Ответить своими словами' };
+  return hasMcq(item) ? { id: BTN.MODE_CHOOSE, label: 'Выбрать ответ' } : null;
 }
 
 function questionMessage(state) {

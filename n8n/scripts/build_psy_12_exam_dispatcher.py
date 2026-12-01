@@ -18,7 +18,8 @@ Flow: cheap SQL "is there work" -> GET /health (whisper busy flag) -> claim ONE 
 
 One job per tick: the schedule drives progress (parse -> embed -> generate = three ticks plus run time).
 Credentials (names only): psy Supabase (psy_n8n), psy Whisper token, TelegramStudy, DeepSeek account.
-Env names read by the Code node (optional, no values in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL (default bge-m3).
+Env names read by the Code node (optional, no values in git): OLLAMA_BASE_URL
+(default http://ollama:11434), OLLAMA_EMBED_MODEL (default bge-m3, dim 1024).
 The builder never calls any API.
 
 Usage:
@@ -72,13 +73,16 @@ LIB_FILES = (
 
 INIT_JS = (
     r"""
-// Optional env (names only in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL. $env may be blocked by the instance:
-// then Ollama counts as "not configured" and the embed job takes the keyword fallback (still done).
-let ollamaBase = '';
+// Optional env (names only in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL.
+// Defaults: docker-network host `ollama` (not a secret) + bge-m3 / 1024.
+// $env may be blocked by the instance (n8n 2.x Code nodes): then the defaults below still apply.
+let ollamaBase = 'http://ollama:11434';
 let ollamaModel = 'bge-m3';
 try {
-  ollamaBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\/+$/, '');
-  ollamaModel = String($env.OLLAMA_EMBED_MODEL || '').trim() || 'bge-m3';
+  const envBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (envBase) ollamaBase = envBase;
+  const envModel = String($env.OLLAMA_EMBED_MODEL || '').trim();
+  if (envModel) ollamaModel = envModel;
 } catch (_e) {}
 const constants = {
   workflow_version: '__WF_VER__',

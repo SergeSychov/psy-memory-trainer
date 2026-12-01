@@ -1,0 +1,395 @@
+'use strict';
+
+// Synthetic data only (Фоо / Бар). No real course or exam content.
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { LIMITS } = require('./source_links');
+const { utf8Bytes } = require('./channel_core');
+const fsrs = require('../../fsrs/fsrs');
+const X = require('./exam_session');
+const T = require('./exam_training');
+const { helpText, welcomeText, CHAT_FILES_ENABLED } = require('./quiz_session');
+
+const NOW = Date.parse('2026-12-01T10:00:00Z');
+const TO = { channel: 'telegram', external_chat_id: '111' };
+
+function dbItem(n, extra) {
+  return {
+    item_id: `it-${n}`,
+    card_id: `card-${n}`,
+    ordinal: n,
+    question_text: `Что такое Фоо номер ${n}?`,
+    etalon: `Фоо ${n} — условное понятие.`,
+    bullets: JSON.stringify([`Признак один (${n})`, `Признак два (${n})`]),
+    choice_a: 'Неверный вариант раз',
+    choice_b: 'Верный вариант',
+    choice_c: 'Неверный вариант два',
+    choice_d: 'Неверный вариант три',
+    answer_key: 'B',
+    explanation_simple: 'Фоо — выдуманный термин.',
+    why_wrong: JSON.stringify({ A: 'Это про Бар.', C: 'Это про Баз.' }),
+    state: 0,
+    stability: null,
+    difficulty: null,
+    due: new Date(NOW).toISOString(),
+    last_review_at: null,
+    reps: 0,
+    lapses: 0,
+    ...extra,
+  };
+}
+
+const ITEMS = [dbItem(1), dbItem(2), dbItem(3)];
+
+function sessionRow(extra) {
+  return {
+    id: 'sess-1',
+    exam_set_id: 'set-1',
+    mode: 'choose',
+    status: 'active',
+    cursor: 0,
+    score_correct: 0,
+    score_total: 0,
+    check_answer_used: 0,
+    channel: 'telegram',
+    external_chat_id: '111',
+    last_callback_id: null,
+    started_at: new Date(NOW).toISOString(),
+    ...extra,
+  };
+}
+
+let seq = 0;
+function ev(kind, extra) {
+  seq += 1;
+  return { channel: 'telegram', external_user_id: '111', external_chat_id: '111', event_id: `e${seq}`, kind, ...extra };
+}
+
+const allText = (r) => (r.outgoing || []).map((m) => m.text).join('\n');
+const allButtons = (r) => (r.outgoing || []).flatMap((m) => (m.buttons || []).flat());
+
+function assertExamIds(r) {
+  for (const b of allButtons(r)) {
+    assert.ok(b.id.startsWith('exam:'), b.id);
+    assert.ok(utf8Bytes(b.id) <= 64, b.id);
+    assert.ok(utf8Bytes(b.id) <= LIMITS.button_id_max_bytes, b.id);
+    assert.ok(
+      !b.id.startsWith('new:') && !b.id.startsWith('ans:') && !b.id.startsWith('next:')
+        && !b.id.startsWith('course:') && !b.id.startsWith('lecture:')
+        && !b.id.startsWith('inv:') && !b.id.startsWith('page:'),
+      b.id,
+    );
+  }
+}
+
+// ------------------------------------------------------------ map / hydrate
+
+test('mapItem: choices, why_wrong → explanations, card fields', () => {
+  const it = T.mapItem(ITEMS[0]);
+  assert.equal(it.item_id, 'it-1');
+  assert.equal(it.correct_choice, 'B');
+  assert.equal(it.choices.B, 'Верный вариант');
+  assert.equal(it.explanations.A, 'Это про Бар.');
+  assert.deepEqual(it.bullets, ['Признак один (1)', 'Признак два (1)']);
+  assert.equal(it.card.state, 0);
+});
+
+test('hydrate / scratch round-trip preserves own_answer', () => {
+  const state = T.hydrateState(sessionRow({ status: 'awaiting_rating', cursor: 0 }), ITEMS, {
+    train: true,
+    own_answer: 'Фоо — это тест',
+    check_requested: false,
+    asked_at: new Date(NOW).toISOString(),
+    results: [],
+    stats: { answered: 0, choose_total: 0, choose_correct: 0, own_total: 0, own_again: 0 },
+  }, TO);
+  assert.equal(state.phase, 'etalon');
+  assert.equal(state.own_answer, 'Фоо — это тест');
+  const sc = T.scratchFromState(state);
+  assert.equal(sc.train, true);
+  assert.equal(sc.own_answer, 'Фоо — это тест');
+  assert.equal(T.isTrainScratch(sc), true);
+  assert.equal(T.isTrainScratch({ step: 'pick_course' }), false);
+});
+
+// ------------------------------------------------------------ A–D wiring
+
+test('A–D correct: explanation, applyQuiz Good, write_review, exam: callbacks ≤64', () => {
+  const started = T.runTurn({
+    op: 'start',
+    to: TO,
+    items: ITEMS,
+    start: { exam_set_id: 'set-1', title: 'Набор тест' },
+    fsrs,
+    now: NOW,
+  });
+  assert.ok(started.state);
+  assert.match(allText(started), /Вопрос 1/);
+  assertExamIds(started);
+  assert.equal(T.keyboardVariant(started.outgoing[1].buttons), 'ad');
+
+  const ans = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow(),
+    scratch: T.scratchFromState(started.state),
+    event: ev('button', { button_id: 'exam:ans:B:0' }),
+    fsrs,
+    now: NOW + 3000,
+    event_id: 'cb-1',
+  });
+  assert.match(allText(ans), /✅ Верно/);
+  assert.match(allText(ans), /Пояснение:/);
+  assert.doesNotMatch(allText(ans), /Почему не/);
+  assert.equal(ans.write_review, true);
+  assert.equal(ans.reviewRow.rating, 3);
+  assert.equal(ans.reviewRow.correct, true);
+  assert.ok(ans.cardPatch);
+  assert.equal(ans.cardPatch.state, fsrs.applyQuiz(fsrs.createCard(NOW), { correct: true }, NOW + 3000).card.state);
+  assert.equal(ans.persist.status, 'awaiting_next');
+  assertExamIds(ans);
+});
+
+test('A–D wrong: why_wrong for distractor + Again via applyQuiz', () => {
+  const started = T.runTurn({
+    op: 'start', to: TO, items: ITEMS, start: { exam_set_id: 'set-1' }, fsrs, now: NOW,
+  });
+  const ans = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow(),
+    scratch: T.scratchFromState(started.state),
+    event: ev('button', { button_id: 'exam:ans:A:0' }),
+    fsrs,
+    now: NOW + 1000,
+    event_id: 'cb-wrong',
+  });
+  assert.match(allText(ans), /❌ Неверно/);
+  assert.match(allText(ans), /Почему не A: Это про Бар/);
+  assert.equal(ans.reviewRow.rating, 1);
+  assert.equal(ans.reviewRow.chosen_choice, 'A');
+  const viaQuiz = fsrs.applyQuiz(fsrs.createCard(NOW), { correct: false }, NOW + 1000);
+  assert.equal(ans.cardPatch.lapses, viaQuiz.card.lapses);
+});
+
+// ------------------------------------------------------------ own words
+
+test('own words → etalon + bullets + rating 1–4; review uses FSRS review', () => {
+  const started = T.runTurn({
+    op: 'start',
+    to: TO,
+    items: ITEMS,
+    start: { exam_set_id: 'set-1', mode: 'own_words' },
+    fsrs,
+    now: NOW,
+  });
+  const submitted = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow({ mode: 'own_words' }),
+    scratch: T.scratchFromState(started.state),
+    event: ev('text', { text: 'Фоо — это условное понятие' }),
+    fsrs,
+    now: NOW + 2000,
+    event_id: 'txt-1',
+  });
+  assert.equal(submitted.state.phase, 'etalon');
+  assert.match(allText(submitted), /Эталон/);
+  assert.match(allText(submitted), /Признак один/);
+  assert.equal(T.keyboardVariant(submitted.outgoing[0].buttons), 'rate_check');
+  assert.ok(allButtons(submitted).some((b) => b.id.startsWith('exam:check')));
+
+  const rated = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow({ mode: 'own_words', status: 'awaiting_rating' }),
+    scratch: T.scratchFromState(submitted.state),
+    event: ev('button', { button_id: 'exam:rate:3:0' }),
+    fsrs,
+    now: NOW + 5000,
+    event_id: 'rate-3',
+  });
+  assert.equal(rated.write_review, true);
+  assert.equal(rated.reviewRow.rating, 3);
+  assert.equal(rated.reviewRow.chosen_choice, null);
+  assert.ok(rated.cardPatch);
+  assertExamIds(rated);
+});
+
+// ------------------------------------------------------------ check limit
+
+test('monthly check limit exhausted: etalon path keeps rating buttons, no LLM', () => {
+  const started = T.runTurn({
+    op: 'start',
+    to: TO,
+    items: ITEMS,
+    start: { exam_set_id: 'set-1', mode: 'own_words' },
+    now: NOW,
+  });
+  const submitted = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow({ mode: 'own_words' }),
+    scratch: T.scratchFromState(started.state),
+    event: ev('text', { text: 'не помню' }),
+    now: NOW + 1000,
+    event_id: 'txt-lim',
+  });
+  assert.match(allText(submitted), /Эталон/);
+
+  const blocked = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow({ mode: 'own_words', status: 'awaiting_rating' }),
+    scratch: T.scratchFromState(submitted.state),
+    event: ev('button', { button_id: 'exam:check:0' }),
+    check_remaining: 0,
+    spent_month_usd: 0,
+    now: NOW + 2000,
+    event_id: 'chk-0',
+  });
+  assert.equal(blocked.check_blocked, 'monthly_limit');
+  assert.match(allText(blocked), /Лимит проверок/);
+  assert.equal(blocked.check_llm, null);
+  assert.ok(allButtons(blocked).some((b) => b.id.startsWith('exam:rate:')));
+  assert.equal(blocked.write_review, false);
+});
+
+test('gateCheckAnswer + buildCheckPrompt / parseCheckVerdict (mocked LLM body)', () => {
+  assert.equal(T.gateCheckAnswer({ remaining: 0, sessionChecks: 0 }).allow, false);
+  assert.equal(T.gateCheckAnswer({ remaining: 3, sessionChecks: 0 }).allow, true);
+  assert.equal(T.CHECK_MONTHLY_LIMIT, 200);
+
+  const prompt = T.buildCheckPrompt({
+    item_id: 'it-1',
+    question: 'Что такое Фоо?',
+    etalon: 'Фоо — тест.',
+    bullets: ['один'],
+    own_answer: 'это тест',
+  });
+  assert.match(prompt.system, /эталоном/);
+  assert.equal(prompt.request_body.model, 'deepseek-flash');
+  assert.equal(prompt.request_body.thinking.type, 'disabled');
+
+  const verdict = T.parseCheckVerdict({
+    choices: [{ message: { content: '{"verdict":"partial","comment":"Почти","missing":["два"]}' } }],
+    usage: { prompt_tokens: 100, completion_tokens: 20, prompt_cache_hit_tokens: 10 },
+  }, { item_id: 'it-1' });
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.verdict, 'partial');
+  assert.deepEqual(verdict.missing, ['два']);
+
+  const usage = T.estimateCheckUsage({
+    model: 'deepseek-flash',
+    usage: { prompt_tokens: 100, completion_tokens: 20, prompt_cache_hit_tokens: 10 },
+  });
+  assert.equal(usage.prompt_tokens, 100);
+  assert.ok(usage.cost_usd > 0);
+  assert.equal(T.budgetAllows(0), true);
+  assert.equal(T.budgetAllows(4.1), false); // 80% of $5
+  assert.equal(T.budgetAllows(NaN), false);
+});
+
+// ------------------------------------------------------------ /stop + idempotency
+
+test('/stop finishes session without review write; duplicate callback is no-op', () => {
+  const started = T.runTurn({
+    op: 'start', to: TO, items: ITEMS, start: { exam_set_id: 'set-1' }, fsrs, now: NOW,
+  });
+  const stop = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow(),
+    scratch: T.scratchFromState(started.state),
+    event: ev('command', { command: 'stop' }),
+    fsrs,
+    now: NOW + 1000,
+    event_id: 'stop-1',
+  });
+  assert.equal(stop.state, null);
+  assert.equal(stop.finished, true);
+  assert.equal(stop.write_review, false);
+  assert.match(allText(stop), /остановлена|завершена/i);
+
+  const ans = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow(),
+    scratch: T.scratchFromState(started.state),
+    event: ev('button', { button_id: 'exam:ans:B:0' }),
+    fsrs,
+    now: NOW + 2000,
+    event_id: 'dup-1',
+  });
+  assert.equal(ans.write_review, true);
+  const dup = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow({ last_callback_id: 'dup-1', status: 'awaiting_next', score_total: 1, score_correct: 1 }),
+    scratch: T.scratchFromState(ans.state),
+    event: ev('button', { button_id: 'exam:ans:B:0' }),
+    fsrs,
+    now: NOW + 3000,
+    event_id: 'dup-1',
+  });
+  assert.equal(dup.duplicate, true);
+  assert.equal(dup.write_review, false);
+  assert.deepEqual(dup.outgoing, []);
+});
+
+// ------------------------------------------------------------ render / file refuse / quiz regress
+
+test('renderOutgoing escapes HTML, splitText, keyboard variants', () => {
+  const rows = [
+    [{ id: 'exam:ans:A:0', label: 'A' }, { id: 'exam:ans:B:0', label: 'B' }],
+    [{ id: 'exam:ans:C:0', label: 'C' }, { id: 'exam:ans:D:0', label: 'D' }],
+    [{ id: 'exam:mode:own', label: 'Своими словами' }, { id: 'exam:stop', label: 'Стоп' }],
+  ];
+  assert.equal(T.keyboardVariant(rows), 'ad');
+  assert.equal(T.keyboardVariant([[{ id: 'exam:stop', label: 'Стоп' }]]), 'cancel');
+  const rendered = T.renderOutgoing([
+    { to: TO, text: 'Смотри <b>тег</b> и длинный текст', buttons: rows },
+  ], '111');
+  assert.match(rendered[0].out_text, /&lt;b&gt;/);
+  assert.equal(rendered[0].keyboard_variant, 'ad');
+  assert.ok(rendered[0].keyboard.inline_keyboard);
+});
+
+test('chat files stay disabled; quiz/new help still mention /exam', () => {
+  assert.equal(CHAT_FILES_ENABLED, false);
+  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.match(T.T_MONTHLY.chatFileRefuse, /не принимаю/);
+  const help = helpText({ ownsCourses: true });
+  assert.match(help, /\/exam/);
+  assert.match(help, /\/quiz/);
+  assert.match(help, /\/new/);
+  assert.match(welcomeText({ isNew: false, ownsCourses: true }), /\/exam/);
+});
+
+test('training button ids parse only under exam: and stay within 64 bytes', () => {
+  for (const id of [
+    X.BTN.ans('A', 12),
+    X.BTN.rate(4, 99),
+    X.BTN.check(3),
+    X.BTN.next(0),
+    X.BTN.MODE_CHOOSE,
+    X.BTN.MODE_OWN,
+    X.BTN.STOP,
+  ]) {
+    assert.ok(id.startsWith('exam:'));
+    assert.ok(utf8Bytes(id) <= 64);
+    assert.ok(X.parseSessionButton(id));
+  }
+  assert.equal(X.parseSessionButton('ans:x:A'), null);
+  assert.equal(X.parseSessionButton('new:ok'), null);
+});

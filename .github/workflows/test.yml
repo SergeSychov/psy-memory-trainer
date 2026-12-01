@@ -28,6 +28,7 @@ jobs:
           n8n/lib/exam_parse.test.js
           n8n/lib/exam_intake.test.js
           n8n/lib/exam_session.test.js
+          n8n/lib/exam_training.test.js
 
   whisper:
     runs-on: ubuntu-latest

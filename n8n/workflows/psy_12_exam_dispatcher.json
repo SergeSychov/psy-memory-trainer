@@ -2,7 +2,7 @@
   "name": "psy_12_exam_dispatcher",
   "nodes": [
     {
-      "id": "2691fd3c-2119-4ab4-8dc2-3d843bc7119b",
+      "id": "ddfa12b5-100a-4f50-bc54-c4303d8a7153",
       "name": "NOTE — In",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "bbd792c5-c538-4499-be80-521dc179ec84",
+      "id": "9998a44c-1e35-4aee-bd95-dd0871f4e09c",
       "name": "NOTE — Claim",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -34,7 +34,7 @@
       }
     },
     {
-      "id": "a382c3f7-fe0f-4735-89af-706df66b758e",
+      "id": "d4d441e2-a72f-41df-be27-9966a1d59b66",
       "name": "NOTE — Steps",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -50,7 +50,7 @@
       }
     },
     {
-      "id": "7e7dd1a5-787a-4adb-a037-692765a4a6b6",
+      "id": "f761ec02-94b9-4fc0-a0c9-a448309b5f7a",
       "name": "NOTE — Finalize / Outbox",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -66,7 +66,7 @@
       }
     },
     {
-      "id": "c3f81132-fb60-4798-a966-0e5c8c0c33de",
+      "id": "794809f2-5dfb-4e86-9559-2f1e51b44b86",
       "name": "In — Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -86,7 +86,7 @@
       }
     },
     {
-      "id": "42976bea-705c-4b90-ae1d-5e26774a9c58",
+      "id": "5cc87857-108c-4727-8d34-d9015d7fcbde",
       "name": "Run — Init",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -95,11 +95,11 @@
         300
       ],
       "parameters": {
-        "jsCode": "// Optional env (names only in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL. $env may be blocked by the instance:\n// then Ollama counts as \"not configured\" and the embed job takes the keyword fallback (still done).\nlet ollamaBase = '';\nlet ollamaModel = 'bge-m3';\ntry {\n  ollamaBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\\/+$/, '');\n  ollamaModel = String($env.OLLAMA_EMBED_MODEL || '').trim() || 'bge-m3';\n} catch (_e) {}\nconst constants = {\n  workflow_version: 'psy_12_exam_dispatcher_v1',\n  workflow_name: 'psy_12_exam_dispatcher',\n  whisper_base: 'http://psy-whisper:8080',\n  llm_model: 'deepseek-flash',\n  thinking: { type: 'disabled' },\n  prices_usd_per_1m: { tier: 'peak', miss: 0.3, hit: 0.006, out: 1.2 },\n  chars_per_token: 2,\n  monthly_budget_usd: 5,\n  stop_ratio: 0.8,\n  // Per exam set: hard cap on LLM spend (also passed to confirm_exam_set by psy_11).\n  set_cap_usd: 0.2,\n  max_output_tokens_item: 900,\n  est_output_tokens_item: 450,\n  temperature: 0.2,\n  top_k: 3,\n  // Knowledge base chunking / embeddings (bge-m3 = 1024 dims, migration 0010).\n  chunk_chars: 800,\n  chunk_overlap_chars: 100,\n  max_chunks: 1500,\n  embed_dim: 1024,\n  ollama_base: ollamaBase,\n  ollama_embed_model: ollamaModel,\n  // Coverage: cosine score (embedding path) or ts_rank (keyword path) that counts as \"strong\".\n  strong_cosine: 0.55,\n  strong_ts_rank: 0.05,\n  prompt_versions: { generate: 'exam_gen_v1' },\n};\nreturn [{ json: { constants } }];"
+        "jsCode": "// Optional env (names only in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL.\n// Defaults: docker-network host `ollama` (not a secret) + bge-m3 / 1024.\n// $env may be blocked by the instance (n8n 2.x Code nodes): then the defaults below still apply.\nlet ollamaBase = 'http://ollama:11434';\nlet ollamaModel = 'bge-m3';\ntry {\n  const envBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\\/+$/, '');\n  if (envBase) ollamaBase = envBase;\n  const envModel = String($env.OLLAMA_EMBED_MODEL || '').trim();\n  if (envModel) ollamaModel = envModel;\n} catch (_e) {}\nconst constants = {\n  workflow_version: 'psy_12_exam_dispatcher_v1',\n  workflow_name: 'psy_12_exam_dispatcher',\n  whisper_base: 'http://psy-whisper:8080',\n  llm_model: 'deepseek-flash',\n  thinking: { type: 'disabled' },\n  prices_usd_per_1m: { tier: 'peak', miss: 0.3, hit: 0.006, out: 1.2 },\n  chars_per_token: 2,\n  monthly_budget_usd: 5,\n  stop_ratio: 0.8,\n  // Per exam set: hard cap on LLM spend (also passed to confirm_exam_set by psy_11).\n  set_cap_usd: 0.2,\n  max_output_tokens_item: 900,\n  est_output_tokens_item: 450,\n  temperature: 0.2,\n  top_k: 3,\n  // Knowledge base chunking / embeddings (bge-m3 = 1024 dims, migration 0010).\n  chunk_chars: 800,\n  chunk_overlap_chars: 100,\n  max_chunks: 1500,\n  embed_dim: 1024,\n  ollama_base: ollamaBase,\n  ollama_embed_model: ollamaModel,\n  // Coverage: cosine score (embedding path) or ts_rank (keyword path) that counts as \"strong\".\n  strong_cosine: 0.55,\n  strong_ts_rank: 0.05,\n  prompt_versions: { generate: 'exam_gen_v1' },\n};\nreturn [{ json: { constants } }];"
       }
     },
     {
-      "id": "96b1a3f7-97d7-4fcb-a828-2d79e062857c",
+      "id": "1fd79abc-9c04-4de8-8b26-ff2c104329db",
       "name": "DB — Has Exam Work",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -122,7 +122,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "35b1c6fb-b31d-46c3-837a-9c418e5805cb",
+      "id": "8742a2ef-9963-4a43-b6dc-6991710699b9",
       "name": "IF — Has Work",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -139,7 +139,7 @@
           },
           "conditions": [
             {
-              "id": "e44455cd-47b4-4e65-956c-0cc4e9767cc9",
+              "id": "674690f2-3f62-40e8-96e5-7f8e8fe2a9b0",
               "leftValue": "={{ $json.has_work === true || $json.has_work === 'true' }}",
               "rightValue": "",
               "operator": {
@@ -154,7 +154,7 @@
       }
     },
     {
-      "id": "b966dc3e-bcc9-4039-a4f9-fffd7ee591bf",
+      "id": "7daa6546-9030-4783-9ca2-60fc063a75ec",
       "name": "HTTP — Whisper Health",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -175,7 +175,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "6dadb9f5-5ec6-485e-bd5a-4fb227e60d53",
+      "id": "553f6aae-a856-419a-9709-1316e8c5dd8a",
       "name": "Run — Health Flags",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -188,7 +188,7 @@
       }
     },
     {
-      "id": "dfec6494-1ebd-4e6c-9ebe-c29bd87154ec",
+      "id": "4e968b3c-e1ac-4944-a5c9-23d4403d9e0b",
       "name": "DB — Claim Job",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -213,7 +213,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "2e43e73e-20d1-4eaf-a83e-b5b2865d4b90",
+      "id": "7a2efe3d-07d4-48b7-b526-ca0ab12abdc8",
       "name": "IF — Has Job",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -230,7 +230,7 @@
           },
           "conditions": [
             {
-              "id": "22f50498-f651-408c-8c8a-4d8af215aaa6",
+              "id": "862b9499-48ae-4c4c-81c5-c2cff06ae433",
               "leftValue": "={{ !!$json.job_id }}",
               "rightValue": "",
               "operator": {
@@ -245,7 +245,7 @@
       }
     },
     {
-      "id": "f54034ac-abe6-474e-9bab-7a9808214138",
+      "id": "a7e415c3-cd2f-4996-893f-ae012c38eac4",
       "name": "Run — Switch Step",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -265,7 +265,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3c33d481-eae0-4ca4-8021-be52230a9ba1",
+                    "id": "5fa518c9-1f10-4ef2-9c00-899319c475b3",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "parse",
                     "operator": {
@@ -288,7 +288,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d8c23176-10fd-4041-92a2-a195c8ff4056",
+                    "id": "d9733ca5-1c29-4a96-9b38-2dddb2d8376d",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "embed",
                     "operator": {
@@ -311,7 +311,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "aa29ff62-aa6c-4068-9732-4d59d07138b9",
+                    "id": "4a198e01-c1cb-4eb1-a159-b01e3c9b43f0",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "generate",
                     "operator": {
@@ -333,7 +333,7 @@
       }
     },
     {
-      "id": "9da5a63d-b4b2-4f69-965b-76c54975d32f",
+      "id": "6d9d162b-62a9-4115-99d6-d97166d1b7c7",
       "name": "DB — Parse Seed Sources",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -358,7 +358,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "f5a64ea6-3224-405c-854f-2e8a82674f0a",
+      "id": "4897591d-94c5-4846-a105-af3b73926c1b",
       "name": "DB — Parse Load Sources",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -383,7 +383,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "cea8727b-34f5-4a43-9cf3-e531dde7dcb5",
+      "id": "3b6056df-291e-474b-8e66-3760d3263c1c",
       "name": "Run — Parse Split",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -396,7 +396,7 @@
       }
     },
     {
-      "id": "71161101-7de0-459e-bc3e-f9884d136ab8",
+      "id": "cb511c51-de7c-4856-bac3-d25859228dbf",
       "name": "IF — Parse Needs Fetch",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -413,7 +413,7 @@
           },
           "conditions": [
             {
-              "id": "b4618721-7654-42a7-a01b-7f70bda7e1f2",
+              "id": "05493782-3aa6-41a0-ab63-86477718610d",
               "leftValue": "={{ $json.no_fetch === false }}",
               "rightValue": "",
               "operator": {
@@ -428,7 +428,7 @@
       }
     },
     {
-      "id": "580b62d2-22e4-45d4-8807-ae312b9f07b1",
+      "id": "fc8416a9-1310-4d9c-9d8c-b9581fc366cb",
       "name": "HTTP — Extract Extra Text",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -458,7 +458,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "40f9b86b-67dc-42a4-a46f-d3da0f141929",
+      "id": "d323351c-bc51-404a-a58b-f7b746256603",
       "name": "Run — Parse Chunk",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -471,7 +471,7 @@
       }
     },
     {
-      "id": "8e87b4ff-7a94-4094-add5-011cd5bf3b34",
+      "id": "07f54dbb-47f6-418a-b4fc-75161ba91d06",
       "name": "DB — Insert Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -496,7 +496,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "ddda4d60-a03d-48ce-84ca-a0f228d1cd64",
+      "id": "13b161ca-f483-4fa3-9221-949201169a79",
       "name": "Run — Parse Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -509,7 +509,7 @@
       }
     },
     {
-      "id": "2143943b-e1a5-44e6-aade-8a5d7f6806f8",
+      "id": "d305c2de-2d12-4aaa-abf3-5fec141cb559",
       "name": "DB — Embed Load Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -534,7 +534,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "07d26ba9-699a-4f0e-b8aa-f8445a6ca055",
+      "id": "99a3119d-e9d0-46cb-8809-bc99f4af9dea",
       "name": "Run — Embed Prepare",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -547,7 +547,7 @@
       }
     },
     {
-      "id": "decb0a86-bca6-4b60-8f88-f4c174d9adbd",
+      "id": "90eaa250-4f58-48e2-ac66-e032f6ab9a52",
       "name": "IF — Embed Can Call",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -564,7 +564,7 @@
           },
           "conditions": [
             {
-              "id": "0594b1cb-5717-43f7-a595-db00d3abca9a",
+              "id": "1b072a56-746a-4dc6-8b1f-4a8515884282",
               "leftValue": "={{ $json.embed_skip === false }}",
               "rightValue": "",
               "operator": {
@@ -579,7 +579,7 @@
       }
     },
     {
-      "id": "ec7418fb-151c-4f95-ac17-9da09fed9911",
+      "id": "1abd5331-0aa9-4d4d-aa42-5cde4caea045",
       "name": "HTTP — Ollama Embeddings",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -602,7 +602,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "63e765a7-8f7f-4383-9eea-ac3ab852e238",
+      "id": "bfb15c85-dca4-4181-bef9-e234b90d98d6",
       "name": "Run — Embed Collect",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -615,7 +615,7 @@
       }
     },
     {
-      "id": "5dae0d8a-c734-4fb3-95dd-c0a734a82cf1",
+      "id": "209b356c-0629-4bca-996b-d48712ed3264",
       "name": "DB — Save Embeddings",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -640,7 +640,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "49c5918a-659f-4047-8f0f-b608a171204b",
+      "id": "6707d903-212e-4a93-a1a9-84bf1d7f34f8",
       "name": "Run — Embed Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -653,7 +653,7 @@
       }
     },
     {
-      "id": "33291f0b-f2f9-427d-b854-4e3f2fd99bf3",
+      "id": "60627b07-03e9-4a20-8246-1adb7a994c81",
       "name": "DB — Gen Load Items",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -678,7 +678,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "a0e63fb0-18a9-447c-b392-408aaae0cd00",
+      "id": "0864f3d8-b731-4204-ab80-669d7ed95356",
       "name": "Run — Gen Plan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -691,7 +691,7 @@
       }
     },
     {
-      "id": "26075ad0-457e-4ab4-b2a2-171966c51b8b",
+      "id": "762c397f-a410-45dd-993b-2da0e674ab9a",
       "name": "IF — Gen Has Items",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -708,7 +708,7 @@
           },
           "conditions": [
             {
-              "id": "f17b0e45-809b-492c-a560-fe6a7295836c",
+              "id": "e04e0d86-6b52-4bb8-8f02-e703fcbccfec",
               "leftValue": "={{ !!$json.item_id }}",
               "rightValue": "",
               "operator": {
@@ -723,7 +723,7 @@
       }
     },
     {
-      "id": "5b94a124-405a-4dd5-b76e-54e79f96579e",
+      "id": "a51d45e2-c7d7-411e-b6cb-b4ad95a7ab35",
       "name": "IF — Gen Use Embed",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -740,7 +740,7 @@
           },
           "conditions": [
             {
-              "id": "18b794cb-87d1-4e25-863a-8f0c48e68946",
+              "id": "8f03fcf8-d20b-482f-98ac-113fd1333fca",
               "leftValue": "={{ $json.use_embed === true }}",
               "rightValue": "",
               "operator": {
@@ -755,7 +755,7 @@
       }
     },
     {
-      "id": "bfd9964e-0161-4ec0-aeac-c164e09b0867",
+      "id": "eaf27cd3-0622-42ac-90c1-b2c230588c20",
       "name": "HTTP — Ollama Query Embedding",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -778,7 +778,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b2b1c13a-11a4-4ce8-b9ac-253234e25922",
+      "id": "88dcd331-f6fb-4ec7-bb3a-a5902201dce3",
       "name": "Run — Gen Attach Embedding",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -791,7 +791,7 @@
       }
     },
     {
-      "id": "5cc932a6-0015-4a87-98c8-071effe50f24",
+      "id": "aed96154-5827-4d9e-bee6-7dc59a8f3c81",
       "name": "DB — Gen Match Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -816,7 +816,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1c4d9708-a98a-4e23-9444-555d6d1f342c",
+      "id": "1e8adb16-f305-4179-81b8-54ca40292b21",
       "name": "Run — Gen Build Request",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -829,7 +829,7 @@
       }
     },
     {
-      "id": "22f27001-95ae-44ff-b91b-56e17b9d1408",
+      "id": "fb0e582a-d3cf-4fe1-9d07-93c5cbc67f0f",
       "name": "IF — Gen Gate OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -846,7 +846,7 @@
           },
           "conditions": [
             {
-              "id": "15b52bed-b7ef-40ae-9bd2-12dbe2e78973",
+              "id": "f1ccc4d1-2826-4c56-b355-dd491b5d4e21",
               "leftValue": "={{ !$json.gate_fail }}",
               "rightValue": "",
               "operator": {
@@ -861,7 +861,7 @@
       }
     },
     {
-      "id": "88514605-15c6-4fd9-8eca-114dbf9efb05",
+      "id": "092acbcc-39ef-48f5-8b91-6e59203f13a7",
       "name": "HTTP — DeepSeek Generate",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -891,7 +891,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "123e3435-07e9-4186-87b4-3445d8a48cc5",
+      "id": "ec47a5b4-7fc2-4949-8783-6ad9a2a73d6c",
       "name": "Run — Gen Parse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -904,7 +904,7 @@
       }
     },
     {
-      "id": "b537d337-cc8f-48dc-850d-5c6a3c51ddc2",
+      "id": "a7596874-a315-44b2-a7d3-619abf3a49bc",
       "name": "DB — Gen Save Item",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -929,7 +929,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "0c2842b6-07ec-44a4-a447-c00d8cc7806f",
+      "id": "36100590-de5f-4230-a99c-8bec4fb8b4a7",
       "name": "Run — Gen Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -942,7 +942,7 @@
       }
     },
     {
-      "id": "cbeea09c-7d06-4a62-a65f-c81e3797d099",
+      "id": "bae7d97d-b216-479e-9f23-a71daa11f64d",
       "name": "Run — Unknown Step",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -955,7 +955,7 @@
       }
     },
     {
-      "id": "2d0ed483-59ae-4535-8869-d2fb0ee288ca",
+      "id": "914b7033-89c8-4b1f-9daf-e36cf0afe64d",
       "name": "IF — Job OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -972,7 +972,7 @@
           },
           "conditions": [
             {
-              "id": "3f0b9d39-6731-42fe-9595-47ba2877fa14",
+              "id": "55066bc7-d88f-461a-af77-58189b4adcf7",
               "leftValue": "={{ $json.ok === true }}",
               "rightValue": "",
               "operator": {
@@ -987,7 +987,7 @@
       }
     },
     {
-      "id": "a95ea71f-241e-481a-bcf2-9fb07a0f105d",
+      "id": "0015b158-ea7e-441b-be7c-1bf9851b8c23",
       "name": "DB — Job Done",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1012,7 +1012,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "3e8a98cb-4455-419e-ac19-795e24841304",
+      "id": "90338542-68b1-479b-b67a-cb1de6822daa",
       "name": "DB — Job Fail",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1037,7 +1037,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1c115445-903d-4f94-994a-1e93f1aeed67",
+      "id": "aac28934-7f8d-4904-b4ea-dc904ac50545",
       "name": "DB — Expire Stale Jobs",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1060,7 +1060,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "094f470d-1662-430f-ad71-84bac4e5d408",
+      "id": "6a3b390f-187c-4982-a392-6e45d9eca1a5",
       "name": "DB — Finalize Sets",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1083,7 +1083,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "f65d1c6c-8efb-4724-aee9-888e9687ffe0",
+      "id": "95834f68-cfae-4937-8808-52d3b6178087",
       "name": "DB — Fail Sets",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1106,7 +1106,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "998e8a65-d328-4c9e-87e6-eab8033fcacf",
+      "id": "71d7f443-165a-4caa-8796-8c845aab1415",
       "name": "Load — Exam Outbox Queued",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1128,7 +1128,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "fe3a6960-c495-4ecc-95ee-14f780068348",
+      "id": "8705f2d7-6ee9-4663-b6a7-cb530e546dbb",
       "name": "Run — Render Notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1141,7 +1141,7 @@
       }
     },
     {
-      "id": "1a5b1fc4-41ba-4fae-a4aa-403731a6a8a4",
+      "id": "5ba44de2-6953-4a7f-bfed-9b1af34a2bce",
       "name": "IF — Is Skip",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1158,7 +1158,7 @@
           },
           "conditions": [
             {
-              "id": "36466511-eb09-44c1-80a0-966dfc47cf5a",
+              "id": "c9757fc6-4062-4fe7-9e2b-a005c77c8177",
               "leftValue": "={{ $json.skip === true }}",
               "rightValue": "",
               "operator": {
@@ -1173,7 +1173,7 @@
       }
     },
     {
-      "id": "0bba6eeb-ea07-4d99-bb18-22474eea19f5",
+      "id": "949ad55c-5fa8-4948-9ade-e13abd614d94",
       "name": "IF — Render OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1190,7 +1190,7 @@
           },
           "conditions": [
             {
-              "id": "c3c5cd0e-c836-4d70-95e7-16f34ec75b5c",
+              "id": "8c9dd407-6f07-4546-91bd-5c504c492ee9",
               "leftValue": "={{ !$json.render_error }}",
               "rightValue": "",
               "operator": {
@@ -1205,7 +1205,7 @@
       }
     },
     {
-      "id": "1ec75c05-1ded-4429-bfc6-2eb0e428b4dd",
+      "id": "6fafa5c9-6ab5-4523-b8d7-b4be2800f519",
       "name": "Out — Telegram Send",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1233,7 +1233,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "233da29d-5d70-43c5-92a2-5337147dca59",
+      "id": "65edef25-f48b-4d98-ac74-38214bce1c14",
       "name": "IF — Sent OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1250,7 +1250,7 @@
           },
           "conditions": [
             {
-              "id": "74fadea2-5fb3-4510-9f73-836b1a0f9734",
+              "id": "93c54aee-b4d7-4395-bfce-60b9e92ad3e2",
               "leftValue": "={{ !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -1265,7 +1265,7 @@
       }
     },
     {
-      "id": "fa9b1da0-441f-4f75-8b00-33462429d376",
+      "id": "686307c3-cf07-4441-93c0-b6bc3f750d0d",
       "name": "DB — Mark Sent",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1289,7 +1289,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "5497051f-27d7-436e-8b7e-18533080ff1b",
+      "id": "9f0d8872-b2e2-4dfc-bcd5-cacadfcede2c",
       "name": "DB — Mark Skipped",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1313,7 +1313,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1fee50d1-14dc-4822-bc53-ffdb0ddc8256",
+      "id": "acc16724-8f65-439a-a9bd-55717088bcd3",
       "name": "DB — Mark Failed",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
