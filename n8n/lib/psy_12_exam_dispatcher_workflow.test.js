@@ -26,16 +26,22 @@ function nodeByName(wf, name) {
   return n;
 }
 
-test('psy_12: extra files go to whisper extract-text one at a time (single-slot, 409 busy otherwise)', () => {
+test('psy_12: extra files go to whisper extract-text one at a time through a Loop (2 slots, 409 busy beyond)', () => {
   const wf = loadWf();
   const n = nodeByName(wf, 'HTTP — Extract Extra Text');
   assert.match(n.parameters.url, /\/source\/extract-text$/);
-  const batch = n.parameters.options && n.parameters.options.batching && n.parameters.options.batching.batch;
-  assert.ok(batch, 'batching is set');
-  assert.equal(batch.batchSize, 1);
-  assert.ok(Number(batch.batchInterval) >= 0);
   // a failed file is still skipped, not fatal for the job
   assert.ok(n.onError === 'continueRegularOutput' || n.continueOnFail === true);
+  const loop = nodeByName(wf, 'Run — Loop Extra Files');
+  assert.equal(loop.type, 'n8n-nodes-base.splitInBatches');
+  assert.equal(loop.parameters.batchSize, 1);
+  const out = (src, i) => ((wf.connections[src] || {}).main || [])[i] || [];
+  const to = (src, i) => out(src, i).map((c) => c.node);
+  assert.deepEqual(to('IF — Parse Needs Fetch', 0), ['Run — Loop Extra Files']);
+  assert.deepEqual(to('IF — Parse Needs Fetch', 1), ['Run — Parse Chunk']);
+  assert.deepEqual(to('Run — Loop Extra Files', 0), ['Run — Parse Chunk']);
+  assert.deepEqual(to('Run — Loop Extra Files', 1), ['HTTP — Extract Extra Text']);
+  assert.deepEqual(to('HTTP — Extract Extra Text', 0), ['Run — Loop Extra Files']);
 });
 
 test('psy_12: busy whisper holds parse as well as embed', () => {

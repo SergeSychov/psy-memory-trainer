@@ -1033,9 +1033,18 @@ def build() -> tuple[str, list, dict]:
             always=False,
         )
     )
-    # whisper serves one document at a time (409 busy otherwise): one extra file per request, in order.
-    extract = next(n for n in nodes if n["name"] == "HTTP — Extract Extra Text")
-    extract["parameters"]["options"]["batching"] = {"batch": {"batchSize": 1, "batchInterval": 500}}
+    # whisper extract-text has 2 slots (409 busy beyond that) and the HTTP node fires items without
+    # waiting for the previous one: a Loop (batch 1) sends the next file only after the previous answer.
+    add(
+        {
+            "id": nid(),
+            "name": "Run — Loop Extra Files",
+            "type": "n8n-nodes-base.splitInBatches",
+            "typeVersion": 3,
+            "position": [3040, -300],
+            "parameters": {"batchSize": 1, "options": {}},
+        }
+    )
     add(code("Run — Parse Chunk", PARSE_CHUNK_JS, 3400, -120))
     add(harden(pg("DB — Insert Chunks", INSERT_CHUNKS_SQL, 3640, -120, "={{ [ $json.exam_set_id, $json.chunks_json ] }}")))
     add(code("Run — Parse Finish", PARSE_FINISH_JS, 3880, -120))
@@ -1043,9 +1052,11 @@ def build() -> tuple[str, list, dict]:
     link(conn, "DB — Parse Seed Sources", "DB — Parse Load Sources")
     link(conn, "DB — Parse Load Sources", "Run — Parse Split")
     link(conn, "Run — Parse Split", "IF — Parse Needs Fetch")
-    link(conn, "IF — Parse Needs Fetch", "HTTP — Extract Extra Text", 0)
+    link(conn, "IF — Parse Needs Fetch", "Run — Loop Extra Files", 0)
     link(conn, "IF — Parse Needs Fetch", "Run — Parse Chunk", 1)
-    link(conn, "HTTP — Extract Extra Text", "Run — Parse Chunk")
+    link(conn, "Run — Loop Extra Files", "Run — Parse Chunk", 0)  # done: all answers, in split order
+    link(conn, "Run — Loop Extra Files", "HTTP — Extract Extra Text", 1)  # loop: one file
+    link(conn, "HTTP — Extract Extra Text", "Run — Loop Extra Files")
     link(conn, "Run — Parse Chunk", "DB — Insert Chunks")
     link(conn, "DB — Insert Chunks", "Run — Parse Finish")
 
