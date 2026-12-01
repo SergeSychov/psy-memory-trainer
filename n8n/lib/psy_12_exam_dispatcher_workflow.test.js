@@ -44,6 +44,24 @@ test('psy_12: extra files go to whisper extract-text one at a time through a Loo
   assert.deepEqual(to('HTTP — Extract Extra Text', 0), ['Run — Loop Extra Files']);
 });
 
+test('psy_12: Ollama embeddings (chunks and questions) are sent one by one through Loops', () => {
+  const wf = loadWf();
+  const to = (src, i) => ((((wf.connections[src] || {}).main || [])[i]) || []).map((c) => c.node);
+  for (const [gate, loop, httpNode, next] of [
+    ['IF — Embed Can Call', 'Run — Loop Chunk Embeddings', 'HTTP — Ollama Embeddings', 'Run — Embed Collect'],
+    ['IF — Gen Use Embed', 'Run — Loop Query Embeddings', 'HTTP — Ollama Query Embedding', 'Run — Gen Attach Embedding'],
+  ]) {
+    const l = nodeByName(wf, loop);
+    assert.equal(l.type, 'n8n-nodes-base.splitInBatches');
+    assert.equal(l.parameters.batchSize, 1);
+    assert.deepEqual(to(gate, 0), [loop]);
+    assert.deepEqual(to(gate, 1), [next]);
+    assert.deepEqual(to(loop, 0), [next]);
+    assert.deepEqual(to(loop, 1), [httpNode]);
+    assert.deepEqual(to(httpNode, 0), [loop]);
+  }
+});
+
 test('psy_12: busy whisper holds parse as well as embed', () => {
   const wf = loadWf();
   const claim = nodeByName(wf, 'DB — Claim Job');

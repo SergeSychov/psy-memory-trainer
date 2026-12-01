@@ -907,6 +907,18 @@ WHERE id = $1::uuid AND status = 'queued'
 RETURNING id, status, attempts"""
 
 
+def loop_one(name: str, x: int, y: int) -> dict:
+    """splitInBatches v3, batch 1: output 0 = done (all answers, input order), output 1 = one item."""
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.splitInBatches",
+        "typeVersion": 3,
+        "position": [x, y],
+        "parameters": {"batchSize": 1, "options": {}},
+    }
+
+
 def build() -> tuple[str, list, dict]:
     libs = js_check_placeholders(
         embed_libs(LIB_FILES, {"exam_intake": ("renderExamNotification",)}), "libs"
@@ -1035,16 +1047,7 @@ def build() -> tuple[str, list, dict]:
     )
     # whisper extract-text has 2 slots (409 busy beyond that) and the HTTP node fires items without
     # waiting for the previous one: a Loop (batch 1) sends the next file only after the previous answer.
-    add(
-        {
-            "id": nid(),
-            "name": "Run — Loop Extra Files",
-            "type": "n8n-nodes-base.splitInBatches",
-            "typeVersion": 3,
-            "position": [3040, -300],
-            "parameters": {"batchSize": 1, "options": {}},
-        }
-    )
+    add(loop_one("Run — Loop Extra Files", 3040, -300))
     add(code("Run — Parse Chunk", PARSE_CHUNK_JS, 3400, -120))
     add(harden(pg("DB — Insert Chunks", INSERT_CHUNKS_SQL, 3640, -120, "={{ [ $json.exam_set_id, $json.chunks_json ] }}")))
     add(code("Run — Parse Finish", PARSE_FINISH_JS, 3880, -120))
@@ -1078,15 +1081,19 @@ def build() -> tuple[str, list, dict]:
             always=False,
         )
     )
+    # Ollama runs one embedding at a time on the CPU: parallel requests queue up and hit the 60 s timeout.
+    add(loop_one("Run — Loop Chunk Embeddings", 2800, 240))
     add(code("Run — Embed Collect", EMBED_COLLECT_JS, 3160, 360))
     add(harden(pg("DB — Save Embeddings", SAVE_EMBEDDINGS_SQL, 3400, 360, f"={{{{ [ {cid}, $json.rows_json ] }}}}")))
     add(code("Run — Embed Finish", EMBED_FINISH_JS, 3640, 360))
     link(conn, "Run — Switch Step", "DB — Embed Load Chunks", 1)
     link(conn, "DB — Embed Load Chunks", "Run — Embed Prepare")
     link(conn, "Run — Embed Prepare", "IF — Embed Can Call")
-    link(conn, "IF — Embed Can Call", "HTTP — Ollama Embeddings", 0)
+    link(conn, "IF — Embed Can Call", "Run — Loop Chunk Embeddings", 0)
     link(conn, "IF — Embed Can Call", "Run — Embed Collect", 1)
-    link(conn, "HTTP — Ollama Embeddings", "Run — Embed Collect")
+    link(conn, "Run — Loop Chunk Embeddings", "Run — Embed Collect", 0)
+    link(conn, "Run — Loop Chunk Embeddings", "HTTP — Ollama Embeddings", 1)
+    link(conn, "HTTP — Ollama Embeddings", "Run — Loop Chunk Embeddings")
     link(conn, "Run — Embed Collect", "DB — Save Embeddings")
     link(conn, "DB — Save Embeddings", "Run — Embed Finish")
 
@@ -1109,6 +1116,7 @@ def build() -> tuple[str, list, dict]:
             always=False,
         )
     )
+    add(loop_one("Run — Loop Query Embeddings", 3040, 540))
     add(code("Run — Gen Attach Embedding", GEN_ATTACH_EMBEDDING_JS, 3400, 660))
     add(
         harden(
@@ -1139,9 +1147,11 @@ def build() -> tuple[str, list, dict]:
     link(conn, "Run — Gen Plan", "IF — Gen Has Items")
     link(conn, "IF — Gen Has Items", "IF — Gen Use Embed", 0)
     link(conn, "IF — Gen Has Items", "Run — Gen Finish", 1)  # gate_fail (no KB) / nothing to generate
-    link(conn, "IF — Gen Use Embed", "HTTP — Ollama Query Embedding", 0)
+    link(conn, "IF — Gen Use Embed", "Run — Loop Query Embeddings", 0)
     link(conn, "IF — Gen Use Embed", "Run — Gen Attach Embedding", 1)
-    link(conn, "HTTP — Ollama Query Embedding", "Run — Gen Attach Embedding")
+    link(conn, "Run — Loop Query Embeddings", "Run — Gen Attach Embedding", 0)
+    link(conn, "Run — Loop Query Embeddings", "HTTP — Ollama Query Embedding", 1)
+    link(conn, "HTTP — Ollama Query Embedding", "Run — Loop Query Embeddings")
     link(conn, "Run — Gen Attach Embedding", "DB — Gen Match Chunks")
     link(conn, "DB — Gen Match Chunks", "Run — Gen Build Request")
     link(conn, "Run — Gen Build Request", "IF — Gen Gate OK")
