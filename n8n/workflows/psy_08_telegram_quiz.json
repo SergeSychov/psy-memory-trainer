@@ -2,7 +2,7 @@
   "name": "psy_08_telegram_quiz",
   "nodes": [
     {
-      "id": "32aefd9e-0b1d-467f-af0c-0468150694ae",
+      "id": "a2f1a25c-6f53-4193-868a-38947ba6f150",
       "name": "NOTE — Quiz",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "7b31d3a8-0dcd-477e-afe6-cef71647f638",
+      "id": "0acd09ab-02ce-40b2-8e78-431bf734223b",
       "name": "In — Telegram",
       "type": "n8n-nodes-base.telegramTrigger",
       "typeVersion": 1.2,
@@ -41,7 +41,7 @@
       }
     },
     {
-      "id": "ad1a8a36-50d8-4dc7-81b3-e94df5151108",
+      "id": "23478ea7-4fcb-4f43-ae11-bd60018fd26d",
       "name": "Run — Normalize",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -54,7 +54,7 @@
       }
     },
     {
-      "id": "0f4ff726-ba92-488a-bca4-aff839144eff",
+      "id": "44ead1dd-1c86-4c73-8383-78a7b2b8a3d0",
       "name": "Load — User Session",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -77,7 +77,7 @@
       }
     },
     {
-      "id": "4668927b-efeb-4326-950d-8bced3e167b6",
+      "id": "eb109caa-b35a-4000-8241-6627d13e04a0",
       "name": "Load — Intake Session",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -102,7 +102,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "6460c9fa-ebfe-4f4d-ae1c-ffc877f0b11d",
+      "id": "f5efb2bf-432d-4fec-98ca-bb5715dfe855",
       "name": "Load — Exam Session",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -127,7 +127,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "ce609bac-db72-4fe4-bdbf-7bcfdba8641a",
+      "id": "658d3d04-abc8-4eee-a583-39cd8a2c5b52",
       "name": "Run — Route",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -140,7 +140,7 @@
       }
     },
     {
-      "id": "4dd0aa21-8454-4982-a9c5-c535b31bf92b",
+      "id": "e1495c60-3a96-4a2f-ba2f-d324f47bc7a1",
       "name": "Run — Switch Action",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -160,7 +160,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "aff8fe59-4a49-4bdc-a0cb-21f00aeb3e67",
+                    "id": "958032d1-f0d5-424f-9776-12a4c9c8d1d8",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "welcome",
                     "operator": {
@@ -183,7 +183,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "ed402dd2-2e81-4fb2-bda9-cdd414dcba7b",
+                    "id": "7b410e1d-854f-4337-a9d7-8eca2c7d0166",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "help",
                     "operator": {
@@ -206,7 +206,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "52c6fe5f-d660-4b73-87e3-a3fe6a9e511a",
+                    "id": "3887b880-2c2c-4f60-b378-401a574a6c8e",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "busy",
                     "operator": {
@@ -229,7 +229,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "dd24480c-f2f2-4d5e-944e-b2555b2ab9cf",
+                    "id": "9dc4f35e-1a7b-4a7f-9e42-d1066adefe63",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "stop",
                     "operator": {
@@ -252,7 +252,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f534b6b4-c34c-47b7-835b-09621f85807d",
+                    "id": "faaaa398-97fe-40fe-98b4-0f77d135f0c5",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "stop_idle",
                     "operator": {
@@ -275,7 +275,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "9a07bcf5-87e5-44e8-b3c4-3bd6e4985a13",
+                    "id": "e329c14b-2c3f-43fd-9756-bdec6afceb0a",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "ensure_user",
                     "operator": {
@@ -298,7 +298,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "531758df-ea21-4695-8dd2-3ef77818742a",
+                    "id": "5574ad38-ea05-4d74-852a-add6440e5e83",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "redeem_invite",
                     "operator": {
@@ -321,7 +321,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "dedd48e6-9d3a-41cf-a64e-b64b2261e531",
+                    "id": "208e85d6-2d35-46f2-a486-da1b994975cf",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "invite_pick",
                     "operator": {
@@ -344,7 +344,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "61571dc9-53af-4437-8b50-61c6fe6551eb",
+                    "id": "58ede3cb-f06d-4ed0-94e1-9974df1b26c2",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "invite_create",
                     "operator": {
@@ -367,7 +367,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "29f6606d-af1f-4795-9201-5d2755dcb14e",
+                    "id": "98a40bd8-7019-47d0-a3fa-1ec80af518da",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "invites_list",
                     "operator": {
@@ -390,7 +390,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d0bdb569-44e7-42a5-ba8c-be94c35e169f",
+                    "id": "eca35803-3ed4-466b-bdba-8d8726415096",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "invite_revoke",
                     "operator": {
@@ -413,7 +413,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0f823734-2e31-4f5d-abf2-8ce3a3e50fa7",
+                    "id": "3dc400ee-82ca-4160-9fce-071424570c53",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "pick_course",
                     "operator": {
@@ -436,7 +436,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "8d3d6df3-b6ef-4ace-844b-0717f780c7ce",
+                    "id": "dba65fa1-81aa-4dd2-84fa-316ebe430f10",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "pick_lecture",
                     "operator": {
@@ -459,7 +459,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "340eb366-18e1-4ff4-a3b1-15bac610b1e0",
+                    "id": "f6998878-f09b-43e6-bff2-5eb5ad372bb0",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "start_quiz",
                     "operator": {
@@ -482,7 +482,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "6ea6763e-df4c-4600-b861-85f6be25b028",
+                    "id": "06e0334e-662f-4ca7-bd39-fb75a78a66fc",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "answer",
                     "operator": {
@@ -505,7 +505,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "5c6e9b46-84f6-41f7-916c-67991cf062af",
+                    "id": "2ce55725-77b2-466c-a210-d868be5dc373",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "next",
                     "operator": {
@@ -528,7 +528,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "619d7e41-7050-413d-a191-ef206ea79b1b",
+                    "id": "bebf50bb-9d12-4fb2-8cd3-1bb46c473ac3",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "stale",
                     "operator": {
@@ -551,7 +551,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0149c5c3-b6aa-4225-926a-67cb3664f935",
+                    "id": "16e8321a-d868-4bf8-8219-87a660877b77",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "noop",
                     "operator": {
@@ -574,7 +574,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "c9dcc183-4576-4334-b908-6cb16f7ad6f3",
+                    "id": "c8c0a6e7-23fb-40f1-a91b-1ef2e2a17d71",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "lecture_intake",
                     "operator": {
@@ -597,7 +597,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "950f4e8e-bbd5-4572-99aa-78ab35d56dc3",
+                    "id": "87891e5e-a9f1-4a1c-99de-02b1d59dd6cf",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "exam_intake",
                     "operator": {
@@ -620,7 +620,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d6953381-d6f1-40de-a31d-e2bac7238de6",
+                    "id": "fbb3d9a7-1fa0-4e70-9ed2-8a5c8d7a8486",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "exam_train",
                     "operator": {
@@ -642,7 +642,7 @@
       }
     },
     {
-      "id": "ce1eb4e7-5fa5-4521-9c89-26e59d16b9bf",
+      "id": "42f50e4b-7b1c-4349-b7b9-87725b84b154",
       "name": "Out — welcome",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -670,7 +670,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "16290cdd-b074-4c38-905d-f93098b0aa64",
+      "id": "85d77239-1cdb-49ab-b0e1-e346380382f3",
       "name": "Out — help",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -698,7 +698,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1ff1878e-7014-4e11-8a87-7ab5ddd183d9",
+      "id": "ac816552-af82-4a54-bc26-c98f9495d30e",
       "name": "Out — busy",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -726,7 +726,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "c29fbb17-6376-4daa-8a85-2568ae3e7f85",
+      "id": "f4a6e6ff-8472-42a2-98c0-31204a10c954",
       "name": "Out — stop_idle",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -754,7 +754,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "eb1aa975-80ea-4005-a48d-a6d1a51533e4",
+      "id": "610a487b-f3b3-4cd5-a4cc-eb02605abf5c",
       "name": "DB — Stop Exam Session",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -779,7 +779,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "21b4bf82-68f0-4e9e-91e1-e7f726913d83",
+      "id": "a2379513-8177-4fb6-9707-f1a08d0eb8bd",
       "name": "DB — Stop Session",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -803,7 +803,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "28bae46e-b34f-4562-bfad-4da0d0b55d2a",
+      "id": "831045b5-b57b-4bbb-be3c-a721a23762ca",
       "name": "Out — stop",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -831,7 +831,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "9e855d5f-bc0e-49bd-bb37-675166caff17",
+      "id": "18697cdf-66f7-4dbe-b3a8-d7df5ba40a37",
       "name": "DB — Ensure User",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -855,7 +855,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "07f49c3a-d2ec-40f9-8d7a-408a2a4ff9ef",
+      "id": "d0878a96-f84f-40f4-b5c5-ab6f2516913e",
       "name": "Run — After Ensure",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -868,7 +868,7 @@
       }
     },
     {
-      "id": "43beab35-5ec3-4b56-9115-519366ae4b45",
+      "id": "3774cb91-dae8-4223-be00-5154ebb74a53",
       "name": "IF — Ensure Has Invite",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -885,7 +885,7 @@
           },
           "conditions": [
             {
-              "id": "9e8b38a7-aaba-4f37-9513-080763c0c656",
+              "id": "d0fc3907-7d9e-400a-90a3-db11af35c6a0",
               "leftValue": "={{ String($json.invite_code || '') }}",
               "rightValue": "",
               "operator": {
@@ -899,7 +899,7 @@
       }
     },
     {
-      "id": "ecd49bdc-fbd8-4241-9283-1bda94aa55bb",
+      "id": "c0018c84-3732-45eb-99ad-c10e070fed39",
       "name": "Out — Ensure Welcome",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -927,7 +927,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "eecd64d7-1364-4a2a-ba93-1fbe07edbed3",
+      "id": "95653f4e-3c11-496d-bc67-38c6851661fa",
       "name": "DB — Redeem Invite",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -951,7 +951,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "f1668195-8640-409f-9ca9-717e7036ca8f",
+      "id": "44f06a6c-e4eb-4bfc-8ea4-4be8d07c28f7",
       "name": "Run — Format Redeem",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -964,7 +964,7 @@
       }
     },
     {
-      "id": "d4b27504-27bd-42b8-b1b0-5a8ae220aec5",
+      "id": "315e144c-93c7-4f3f-91bb-ef8f40554751",
       "name": "Out — Redeem",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -992,7 +992,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "c20d02f3-ea25-447c-aacb-a6d1039d1ed5",
+      "id": "a80300fc-5499-4bbc-b69a-0c10c92896f8",
       "name": "Load — Owned Courses",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1016,7 +1016,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "c9124d85-d213-41b9-9c34-d51b395a55cc",
+      "id": "c586a43e-f5c1-41fa-88c9-7eafa809368c",
       "name": "Run — Format Invite Courses",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1029,7 +1029,7 @@
       }
     },
     {
-      "id": "20d863a7-f19f-4f55-a897-de4ff96640e3",
+      "id": "edb91d71-96c7-4516-ba84-63fb6e0fb5de",
       "name": "IF — Has Invite Courses",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1046,7 +1046,7 @@
           },
           "conditions": [
             {
-              "id": "f8218021-3ad7-4e4c-918d-1f41c7e62e75",
+              "id": "93f0c34b-d3ba-4e80-9ec6-56cf8ee0035a",
               "leftValue": "={{ String($json.kb_rows || 0) }}",
               "rightValue": "0",
               "operator": {
@@ -1060,7 +1060,7 @@
       }
     },
     {
-      "id": "a906aef6-4bfb-4620-b959-e4ebb9e887db",
+      "id": "a3b312e2-ec9f-439b-8b59-5083bc658368",
       "name": "Out — No Invite Courses",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1088,7 +1088,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "4d297b70-c2aa-4775-a9a9-2a57198b805a",
+      "id": "ef48c02b-60b5-48c9-b5d0-00482c18f2fd",
       "name": "IF — Invite Courses Kb",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -1108,7 +1108,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "aea5812e-17a1-40a2-bd5d-6047650c6607",
+                    "id": "0804c5db-a517-4739-9df3-a769a226500f",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/none",
                     "operator": {
@@ -1131,7 +1131,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "df8c6010-b14a-4760-b675-c6b1cac87330",
+                    "id": "5c5e5501-02ad-4ca1-bcae-86c76ce18265",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/next",
                     "operator": {
@@ -1154,7 +1154,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "c9c85505-dd26-4fe7-9019-6008bead3184",
+                    "id": "8bc6849c-15ce-4fcc-ab8c-572b2a4c7005",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/prev",
                     "operator": {
@@ -1177,7 +1177,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "732ad8e2-f847-48d5-8713-d5a4b149a3d9",
+                    "id": "a4bba4bd-4404-4050-b127-ba8b299a77cb",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/both",
                     "operator": {
@@ -1200,7 +1200,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "025a3f77-6012-43d5-b1c9-cb927df16797",
+                    "id": "68b0247c-1e29-4d35-ac66-7620f423536d",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/none",
                     "operator": {
@@ -1223,7 +1223,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f9830b82-aff8-4268-a962-30af0880b8c4",
+                    "id": "ed09e4ae-4791-42a0-a911-7b4535be1970",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/next",
                     "operator": {
@@ -1246,7 +1246,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "5c78be78-6b45-478f-af43-0d97bf89bdfe",
+                    "id": "eafa997e-43a9-4577-a934-94fe7e9ad597",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/prev",
                     "operator": {
@@ -1269,7 +1269,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "034935b5-2435-4469-a892-eb1a255264e4",
+                    "id": "9dc3c736-556b-4ec5-98ab-cc0579a6fa29",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/both",
                     "operator": {
@@ -1291,7 +1291,7 @@
       }
     },
     {
-      "id": "02b528b0-a6ec-4043-a1c4-802603225a5b",
+      "id": "bf100d9c-f682-46e7-86e4-db52060c2e67",
       "name": "Out — Invite Courses (1/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1335,7 +1335,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b8967c7b-aa60-44f2-9623-be85b6eebb38",
+      "id": "30f98d40-4296-4ddc-8f1a-4468681823b2",
       "name": "Out — Invite Courses (1/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1391,7 +1391,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "7a8bec81-ee70-4e96-9384-820b77cb3576",
+      "id": "afdf7966-93be-45c6-8b8e-8c4d3c345b1c",
       "name": "Out — Invite Courses (1/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1447,7 +1447,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "df08b120-d6e4-4bcf-8266-6474326e6eb7",
+      "id": "40a08cdd-0e15-40c4-ac71-c5abf02dd9c6",
       "name": "Out — Invite Courses (1/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1509,7 +1509,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "451ba546-204f-4b1d-81b0-e4426af0f687",
+      "id": "85e96f5b-cd4f-4020-a3e0-0e0075c66da2",
       "name": "Out — Invite Courses (2/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1565,7 +1565,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1dfe189d-65fb-4405-abee-c9e711809869",
+      "id": "fa660635-795e-4607-9338-d6e7cf779378",
       "name": "Out — Invite Courses (2/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1633,7 +1633,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "cb1863fb-9aae-4d22-827a-26549460dabc",
+      "id": "59fa5135-a78c-4fba-ba75-7f722fc2ed8b",
       "name": "Out — Invite Courses (2/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1701,7 +1701,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "c3b75007-ce60-479a-8f53-ce7c320df0ab",
+      "id": "6d3709ad-2a6d-4043-8fd2-b2baf2ee2f0d",
       "name": "Out — Invite Courses (2/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1775,7 +1775,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "d4ce7f82-36b7-4658-b0ef-6dabed6f56e9",
+      "id": "a24ff338-42c8-4dc8-990d-38a82bbdfe3f",
       "name": "Ack — Invite Courses",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1798,7 +1798,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "850cdeba-e6be-4108-a751-d898fecc2e8e",
+      "id": "7652469a-d429-4f5e-86e0-2b26e1372d02",
       "name": "DB — Create Invite",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1822,7 +1822,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "4cf09ecf-4729-4726-848a-306bbba4cbcc",
+      "id": "61d87dd4-9379-4adf-baaa-2504d7340720",
       "name": "Run — Format Invite Link",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1835,7 +1835,7 @@
       }
     },
     {
-      "id": "39f713c8-6c8c-40c2-ba18-cb24f5ac4304",
+      "id": "6014a639-24c2-46a0-82cc-d994963767ac",
       "name": "Out — Invite Link",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1863,7 +1863,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "2d7704d9-3bff-4dc8-b4bc-f0df1325fef0",
+      "id": "c2e81a2a-122b-4979-8d57-2a591c7f4a64",
       "name": "Ack — Invite Create",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1886,7 +1886,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "7c04e45b-6eb4-4de5-8d88-2f1cbcca9f78",
+      "id": "019333b6-0481-48fa-ab72-f798d96925f2",
       "name": "Load — Invites",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1910,7 +1910,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "0aed6d0e-89cf-4a78-9965-73fc1578a986",
+      "id": "f6f95394-a687-4c69-aa94-37f899ac1fb3",
       "name": "Run — Format Invites",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1923,7 +1923,7 @@
       }
     },
     {
-      "id": "5fd84783-8595-430a-be21-492c6d4f5d7b",
+      "id": "7a15e797-cd4d-4a55-9554-166005bb971c",
       "name": "IF — Has Invites Kb",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1940,7 +1940,7 @@
           },
           "conditions": [
             {
-              "id": "16a622d7-0ce4-49aa-aa0a-34c4418f78f7",
+              "id": "658add68-6d90-4db5-8fc8-3b4ffee5d3e3",
               "leftValue": "={{ String($json.kb_rows || 0) }}",
               "rightValue": "0",
               "operator": {
@@ -1954,7 +1954,7 @@
       }
     },
     {
-      "id": "edf52ae7-5810-4469-b152-b33acdf86242",
+      "id": "b60162e0-2659-4e61-a1fe-5d9ac8e6d273",
       "name": "Out — Invites Text",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1982,7 +1982,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "f6340bcf-7f94-47b5-8f12-ff9db1d6ca03",
+      "id": "ecf672fe-609d-476b-9464-c0c388693cd1",
       "name": "IF — Invites Kb",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -2002,7 +2002,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "365215e5-06db-4b80-b291-76b9ef4538e0",
+                    "id": "a1c6491e-0321-436f-8a10-5df80387a26c",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/none",
                     "operator": {
@@ -2025,7 +2025,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "05f1e0b2-edcc-4aaf-bd90-20a125490624",
+                    "id": "ae7bcf49-647e-4e5e-bb9c-812c44be33a0",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/next",
                     "operator": {
@@ -2048,7 +2048,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f69a32a5-444f-4472-ae4a-91556994fccc",
+                    "id": "62c64f2a-9830-4a16-87e0-32d1ed9d8552",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/prev",
                     "operator": {
@@ -2071,7 +2071,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "5bf9eb09-7fa6-4b85-8695-c337e7363908",
+                    "id": "071e3b6c-0583-402d-8586-3cb9b23f8908",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/both",
                     "operator": {
@@ -2094,7 +2094,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "6d6439cf-5505-4688-b53e-67b5be2957ee",
+                    "id": "6f50f242-91cf-4172-95d9-a53f7672ebe5",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/none",
                     "operator": {
@@ -2117,7 +2117,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "741f90a9-3880-435e-bfac-53625c4c5b2e",
+                    "id": "6b618d4c-37eb-46ae-b9bb-78473b34ab77",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/next",
                     "operator": {
@@ -2140,7 +2140,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "6c0ce105-e0c2-4511-b36f-279984a0f49d",
+                    "id": "0103740b-f223-4294-82a2-bdf8dadfba69",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/prev",
                     "operator": {
@@ -2163,7 +2163,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "2553e900-6730-4125-b210-8fd3b16deb53",
+                    "id": "ee624213-b897-4734-a5c1-a90586576702",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/both",
                     "operator": {
@@ -2186,7 +2186,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "46db3b9a-db0a-4db1-9764-f16d781c740c",
+                    "id": "48570fb8-df57-4d4d-ac9f-a7501e72836e",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/none",
                     "operator": {
@@ -2209,7 +2209,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "ef1fe039-75f8-492d-b38a-9c35388644a7",
+                    "id": "50f8341c-c174-4c25-829c-8527a9766e97",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/next",
                     "operator": {
@@ -2232,7 +2232,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "2871bbba-fe24-42df-96f6-71f6ab24d861",
+                    "id": "3b170f6e-e83c-4653-a714-20492089236b",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/prev",
                     "operator": {
@@ -2255,7 +2255,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "db8d90d3-c895-4860-bb49-51bf040e9ffe",
+                    "id": "5cdc117c-bf70-4465-9b99-7f34cddf87dd",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/both",
                     "operator": {
@@ -2278,7 +2278,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "38f55410-c7c5-43a1-aea1-1bedd4db1b5c",
+                    "id": "2d21cde6-7088-4977-8d8e-98bdf62a9a37",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/none",
                     "operator": {
@@ -2301,7 +2301,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "b81d592c-7641-4fc6-bbcf-1a6d5fba3330",
+                    "id": "5d10e311-ba75-448b-9243-5e3840c223b5",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/next",
                     "operator": {
@@ -2324,7 +2324,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "4f58b872-52fd-4f48-80ad-8bdf7f050ce7",
+                    "id": "d289441e-decd-4903-b3ac-94d29fcff929",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/prev",
                     "operator": {
@@ -2347,7 +2347,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "080030e3-4986-442b-8379-2a1daec48f0a",
+                    "id": "c1d31a8b-fd77-4c23-bb3a-36d63543ec78",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/both",
                     "operator": {
@@ -2369,7 +2369,7 @@
       }
     },
     {
-      "id": "a1850ab7-e06d-484b-8f2f-c4a68b219020",
+      "id": "ffb9329c-0a3b-4ae9-9787-9663c0dcd9da",
       "name": "Out — Invites (1/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2413,7 +2413,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "7eb0fdd1-ede2-4f57-af28-6cdb255a6c44",
+      "id": "235add8a-3289-4983-9032-e521c805868f",
       "name": "Out — Invites (1/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2469,7 +2469,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "14286eff-71a7-4c61-a2f2-a85b80057b84",
+      "id": "105d0b04-6457-4aa9-8dae-67a1a9b75898",
       "name": "Out — Invites (1/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2525,7 +2525,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "372f0e7f-a938-48b7-b23e-dbf4e2f6be23",
+      "id": "aedde546-89a3-4e53-907a-416157b67b59",
       "name": "Out — Invites (1/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2587,7 +2587,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "4006b4ef-3f00-4554-a662-af645c297c44",
+      "id": "6b399337-9322-45f0-be8a-3185254e09e9",
       "name": "Out — Invites (2/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2643,7 +2643,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "6e55e4ca-7f60-4ff2-9ea0-51be7eb63a24",
+      "id": "264ebdd3-dbe9-476d-bd8c-60e980d3b55a",
       "name": "Out — Invites (2/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2711,7 +2711,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "606b5423-e4a6-4962-ac8e-d67306d0fa52",
+      "id": "e77c3398-908a-461e-81d1-ef9f7f6eee1c",
       "name": "Out — Invites (2/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2779,7 +2779,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "ba977555-4a82-4ad8-9020-fad776dcb6c4",
+      "id": "1b211a2f-f6cf-4671-82e2-1262f209d9e0",
       "name": "Out — Invites (2/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2853,7 +2853,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b0fd5ac2-5eb0-406b-8dfc-b9a3f627556a",
+      "id": "35756ddd-7b71-4d52-88a1-ac9e32c8434c",
       "name": "Out — Invites (3/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -2921,7 +2921,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "25e77cf6-2bb7-4da0-b43a-8e31dae57efb",
+      "id": "b6169c92-69ff-4a8f-8e2a-26efd6e0b17c",
       "name": "Out — Invites (3/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3001,7 +3001,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "ad9f2917-6f84-4c6a-84a7-614051ba85db",
+      "id": "d6d7af47-400a-47e2-a938-955952b7822b",
       "name": "Out — Invites (3/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3081,7 +3081,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1742b4f5-7499-4c4c-8a89-32a3d0cef698",
+      "id": "69dad99b-d904-4505-affc-aa29bbb27746",
       "name": "Out — Invites (3/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3167,7 +3167,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "c4bfc44f-f871-402f-b19c-224eb0ae8815",
+      "id": "b3c63bdb-5e17-41af-a6d8-e0da2ccc8d4d",
       "name": "Out — Invites (4/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3247,7 +3247,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "6aa23bbb-1a9e-4c4a-97fe-157fe7e35e32",
+      "id": "313926d0-d264-42c3-9881-f5e9f2d1d0b7",
       "name": "Out — Invites (4/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3339,7 +3339,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "270901c1-c7d6-4986-822f-84b92eb615ce",
+      "id": "5f6b6248-92bc-478f-af3d-42ab5f976e54",
       "name": "Out — Invites (4/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3431,7 +3431,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "5ee8c094-140e-4260-8a63-8b4ab7f9396d",
+      "id": "43c3b314-37a0-42de-91d3-d14ec5e61879",
       "name": "Out — Invites (4/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3529,7 +3529,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "d78752d2-6c75-4a62-907d-1e2bb7f28f98",
+      "id": "e121f790-d860-449c-b97b-f0999f15cc14",
       "name": "Ack — Invites",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3552,7 +3552,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "9a642e98-8f10-4968-a860-3c1938eb02bd",
+      "id": "4c82f0c6-7476-44df-889e-be7b2d6d3aea",
       "name": "DB — Revoke Invite",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -3576,7 +3576,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "403ddae9-fa5b-4c62-8c4f-51bb39a89e6b",
+      "id": "a2fc7ef6-418d-4692-b445-e61319c326a0",
       "name": "Run — Format Revoke",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -3589,7 +3589,7 @@
       }
     },
     {
-      "id": "30a0f398-60cc-4162-8f23-756a81a0772b",
+      "id": "f2f67812-ab6d-4c1a-9519-b74acd4efd4b",
       "name": "Out — Revoke",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3617,7 +3617,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "2f7cef07-81e2-4ad4-a511-7e6214fd729c",
+      "id": "19427884-5ce0-4cc2-be27-e755036a6ec6",
       "name": "Ack — Revoke",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3640,7 +3640,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "dd5da7f1-9ccc-4013-82eb-2f5bbcb73622",
+      "id": "913c6e59-fd16-41bb-8bdf-bd9d79e0e1eb",
       "name": "Load — Courses",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -3664,7 +3664,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1d079dcc-3920-4c3a-9ebe-3ae7fe64f2e3",
+      "id": "c01988ae-b50f-4805-bab9-2987e4fd7eab",
       "name": "Run — Format Courses",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -3677,7 +3677,7 @@
       }
     },
     {
-      "id": "b870ab0c-bff8-4d63-9fdd-df7d97e4547d",
+      "id": "c0ca0213-3cf8-45db-89d0-9c9607e1f029",
       "name": "IF — Has Courses",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -3694,7 +3694,7 @@
           },
           "conditions": [
             {
-              "id": "f9abca18-1ab2-4c43-a748-d323684b9641",
+              "id": "8ecb5f41-aed2-4d17-9112-7b9a1425ed23",
               "leftValue": "={{ String($json.kb_rows || 0) }}",
               "rightValue": "0",
               "operator": {
@@ -3708,7 +3708,7 @@
       }
     },
     {
-      "id": "94ea3a5c-0356-42d4-9bc0-52ace9a89f25",
+      "id": "d3dd6285-384d-4d3f-b0c4-d07efd1a965e",
       "name": "Out — No Courses",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3736,7 +3736,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "a43a0cf1-993c-4420-9758-f1d1d6f265ee",
+      "id": "ff0049bb-42a0-4513-8177-920f1446fb97",
       "name": "IF — Courses Kb",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -3756,7 +3756,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "e328e0bb-59b1-48fc-9d82-ab4f0cfca9e4",
+                    "id": "8f4a3cc4-e812-4aa7-a374-be05c2cec703",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/none",
                     "operator": {
@@ -3779,7 +3779,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0b2e8e38-8f5d-47ba-9b98-8809ce6f4bf0",
+                    "id": "7b45f038-4bb8-4d20-b009-304ae0f3f9af",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/next",
                     "operator": {
@@ -3802,7 +3802,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "88681be0-ae29-460f-a2fd-f3997c086e03",
+                    "id": "3e1a62f1-8bcb-4bbc-b21d-4a574df32a95",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/prev",
                     "operator": {
@@ -3825,7 +3825,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "de8d458f-3bc9-4a7a-84ae-bc86a55a632e",
+                    "id": "3e409455-5a21-429e-ba24-5209636a0313",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/both",
                     "operator": {
@@ -3848,7 +3848,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "6e051ce2-ae0a-47cf-af76-57177c7fc585",
+                    "id": "6176950b-08b0-4383-96ee-6eb037816e80",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/none",
                     "operator": {
@@ -3871,7 +3871,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "90df951c-6f04-4d22-a16e-d27ad41ca297",
+                    "id": "2ccd5803-5003-40b1-8d19-761283abfdf5",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/next",
                     "operator": {
@@ -3894,7 +3894,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "659d6f8b-faac-41a1-8912-937813dab02f",
+                    "id": "523f2460-92f2-4ce5-af1f-625ff466e4cc",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/prev",
                     "operator": {
@@ -3917,7 +3917,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "8e7290d6-b7e3-4eda-908e-64d525d0ec33",
+                    "id": "509483ef-de9a-47f1-b109-5d1d874d01d2",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/both",
                     "operator": {
@@ -3939,7 +3939,7 @@
       }
     },
     {
-      "id": "dd046367-5a87-4f31-8823-f0adb286a334",
+      "id": "48b70af0-8bde-48f7-a003-d30558a83dca",
       "name": "Out — Courses (1/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -3983,7 +3983,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "9f39e4c9-6804-4f08-b56a-22be4bd3416e",
+      "id": "efef7dd0-6706-4070-9c38-f5be62d8b34e",
       "name": "Out — Courses (1/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4039,7 +4039,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "002b8504-c758-401e-be36-71771e651d24",
+      "id": "e867dc79-c8bd-4b32-bc7b-2aa7d58229a9",
       "name": "Out — Courses (1/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4095,7 +4095,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "79c474ee-3aba-4f51-9232-435592adc04b",
+      "id": "60c20910-a1a0-427a-ace8-e43b9816b373",
       "name": "Out — Courses (1/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4157,7 +4157,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "7196b2f0-5ae8-4052-b808-d323adc9dab9",
+      "id": "b4b559df-0d4d-4c2b-8550-f6b77c6184a1",
       "name": "Out — Courses (2/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4213,7 +4213,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "7f2c080f-268d-402a-852c-5323ee391c46",
+      "id": "13293964-5740-4abe-8c6b-47ddb409f9e8",
       "name": "Out — Courses (2/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4281,7 +4281,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "5cb9afaa-2747-4bbd-99b8-8b03d680c7f7",
+      "id": "e3b0ab6f-4487-4d3c-8a06-523623edfff8",
       "name": "Out — Courses (2/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4349,7 +4349,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "32df7e43-d3b9-404d-9bb3-958c91dc0ab4",
+      "id": "09842bc0-1629-4783-99a7-7629581c58b3",
       "name": "Out — Courses (2/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4423,7 +4423,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "00c2f775-e54b-4a38-a256-7c613ffde76b",
+      "id": "b0d24c80-fc03-401d-978d-d5c5d0589eec",
       "name": "Ack — Courses",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4446,7 +4446,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "e7117640-3849-44d9-878a-56c0f577da4e",
+      "id": "33b95de0-f55d-466f-913a-e084f74e6f53",
       "name": "Load — Lectures",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -4470,7 +4470,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "07647569-a4a1-44c2-9f43-77b2fa0c128d",
+      "id": "c1b02e53-ad10-459c-b283-55e3b9e7d98a",
       "name": "Run — Format Lectures",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -4483,7 +4483,7 @@
       }
     },
     {
-      "id": "6397fb9c-b298-4857-947c-98a8a837d396",
+      "id": "7cd85c4e-49f1-452e-bf89-d659689287d3",
       "name": "IF — Has Lectures",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -4500,7 +4500,7 @@
           },
           "conditions": [
             {
-              "id": "d875a918-b831-43f6-b8c2-14237d1240f6",
+              "id": "c2d5503d-460a-4b0c-a90e-a45423b659c3",
               "leftValue": "={{ String($json.kb_rows || 0) }}",
               "rightValue": "0",
               "operator": {
@@ -4514,7 +4514,7 @@
       }
     },
     {
-      "id": "fa0db85d-3bc1-47c8-82d3-f9827a18ff63",
+      "id": "0c4cad13-8b09-41b9-b5ff-0bd24db53788",
       "name": "Out — No Lectures",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4542,7 +4542,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "956ff3c0-70fc-4e87-bc35-234380b98f92",
+      "id": "5f0b55cc-f2d6-46ab-920a-30076763022b",
       "name": "IF — Lectures Kb",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -4562,7 +4562,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "58dec2a9-b619-406c-9677-1a48c23188de",
+                    "id": "30351a5f-0c6b-428f-bf13-ca8d7d5f39b9",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/none",
                     "operator": {
@@ -4585,7 +4585,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "71301a40-465f-4b37-9bec-9e14923d9aa0",
+                    "id": "e3279aeb-8957-4271-ae6c-f0c758682adf",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/next",
                     "operator": {
@@ -4608,7 +4608,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "376d6d8f-6cf1-431b-8d47-bf71895c6e65",
+                    "id": "82bc2bf3-32a1-4b4e-8e51-99ca8787f086",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/prev",
                     "operator": {
@@ -4631,7 +4631,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "2dccb448-7d13-4de4-b272-2687e71338d0",
+                    "id": "9f0e7779-c57c-4e19-9980-d54274388b8b",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/both",
                     "operator": {
@@ -4654,7 +4654,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "86e33d83-e38c-4923-b085-972a41a72928",
+                    "id": "bf359d7a-07b3-4ca3-8894-aa66067d0e77",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/none",
                     "operator": {
@@ -4677,7 +4677,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f2d518b2-a960-40d4-8e58-3bb72f7a75c5",
+                    "id": "f474eee8-b3bc-4af4-9912-0446eb485c5c",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/next",
                     "operator": {
@@ -4700,7 +4700,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "4c19783b-c84b-4042-8566-28b927582e08",
+                    "id": "5a2ade1d-2b1c-4a10-887b-f289de7ba179",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/prev",
                     "operator": {
@@ -4723,7 +4723,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "2ce310e8-21e6-44e8-9da6-a8db737546e3",
+                    "id": "e39ba136-7372-48fc-9ed8-f8d501c3adbb",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/both",
                     "operator": {
@@ -4746,7 +4746,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "dbab2f68-cb60-4638-a9de-e649d9f18ce7",
+                    "id": "6e80cd05-6ea9-4e25-9dd1-60e9612734e8",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/none",
                     "operator": {
@@ -4769,7 +4769,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "c4bd8790-78d9-4564-9b67-d43d3a19bafd",
+                    "id": "3c64ad1f-58d1-4eaf-8d3c-4636d5268ede",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/next",
                     "operator": {
@@ -4792,7 +4792,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "aa6d022e-6c5d-488d-9880-cfd3972fc382",
+                    "id": "5cfd7605-9f27-4486-b456-9831ade28a3d",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/prev",
                     "operator": {
@@ -4815,7 +4815,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "66fae48c-2961-4f12-a692-200bc13a4355",
+                    "id": "ca7d6de3-231f-48f5-b329-efe54d18b013",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/both",
                     "operator": {
@@ -4838,7 +4838,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "00ecdfd6-90e5-4f55-b2f6-d6a1f95d3214",
+                    "id": "63633ec5-e5d3-4241-af16-cf69647f0a46",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/none",
                     "operator": {
@@ -4861,7 +4861,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "93d747b0-3a27-4235-97f3-3d5494cfdaf7",
+                    "id": "fc11ff6e-df21-492d-832d-b5791f276d79",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/next",
                     "operator": {
@@ -4884,7 +4884,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "b7e7766b-1f2c-4245-992b-e64442a68316",
+                    "id": "652424a5-3698-4270-9e75-328ef087de1f",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/prev",
                     "operator": {
@@ -4907,7 +4907,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d0c1947d-1d2c-411d-aa91-9e7dab276989",
+                    "id": "bc0963da-accb-45ae-956a-8fe27a64cfd8",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/both",
                     "operator": {
@@ -4929,7 +4929,7 @@
       }
     },
     {
-      "id": "d0910369-915d-42b0-9669-90da827ccc54",
+      "id": "27afde3b-a8a2-4314-a9e4-2eb9a955b8af",
       "name": "Out — Lectures (1/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -4973,7 +4973,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "f4230afa-3b26-4a0b-8f4a-ad005473e504",
+      "id": "2eed0fa6-51ec-4890-84e3-84e5d3be4e0a",
       "name": "Out — Lectures (1/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5029,7 +5029,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "878954e7-466c-42ca-ac1e-86144ee865bb",
+      "id": "f7fee644-b156-443f-b36b-1816c99c087e",
       "name": "Out — Lectures (1/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5085,7 +5085,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "98cc72ce-4102-4ef2-b1d8-df3209cd0dd8",
+      "id": "60d696be-f4c3-499d-87d8-7761340a07b1",
       "name": "Out — Lectures (1/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5147,7 +5147,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "65e89689-6c98-49e4-9800-fc03036a5f28",
+      "id": "4cef6e95-0655-4601-a155-a5e60631cb8a",
       "name": "Out — Lectures (2/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5203,7 +5203,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "d0664be6-de81-4815-beca-18998731b391",
+      "id": "019ec506-eb0e-42df-bb1b-e6c5ebc2c5ec",
       "name": "Out — Lectures (2/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5271,7 +5271,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "229074ab-1d61-4034-9e59-04e7a4ab1359",
+      "id": "66e054d1-a487-440f-a0b2-33b4d5bf9221",
       "name": "Out — Lectures (2/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5339,7 +5339,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "d9b0ea2f-0ed3-4cd3-9b4e-67e849bae7b9",
+      "id": "9e90810a-10ab-43c0-8aed-6ef4d32c4889",
       "name": "Out — Lectures (2/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5413,7 +5413,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "01537b8e-bae9-4221-a81f-6da917ed27b0",
+      "id": "239bc71b-fc01-48d1-8eed-6ec5dcfba53a",
       "name": "Out — Lectures (3/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5481,7 +5481,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1b09d142-1b8a-4fc4-a354-dc2039bb59f5",
+      "id": "9b55c44b-fa7c-4a67-8a88-573118c4fdcb",
       "name": "Out — Lectures (3/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5561,7 +5561,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "cb7e9e0e-a418-414c-9218-f04b0bc27ed5",
+      "id": "cf219549-3a3f-4e01-832e-034baf998936",
       "name": "Out — Lectures (3/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5641,7 +5641,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "be6f48c9-4bb1-45fc-9730-c561ae27d509",
+      "id": "d3f8bbc8-9ddb-4d54-ad38-075c3f5823a7",
       "name": "Out — Lectures (3/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5727,7 +5727,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "de5af8d8-cf7e-40e4-ae50-3242d146f40d",
+      "id": "29bab9a6-6b21-49c2-8659-00542223dde0",
       "name": "Out — Lectures (4/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5807,7 +5807,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "bcaadb0d-9bde-44a1-bbc7-d5326701623f",
+      "id": "9ef0ae76-adf8-4dc1-bf24-5e4c003897bf",
       "name": "Out — Lectures (4/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5899,7 +5899,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "489c6ae5-894d-4c78-9d1e-9a14e9597d5f",
+      "id": "c9612e3c-af98-403d-9c97-91d25db1f84d",
       "name": "Out — Lectures (4/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -5991,7 +5991,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "fe7e7665-f95b-4f28-a6b7-9bb2723c61f7",
+      "id": "c50f1703-ff4a-4325-a95b-7bca89fe7304",
       "name": "Out — Lectures (4/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6089,7 +6089,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "386ef55c-054c-4da7-8da7-018f12d5117b",
+      "id": "83e71fa1-c5e6-4a28-b538-bd696666ee7b",
       "name": "Ack — Lectures",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6112,7 +6112,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "c39f3490-0930-41b9-acdf-34d202cdc6e6",
+      "id": "bced8515-3556-4df1-a0fc-a57d01735e21",
       "name": "Load — Candidates",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -6136,7 +6136,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "5175f160-7374-4717-bbc2-2d2557390f69",
+      "id": "b9d223c6-ec18-4ae3-a0c2-8795998847b2",
       "name": "Run — Select Questions",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -6149,7 +6149,7 @@
       }
     },
     {
-      "id": "9efa785d-1ae3-4536-b6a9-86ddcfb13a5b",
+      "id": "d1594b50-3c64-4bf9-a055-fbec8219e454",
       "name": "IF — Has Questions",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -6166,7 +6166,7 @@
           },
           "conditions": [
             {
-              "id": "2319818e-89d9-48e6-9dd6-4d02fa319304",
+              "id": "e05d992c-a4ad-46ee-aefe-d1f4792c1cca",
               "leftValue": "={{ String($json.skip_insert) }}",
               "rightValue": "true",
               "operator": {
@@ -6180,7 +6180,7 @@
       }
     },
     {
-      "id": "e72bdc22-0ba3-4507-ab43-fe8028bfbede",
+      "id": "ae6aa54e-06c0-4624-ba59-f8770c6562b2",
       "name": "DB — Insert Session",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -6203,7 +6203,7 @@
       }
     },
     {
-      "id": "3fd1cdc4-6091-4a39-ad60-c960db78d2a4",
+      "id": "8c364702-b618-4dff-915c-d718bc0ad526",
       "name": "Run — After Insert",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -6216,7 +6216,7 @@
       }
     },
     {
-      "id": "beb3f0e5-7cc7-4cfe-94c8-abb94639f678",
+      "id": "f436587b-219b-46be-9733-73af1e5d088d",
       "name": "Out — First Question",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6278,7 +6278,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "4c41a579-1bf9-4efa-b1f1-94dd6603161c",
+      "id": "e338fbb1-a47f-4306-b0d5-8d7219cd808d",
       "name": "Ack — Start",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6301,7 +6301,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "34dbcd35-163c-41c8-86d4-d8eb8bc705f0",
+      "id": "41d3e605-66ff-4826-ae5d-dd5627f308be",
       "name": "Out — No Questions",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6329,7 +6329,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "adb5f6b5-7c7c-4f4b-8afb-5c34fa754f57",
+      "id": "74d3e096-87d6-4d57-8199-bc38705f142a",
       "name": "Load — Current Question",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -6353,7 +6353,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "cf89357a-1392-43bb-8886-3e6bae845e28",
+      "id": "a573ee38-9147-4e90-9f59-5dd9deed03d3",
       "name": "Run — Grade Answer",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -6366,7 +6366,7 @@
       }
     },
     {
-      "id": "9915d7f9-3e72-41c8-8234-d69858a472f6",
+      "id": "e064b770-54bd-4a32-98b2-32379fbc7bd4",
       "name": "DB — Write Answer",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -6389,7 +6389,7 @@
       }
     },
     {
-      "id": "94b705db-874a-42cf-8d17-3d6f11b9c9d7",
+      "id": "44d8fc9d-ae5f-48fb-841c-de374d88e40f",
       "name": "Out — Feedback",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6433,7 +6433,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "fccde283-7392-4f2e-8fa1-897f210b3aab",
+      "id": "8924db0f-9f08-455f-8a7b-588d06877ec4",
       "name": "Ack — Answer",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6456,7 +6456,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "f7b57088-6157-4744-a1ef-9e950250aeaa",
+      "id": "28fa2599-4310-49b2-9e55-39088f755d16",
       "name": "Load — Next Question",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -6480,7 +6480,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "355b7d31-df26-49a8-b7c3-713f31f3ffa2",
+      "id": "7135db55-3947-417e-99d7-056fb6fffb19",
       "name": "Run — Next Step",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -6493,7 +6493,7 @@
       }
     },
     {
-      "id": "05ff747d-0380-4f45-b38c-e5c7d2a7792e",
+      "id": "6a0e0459-dc17-4634-a074-d99adc8c3fd8",
       "name": "DB — Advance Or Finish",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -6516,7 +6516,7 @@
       }
     },
     {
-      "id": "83dfea10-084a-4c9e-a0f8-db065bf5f254",
+      "id": "22499ba8-41a0-40fc-ac67-80704759c779",
       "name": "IF — Next Has Keyboard",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -6533,7 +6533,7 @@
           },
           "conditions": [
             {
-              "id": "27c03e67-ffd5-48fc-ab37-a2e38b1d376c",
+              "id": "170e9a5e-1bda-4088-bbf7-81f82e55f7f0",
               "leftValue": "={{ String($('Run — Next Step').item.json.keyboard && $('Run — Next Step').item.json.keyboard.inline_keyboard ? $('Run — Next Step').item.json.keyboard.inline_keyboard.length : 0) }}",
               "rightValue": "0",
               "operator": {
@@ -6547,7 +6547,7 @@
       }
     },
     {
-      "id": "62e3ae82-cd48-4879-bad7-a949f8806930",
+      "id": "0bfdc3fa-ae5c-41ee-bc51-af2ab5dfcf3c",
       "name": "Out — Next Question",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6609,7 +6609,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "a58ec4a2-ec46-4f27-b5a2-f9ef03c73f5e",
+      "id": "1743b170-dcdc-44c5-bba9-03e7883663ca",
       "name": "Out — Summary",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6637,7 +6637,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "476bdd32-1a7e-4361-96e5-5299c280396a",
+      "id": "e1122ae9-1695-4356-8f3c-d2d679b045d5",
       "name": "Ack — Next",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6660,7 +6660,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "61ba459d-b88c-44c1-aafc-28e3aaad28c4",
+      "id": "35952e91-f012-461c-a8ff-cc563c352dcf",
       "name": "Ack — Stale",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6683,7 +6683,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "c2732263-d526-4d04-ab0f-997bb13f46ef",
+      "id": "4567fcf6-4bed-44de-bd2b-68f8e0289da5",
       "name": "Ack — Noop",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6706,7 +6706,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "e19b1acd-844d-4cf6-941c-6ec82f0deaff",
+      "id": "2c30ee0d-76d2-40f3-b2c3-1bd4d212c222",
       "name": "NOTE — Lecture intake",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -6722,7 +6722,7 @@
       }
     },
     {
-      "id": "1f8c72b8-0da2-4862-a984-eeb405087367",
+      "id": "ec02be73-17ce-4681-af63-dd929048ca4b",
       "name": "IF — Intake Has Callback",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -6739,7 +6739,7 @@
           },
           "conditions": [
             {
-              "id": "6422a1fe-1b10-491e-8c0c-c54d4d70ae73",
+              "id": "f234f219-5cc6-45bf-bb07-6a766c0bc065",
               "leftValue": "={{ String($('Run — Normalize').first().json.callback_query_id || '') }}",
               "rightValue": "",
               "operator": {
@@ -6753,7 +6753,7 @@
       }
     },
     {
-      "id": "3506fc28-4b02-4471-a55a-20243f41307c",
+      "id": "02c57754-f04a-42a4-855e-2c27a403fc91",
       "name": "Ack — Intake",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6778,7 +6778,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "ca42f870-e990-4245-b579-7f0acb18d05a",
+      "id": "72f25947-1fe2-41ee-bb30-272a15eeec77",
       "name": "IF — Intake Needs Download",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -6795,7 +6795,7 @@
           },
           "conditions": [
             {
-              "id": "086eced3-12e1-43d7-b0af-866df49589bc",
+              "id": "17cef871-8ed0-4cfc-a019-01b13dd64469",
               "leftValue": "={{ String($json.intake_download) }}",
               "rightValue": "true",
               "operator": {
@@ -6809,7 +6809,7 @@
       }
     },
     {
-      "id": "72bcd9fa-1608-47de-94e8-ed3cd3629364",
+      "id": "b721017d-8fb8-4f21-acfb-5f45a50a6324",
       "name": "TG — Get File",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -6832,7 +6832,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "0acc7fc8-d5e3-447f-87a4-cc3d91e5fa6b",
+      "id": "be6ebca9-a9d0-4f4b-9649-9ba0242b5fdc",
       "name": "IF — Intake File Is Text",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -6849,7 +6849,7 @@
           },
           "conditions": [
             {
-              "id": "bc5f0c7f-2220-4770-bffb-fc1df1ba29a2",
+              "id": "724922e7-9711-4658-b62a-9dd88e3d13b4",
               "leftValue": "={{ String($('Run — Route').first().json.intake_is_text) }}",
               "rightValue": "true",
               "operator": {
@@ -6863,7 +6863,7 @@
       }
     },
     {
-      "id": "a6236e40-114a-4dd1-9c1f-4fe411fc6436",
+      "id": "11c384fe-b6c9-4f79-84f0-c98bc680152e",
       "name": "Run — Intake Decode Text",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -6876,7 +6876,7 @@
       }
     },
     {
-      "id": "67370a13-df37-4992-b238-bdcf82958618",
+      "id": "5f0f6199-72c5-40f4-8d9e-be9b6ff74ca4",
       "name": "HTTP — Whisper Inbox Upload",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -6905,7 +6905,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "06c85449-53c8-4019-ba89-76e60e0308a3",
+      "id": "4a1b83b6-72ba-4d95-bbd7-b6bcae060dca",
       "name": "Run — Intake Attach Inbox",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -6918,7 +6918,7 @@
       }
     },
     {
-      "id": "54f3c5b0-73f9-4659-8378-2f8bb8478036",
+      "id": "f31a1178-51d3-45f6-9f7b-7692d6e18669",
       "name": "Run — Intake Direct",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -6931,7 +6931,7 @@
       }
     },
     {
-      "id": "e74dde6e-45ec-4f83-a56f-b81e22d6ffff",
+      "id": "b7329d35-ee83-4608-9ddd-029ff4665abb",
       "name": "IF — Intake Skip Core",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -6948,7 +6948,7 @@
           },
           "conditions": [
             {
-              "id": "1a747aa9-6651-41d1-9712-53ce234f7ccd",
+              "id": "c0890ab1-e508-4a9d-bfb6-5e37a8d6226d",
               "leftValue": "={{ String($json.skip_exec) }}",
               "rightValue": "true",
               "operator": {
@@ -6962,7 +6962,7 @@
       }
     },
     {
-      "id": "73d5348c-0feb-478a-a272-90b05f9cfd8a",
+      "id": "1702aefd-b6f1-4fa0-b885-f82e6909c602",
       "name": "Exec — psy_09 Lecture Core",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -6983,7 +6983,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "179196ca-7ea1-43ef-97a0-1a38d7a48d8c",
+      "id": "a17e9973-f7ee-4f6c-8e52-f46a3bce6445",
       "name": "Run — Intake Render",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -6996,7 +6996,7 @@
       }
     },
     {
-      "id": "6d2dbe80-819d-4fdd-be02-131c10593d7b",
+      "id": "83d5c4d9-f9f1-449b-ab79-68a639101fa0",
       "name": "IF — Intake Kb",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -7016,7 +7016,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d7042384-07a9-4627-a91f-0083626427a3",
+                    "id": "b00597f0-0606-4c07-9206-3917c05b2d2f",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "cancel",
                     "operator": {
@@ -7039,7 +7039,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7235b93c-1d3e-4ce8-9369-1c1222f26a8c",
+                    "id": "6359547f-2685-4b86-874e-af78f614c062",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "pair",
                     "operator": {
@@ -7062,7 +7062,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d89ffc17-5ef7-46a5-8c20-6b13ca4fcab2",
+                    "id": "9f471944-81dd-48e8-8bd8-2c67140adb56",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/none",
                     "operator": {
@@ -7085,7 +7085,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "40ea9ab5-83a2-406a-aa26-77fb6cbeab20",
+                    "id": "d1b2f3ba-2bba-4ab1-bcc5-90b5c1fb2a9d",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/next",
                     "operator": {
@@ -7108,7 +7108,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7a164dcb-ba48-4737-8731-9b73976ddbb0",
+                    "id": "4e3785cf-2669-4785-8578-58cef23e23e0",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/prev",
                     "operator": {
@@ -7131,7 +7131,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "a78ed6e7-02a5-43c1-a1c1-adc01e642b99",
+                    "id": "4fcd2a27-f5b6-4fae-bca6-fae0fec7e616",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/both",
                     "operator": {
@@ -7154,7 +7154,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "936e3140-b4e0-40fa-95a1-6a299e273c56",
+                    "id": "af01e22c-4be1-4912-b26e-fbb1fb6f1fe5",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/none",
                     "operator": {
@@ -7177,7 +7177,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "8c83bc3d-8462-49eb-af00-81f4d14d0f02",
+                    "id": "d6f7d5a6-e9a5-49b5-8370-ee6d7bd6a620",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/next",
                     "operator": {
@@ -7200,7 +7200,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "50dc3f84-5abf-4ccb-bc79-e5cc53d7596b",
+                    "id": "248407ca-78fe-41cb-aafa-08aec3cd8938",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/prev",
                     "operator": {
@@ -7223,7 +7223,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "b1dc9535-aa54-4c1b-ab3f-d307a31acf2c",
+                    "id": "b28ad629-92a1-472c-884c-3370bab24d37",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/both",
                     "operator": {
@@ -7246,7 +7246,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "ba597fe3-f2e0-45fd-8bc4-fc29695c065a",
+                    "id": "56ca3ca6-515d-43ee-87d3-66bbd05b8080",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/none",
                     "operator": {
@@ -7269,7 +7269,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3452b883-e283-42fe-bfa8-4b5ef6316e13",
+                    "id": "50744215-c614-45da-a91b-b659de0fa768",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/next",
                     "operator": {
@@ -7292,7 +7292,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "369516d1-dd3f-4cf5-9b46-0655fb6ac66e",
+                    "id": "92bde782-895b-4bdd-b50e-966c1b0c06a3",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/prev",
                     "operator": {
@@ -7315,7 +7315,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "96471869-1766-4249-b279-ef4c99c2bbf3",
+                    "id": "3ad66cd1-5111-45f8-be2e-bb6ff935930b",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/both",
                     "operator": {
@@ -7338,7 +7338,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "4d0fa75b-53d3-4158-8ed0-4825d7597e74",
+                    "id": "30674130-f6ce-43e5-ad6c-86b3b5f838c0",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/none",
                     "operator": {
@@ -7361,7 +7361,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "46de1c7e-fa23-4222-835d-6781bea11fb6",
+                    "id": "a0375add-6885-4c9c-9952-33a05cf44f4e",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/next",
                     "operator": {
@@ -7384,7 +7384,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "748273d2-b62d-48fa-a7fc-04c72dc4f4cc",
+                    "id": "6e14b2a7-0353-47ce-9129-04f277f9dda3",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/prev",
                     "operator": {
@@ -7407,7 +7407,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "5bf01fb4-b171-483f-9776-edbeef645f1f",
+                    "id": "ef9c5684-5a06-4300-8f36-8c22e83a15b5",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/both",
                     "operator": {
@@ -7429,7 +7429,7 @@
       }
     },
     {
-      "id": "752ae0a2-f591-4cd6-b007-5037e1cc69fd",
+      "id": "9d525a5c-ab02-49d5-b156-ab4103750f36",
       "name": "Out — Intake (cancel)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -7473,7 +7473,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "2dbead4c-8a7a-4a75-923e-0ad170139f5b",
+      "id": "ac1449e0-4f13-4a4e-92d7-c7bd96665dbb",
       "name": "Out — Intake (pair)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -7523,7 +7523,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "895702a5-e720-4c32-bd71-7162340833ea",
+      "id": "315c686c-5461-4708-84c1-dc9193590640",
       "name": "Out — Intake (1/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -7585,7 +7585,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "549f08cb-6748-4602-98f0-29e3bc0cf812",
+      "id": "69a1b2c6-0527-464e-ad02-7e17fbae1518",
       "name": "Out — Intake (1/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -7659,7 +7659,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "3dcc5184-1417-4527-a9f8-0a67bca8ccf9",
+      "id": "cf1175b0-6eb7-41c8-88a9-dddedd6e5f8e",
       "name": "Out — Intake (1/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -7733,7 +7733,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "dd007a10-73c9-436b-8031-b131e106a05a",
+      "id": "038991c2-0250-4bb7-bb50-fd47ff1e097f",
       "name": "Out — Intake (1/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -7813,7 +7813,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "96a777ad-2062-457a-a2d8-fabf9ca2367e",
+      "id": "e611b3af-0203-429d-93c9-58781e04221b",
       "name": "Out — Intake (2/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -7887,7 +7887,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "f46c7450-9216-48e2-b3c8-8953a701845a",
+      "id": "c4087f1a-c9ce-4f3b-a275-56c6032ed7dd",
       "name": "Out — Intake (2/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -7973,7 +7973,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "5ec6f507-3833-4b26-b29d-784c9f2c0648",
+      "id": "9910fa95-6117-488c-bbd6-10e0a38b9daa",
       "name": "Out — Intake (2/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8059,7 +8059,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "fde1bb49-6158-462a-a62c-1c3acea9b8a0",
+      "id": "e97c7149-fcb6-4dfe-89bf-e07c88f66104",
       "name": "Out — Intake (2/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8151,7 +8151,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "45660b0f-fc5c-483e-a54b-03278790d02e",
+      "id": "c80fd7f3-667b-4e54-b093-2a81e864e547",
       "name": "Out — Intake (3/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8237,7 +8237,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "73368046-8eff-4ff0-9985-4d3045e3b803",
+      "id": "77360a6c-e0ff-4047-bc46-8f06eeac468e",
       "name": "Out — Intake (3/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8335,7 +8335,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "7b83d623-5a6b-4e95-b1c6-a6359ead6066",
+      "id": "8c4d789f-22c7-4874-8004-c209a9291cb2",
       "name": "Out — Intake (3/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8433,7 +8433,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b152bfd1-1dfb-48be-9beb-7ddfad3e3c1e",
+      "id": "9b8f8e2f-2db9-4ebe-84c1-e7b9374d932e",
       "name": "Out — Intake (3/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8537,7 +8537,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b69334d8-c17a-429a-a334-7268c49b1e73",
+      "id": "c201b89f-1447-458e-b7b5-951b7f4de822",
       "name": "Out — Intake (4/none)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8635,7 +8635,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "c4ca686a-9c67-47c7-b4bf-553cc06bddcc",
+      "id": "7df4503e-786c-4adc-9e51-36e4745ca91e",
       "name": "Out — Intake (4/next)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8745,7 +8745,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "38654ef9-08e5-407e-bf03-14c5d5a22b2f",
+      "id": "b2662b25-8a1c-41b3-98e3-670fcab84c08",
       "name": "Out — Intake (4/prev)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8855,7 +8855,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "989fc3eb-5f46-4605-b0e6-ddea988c4d59",
+      "id": "d92d0b56-1d13-42ca-84f5-27e84c1b9e81",
       "name": "Out — Intake (4/both)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8971,7 +8971,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "2809da97-65e2-4b80-b605-e15814969fa0",
+      "id": "cdaf7b77-afb6-4691-aaeb-940abdf20ac3",
       "name": "Out — Intake Plain",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -8999,7 +8999,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "69d45155-4a31-4917-b4bb-1e94b34a25c6",
+      "id": "6e28a76a-5da5-458d-ac29-0d6a90145735",
       "name": "NOTE — Exam intake",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -9015,7 +9015,7 @@
       }
     },
     {
-      "id": "ebad4312-9efd-4e95-8982-174555ba6b7a",
+      "id": "2de5cd97-2722-4ec6-abf2-3c0afcd7d47c",
       "name": "IF — Exam Has Callback",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -9032,7 +9032,7 @@
           },
           "conditions": [
             {
-              "id": "a05df085-e108-4cc5-ad8d-312e851a73b7",
+              "id": "2193e09e-ded7-418f-9964-7854cceca636",
               "leftValue": "={{ String($('Run — Normalize').first().json.callback_query_id || '') }}",
               "rightValue": "",
               "operator": {
@@ -9046,7 +9046,7 @@
       }
     },
     {
-      "id": "89429531-4156-4f12-abc0-e44fce1ae6ec",
+      "id": "cf4f626c-9ae6-4a6a-bd6a-9c1ea92758d2",
       "name": "Ack — Exam",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -9069,7 +9069,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "cd18e34f-92ce-488c-90fa-66216044cb4e",
+      "id": "e5d42544-e7f5-4b1a-9357-62387cd6d537",
       "name": "Run — Exam Direct",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -9082,7 +9082,7 @@
       }
     },
     {
-      "id": "48bf6d78-d3a4-4635-9d73-160781231edc",
+      "id": "0a232244-ca5b-4cb3-8436-52b1ca236cf9",
       "name": "Exec — psy_11 Exam Core",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -9094,7 +9094,7 @@
         "workflowId": {
           "__rl": true,
           "mode": "id",
-          "value": "local"
+          "value": "EH9gyEwcmJQp8KKP"
         },
         "options": {
           "waitForSubWorkflow": true
@@ -9103,7 +9103,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "30a30572-6929-438a-8ef0-1c80cea37254",
+      "id": "176081da-d715-415f-b175-dfdf6e35aa57",
       "name": "Run — Exam Bridge",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -9116,7 +9116,7 @@
       }
     },
     {
-      "id": "479834e2-90c6-48b5-aa52-bcf117040bdc",
+      "id": "c424a0c0-3204-47ac-86c6-d0a1690f524d",
       "name": "IF — Exam Train Handoff",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -9133,7 +9133,7 @@
           },
           "conditions": [
             {
-              "id": "11792520-a3e3-4eb7-812e-b34cb6de2b78",
+              "id": "e234514f-7fbe-42a7-bd41-69efc84eb6c9",
               "leftValue": "={{ String($json.train_handoff) }}",
               "rightValue": "true",
               "operator": {
@@ -9147,7 +9147,7 @@
       }
     },
     {
-      "id": "4f8abb22-e55d-44ad-a809-c58c387badb7",
+      "id": "a3a0c7f5-98f6-4112-8abf-bddda9080488",
       "name": "IF — Exam Kb",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -9167,7 +9167,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "02362084-f6b3-411c-8cc2-ff44ceae72d4",
+                    "id": "b5d30019-f433-4f27-9eb9-9c896b26c5a2",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "cancel",
                     "operator": {
@@ -9190,7 +9190,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "01adaa9a-dfbe-488f-9037-6a91bf830518",
+                    "id": "2fd945f1-a633-4e8c-a772-1e397a483295",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "pair",
                     "operator": {
@@ -9213,7 +9213,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "2336af5e-9556-4a14-bcfd-b6a9430b30f1",
+                    "id": "bfb6a1de-2285-43cf-b568-e27c18834f32",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/none/t1",
                     "operator": {
@@ -9236,7 +9236,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "ee607c69-8731-483b-a0af-b0c831799446",
+                    "id": "00fae9a5-6bbe-40c3-8040-34d1285167d6",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/none/t2",
                     "operator": {
@@ -9259,7 +9259,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7046f4df-8055-4b3a-aa72-4b65a5baa56c",
+                    "id": "614375c4-5204-48e1-a4ca-3eeb242f19a0",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/next/t1",
                     "operator": {
@@ -9282,7 +9282,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "02ead70a-63d1-4213-a5df-6a2b5a890bc4",
+                    "id": "a19e114b-b282-499b-9d7a-77e254defe83",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/next/t2",
                     "operator": {
@@ -9305,7 +9305,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "10ccbc15-c1e4-4b08-9333-bdc3afb9d340",
+                    "id": "faea7766-2fb7-4cc8-94af-675e910add53",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/prev/t1",
                     "operator": {
@@ -9328,7 +9328,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "55fb3452-26a1-4910-a0ba-839c0f8b03a3",
+                    "id": "30dc188b-3abc-42cc-8e5d-f83156a35476",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/prev/t2",
                     "operator": {
@@ -9351,7 +9351,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "11c59892-749a-4cc4-a96d-3df8e755b7ba",
+                    "id": "09214b5b-da15-47d6-ad46-2875c0cd6fad",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/both/t1",
                     "operator": {
@@ -9374,7 +9374,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "dd5daaae-2db6-4142-84dc-ae65d99f95c6",
+                    "id": "0a2de66e-a79b-42c3-865b-c4fe2a85b1e0",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "1/both/t2",
                     "operator": {
@@ -9397,7 +9397,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "8f66e57c-4afb-448c-9134-aba4f1bafe9c",
+                    "id": "901f07e2-645c-471f-8761-f1e828ad4edf",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/none/t1",
                     "operator": {
@@ -9420,7 +9420,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "132bc3f0-0bd4-4ad0-b76b-50c43f94fab9",
+                    "id": "f3e00dee-5d31-463e-a64a-9ac86c690c75",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/none/t2",
                     "operator": {
@@ -9443,7 +9443,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d9122271-677e-4e3b-9ae6-b4de08ba27fb",
+                    "id": "376c276a-5b27-463f-b1d6-1508b9f30dd4",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/next/t1",
                     "operator": {
@@ -9466,7 +9466,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "6d61f4c0-7545-4fb3-aba2-80ffaa6b6401",
+                    "id": "192f7294-c2d1-4141-a03b-ed2c220f2288",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/next/t2",
                     "operator": {
@@ -9489,7 +9489,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "de44e743-88b9-48ae-8f30-fe0586a1973e",
+                    "id": "6a426c19-023e-43d0-bb14-201a8e7f48a2",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/prev/t1",
                     "operator": {
@@ -9512,7 +9512,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "273e76fc-52ec-451e-8310-053648df880f",
+                    "id": "c2fd17fa-098e-4d01-84ee-7eaa266bd83e",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/prev/t2",
                     "operator": {
@@ -9535,7 +9535,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0ab1687f-7932-4d70-b7c4-651525791747",
+                    "id": "4f644b88-1dd4-4231-bbe2-4ee7a0b44ecd",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/both/t1",
                     "operator": {
@@ -9558,7 +9558,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "2ad94cb6-37ce-414a-94f7-2cb1a05ce842",
+                    "id": "5a76c5e1-cf8d-498d-a05f-77c62bccfe84",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "2/both/t2",
                     "operator": {
@@ -9581,7 +9581,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d352bf07-c4bc-4a9f-909e-de1f46469b71",
+                    "id": "519b0c96-559c-43c5-80de-a7f61ea1607a",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/none/t1",
                     "operator": {
@@ -9604,7 +9604,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d43f0f78-1cbd-42e7-abfa-fb614f374f79",
+                    "id": "ca766f8d-448b-49f3-9da2-758a3b1cf7c5",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/none/t2",
                     "operator": {
@@ -9627,7 +9627,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "b1aef101-b6be-4c82-a56b-dd22208103f5",
+                    "id": "5e3441ca-0088-47da-8425-2f6fadcdcd69",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/next/t1",
                     "operator": {
@@ -9650,7 +9650,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3231d540-2862-4d65-8eea-7cd1916b80ab",
+                    "id": "95328c1e-887f-476e-b5d3-70355aee06c1",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/next/t2",
                     "operator": {
@@ -9673,7 +9673,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "c866c47a-d67f-4e5c-9138-b3b47bc9512b",
+                    "id": "7ce78df5-36f2-416d-9145-7d672885ea93",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/prev/t1",
                     "operator": {
@@ -9696,7 +9696,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "755a96b9-9c62-4cfd-882e-13a060de94b3",
+                    "id": "b47323bc-08f7-432e-937d-e0f9302b3329",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/prev/t2",
                     "operator": {
@@ -9719,7 +9719,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3541dcda-0732-427b-90c6-8e2e1a3e1f26",
+                    "id": "b2c1ac9c-fffa-4ef2-8d7a-b0ce997e82af",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/both/t1",
                     "operator": {
@@ -9742,7 +9742,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d6d79afb-07f4-4073-94b9-441dfa44d7d1",
+                    "id": "52d42d67-44bf-46da-a23f-69265ab6023e",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "3/both/t2",
                     "operator": {
@@ -9765,7 +9765,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "e785d440-c909-43b9-af6b-9e17f8214560",
+                    "id": "ade14292-1136-446c-aa0a-d1e0180a3408",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/none/t1",
                     "operator": {
@@ -9788,7 +9788,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "51153565-6c15-4b2b-81a6-1a9a03a0103f",
+                    "id": "cbb630a2-4251-435c-938b-36bc6bb26b10",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/none/t2",
                     "operator": {
@@ -9811,7 +9811,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "75b4767f-43a8-44a7-97a0-3206beb67385",
+                    "id": "d4b23e65-d2a6-497d-8b2c-11b792f8f6ce",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/next/t1",
                     "operator": {
@@ -9834,7 +9834,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "32a30eae-210c-4bda-b8a1-e2c6e3f24b1f",
+                    "id": "a170113e-a36a-4d93-b2f9-7647bd537d52",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/next/t2",
                     "operator": {
@@ -9857,7 +9857,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "b4176335-17b5-4fa4-b8a2-5e6ebb97a8a7",
+                    "id": "5a00802c-c38f-4cda-a502-bf4389c55844",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/prev/t1",
                     "operator": {
@@ -9880,7 +9880,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "4048bb29-93a8-4d0c-a979-5018e72993e0",
+                    "id": "f2cf1589-3c73-4594-a7b8-829ffaeb4594",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/prev/t2",
                     "operator": {
@@ -9903,7 +9903,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "63a3e728-6ddd-41d8-afc2-dca97ef5c51c",
+                    "id": "aaf822b3-70ee-427f-ba5e-30fdc38ee258",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/both/t1",
                     "operator": {
@@ -9926,7 +9926,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3d5b9a9a-196f-4b1f-b0d2-af9bbe95402a",
+                    "id": "4fab6001-e743-4f84-907e-0601c52031a1",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "4/both/t2",
                     "operator": {
@@ -9948,7 +9948,7 @@
       }
     },
     {
-      "id": "da491af1-24e1-4219-bee5-63b511f876c8",
+      "id": "12030083-8d34-4735-bc36-a3a9769d0248",
       "name": "Out — Exam (cancel)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -9992,7 +9992,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "424d7218-df79-43fc-b7ec-f6a1d162a486",
+      "id": "4b7d8949-2b25-4fe7-9300-decc35de2f2d",
       "name": "Out — Exam (pair)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10042,7 +10042,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "d0b9d346-5f2a-4e3c-a5e0-b469f134012f",
+      "id": "9d997a54-e84a-4e71-a772-cfaf944859aa",
       "name": "Out — Exam (1/none/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10098,7 +10098,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "0aa6c010-7f9e-40ec-b0e0-7bb796e5cdb2",
+      "id": "a1c44fa7-e639-4211-baf5-9eaf36be8484",
       "name": "Out — Exam (1/none/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10160,7 +10160,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "3ac1c1b8-e12f-43a6-9605-c52bf8effd91",
+      "id": "6eef49f0-b5c8-4cfd-b310-65660da440a5",
       "name": "Out — Exam (1/next/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10228,7 +10228,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "e6225c97-d602-4c9e-99dd-462406d77300",
+      "id": "82c38dcd-e9cc-45b9-9717-5b60f9cf6d03",
       "name": "Out — Exam (1/next/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10302,7 +10302,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "f6e4d55c-4922-4658-9491-000737ef72c0",
+      "id": "4926971e-9b6c-4517-8247-d18b907f7f1e",
       "name": "Out — Exam (1/prev/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10370,7 +10370,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "fea6f400-05b2-4ff7-89cf-862ea3f3eb1b",
+      "id": "5616de5a-b100-4daf-b06b-0e58834f24ee",
       "name": "Out — Exam (1/prev/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10444,7 +10444,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b1507062-9a55-4162-b026-87552ee7c97a",
+      "id": "7ebca60b-7ea7-4d06-be71-942801e0c106",
       "name": "Out — Exam (1/both/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10518,7 +10518,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "02640dac-192a-44ea-93c6-19e36c0f09ee",
+      "id": "03bd9d05-9069-4d4d-b4b5-9ffbcd5402d6",
       "name": "Out — Exam (1/both/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10598,7 +10598,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "d8d1a06d-3983-4032-8acf-838eb24c8dbe",
+      "id": "8eb9bb2c-09d7-44f9-9233-f440d5c5c445",
       "name": "Out — Exam (2/none/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10666,7 +10666,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "3eb229a7-0baa-4452-93b2-1f06fbc3efd7",
+      "id": "2f6fa64b-52b9-4f96-b753-99302339f05f",
       "name": "Out — Exam (2/none/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10740,7 +10740,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "525c1a01-ab0d-419c-86fc-cb6b47039287",
+      "id": "d299a804-6f15-4746-852f-d7ea30f87717",
       "name": "Out — Exam (2/next/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10820,7 +10820,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "816b4877-dfb5-4f0d-a6ef-12eabcc943d6",
+      "id": "a44b5258-c8b7-4583-93c2-eee822eccedf",
       "name": "Out — Exam (2/next/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10906,7 +10906,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "e627e8fa-ea7e-4039-99a1-021d10566588",
+      "id": "8f96f24e-7e92-4e08-b0ab-7bdb46eeb82d",
       "name": "Out — Exam (2/prev/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -10986,7 +10986,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "c788a84e-fda7-458e-a7a0-2900488e59f0",
+      "id": "48bc0b06-8f90-4706-ae48-130b0eb06172",
       "name": "Out — Exam (2/prev/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11072,7 +11072,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b7ada831-c1ec-42f3-a0af-035a3a688a02",
+      "id": "e9f2477c-8e0c-487b-9a61-ed01e98f1877",
       "name": "Out — Exam (2/both/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11158,7 +11158,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "64673c41-ee55-45c0-ac20-9695cdeefc00",
+      "id": "0c63ac39-ea47-44a8-a531-8d056aa86582",
       "name": "Out — Exam (2/both/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11250,7 +11250,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "7f48bd70-379f-407e-8dcc-b94892d6357e",
+      "id": "f0f4cf1f-7e9d-4fbe-852a-8a71f73ea5c8",
       "name": "Out — Exam (3/none/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11330,7 +11330,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "6b59f1e8-4a58-4534-8f43-ba03b553ccc3",
+      "id": "f65fad08-324b-484e-bc33-f47ff56b42d2",
       "name": "Out — Exam (3/none/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11416,7 +11416,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "7de0765f-3978-479d-99ce-67989de90600",
+      "id": "cf537b81-496f-4cb7-af4a-2c085a177c23",
       "name": "Out — Exam (3/next/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11508,7 +11508,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "752f375c-e68b-441e-a95b-e77fe068d30e",
+      "id": "7ed45cf9-0236-4b00-81fc-a8c188be4904",
       "name": "Out — Exam (3/next/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11606,7 +11606,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "baf51c9f-0339-40a7-b0fb-1c8e13b0aa26",
+      "id": "f168d79c-1348-49ae-87ee-e210f9534c6a",
       "name": "Out — Exam (3/prev/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11698,7 +11698,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "04e24fb2-dd26-4c23-8be5-f487dce4d0c6",
+      "id": "46c8b5c1-8a52-471c-a49f-992e65196654",
       "name": "Out — Exam (3/prev/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11796,7 +11796,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "39d1aeb6-a74b-407b-8da5-c022a18b8264",
+      "id": "a8d2921f-359f-4809-b6a6-102f4d1dfaad",
       "name": "Out — Exam (3/both/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11894,7 +11894,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "40bf1149-197e-4cb6-844b-7feefa4e4872",
+      "id": "3da3772c-a1f2-4790-9461-f4a104b8565f",
       "name": "Out — Exam (3/both/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -11998,7 +11998,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "ebc4f4f1-3450-4258-9678-c99dbe87e22f",
+      "id": "1a5ab549-9db0-4c79-b461-eeb58ebd7338",
       "name": "Out — Exam (4/none/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12090,7 +12090,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1b21b43b-eb0e-41b6-b3d5-e89145aa7ad4",
+      "id": "d3d83673-7a40-4aaf-9646-6d013b0d17a0",
       "name": "Out — Exam (4/none/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12188,7 +12188,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "79ac4a0e-79be-483f-9595-a4e23acb13a2",
+      "id": "b4ede56a-9b52-46fe-b6c3-35b2ddb28322",
       "name": "Out — Exam (4/next/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12292,7 +12292,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "16d9736e-0018-4d69-a8c5-f110a5ee98f2",
+      "id": "2338d701-f776-4f90-9efe-5271b099efd6",
       "name": "Out — Exam (4/next/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12402,7 +12402,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "dbac3712-9c54-46d0-a97d-635603b14ec2",
+      "id": "9f7813b0-4c5b-4b9c-921e-066a7788b5f3",
       "name": "Out — Exam (4/prev/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12506,7 +12506,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b54d3d0e-6a29-4d69-a6b2-18d75645d8f5",
+      "id": "ab3cc501-7f1d-4404-8793-02b2b31ed21d",
       "name": "Out — Exam (4/prev/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12616,7 +12616,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "23341863-c3a0-45f2-a506-f3a9e7684d8f",
+      "id": "b613b6df-fd8c-41c6-8ec1-ca317648289e",
       "name": "Out — Exam (4/both/t1)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12726,7 +12726,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "abbba349-8a52-4861-8897-d7ddad67c080",
+      "id": "f58c3d00-b484-4995-bc12-d50b2270b8d2",
       "name": "Out — Exam (4/both/t2)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12842,7 +12842,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "429cc10f-5446-4a36-be5f-0ae939f45637",
+      "id": "7b4915e5-b3e7-429c-a87b-5346d43f421d",
       "name": "Out — Exam Plain",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12870,7 +12870,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "08ee2baf-f735-43ab-8ed3-da8aaa3b5ecc",
+      "id": "63815639-3482-4081-bb68-d610440687e9",
       "name": "NOTE — Exam training",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -12886,7 +12886,7 @@
       }
     },
     {
-      "id": "9dd9e99a-983c-4168-a832-3dba627e116f",
+      "id": "df8f8323-c00d-4e0c-b043-75b1dd13ccf2",
       "name": "IF — Train Has Callback",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -12903,7 +12903,7 @@
           },
           "conditions": [
             {
-              "id": "d2001e63-9f0d-4ff8-9dcf-36fa7019c23a",
+              "id": "a19862aa-a329-4f1e-a2ba-877ad75a3b5b",
               "leftValue": "={{ String($('Run — Normalize').first().json.callback_query_id || '') }}",
               "rightValue": "",
               "operator": {
@@ -12917,7 +12917,7 @@
       }
     },
     {
-      "id": "1af8dad3-cb32-470b-a4ff-8dac10e6ed42",
+      "id": "1e542265-44e3-4737-b5a9-2c2efc7322c4",
       "name": "Ack — Train",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -12940,7 +12940,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "e6184573-74f2-4c93-b4cd-73cebdd4f9ac",
+      "id": "d6851c31-db59-4266-a6c5-c2a52a751130",
       "name": "Load — Exam Train Context",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -12965,7 +12965,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7ab87976-5b35-4f57-9304-cba957f12f4b",
+      "id": "6652cb86-ed4c-47b1-a295-24802cf0781c",
       "name": "Run — Exam Train Merge",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -12978,7 +12978,7 @@
       }
     },
     {
-      "id": "caf33936-038f-4835-bc7e-84bafa807a83",
+      "id": "bea84c68-9641-42f9-b8d6-7b3b6019a8bd",
       "name": "Run — Exam Train Step",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -12991,7 +12991,7 @@
       }
     },
     {
-      "id": "c12b4d41-7222-4f72-9525-0a3cf6182b03",
+      "id": "afbfa224-db00-40d9-986b-f570d553fa9b",
       "name": "DB — Ensure Exam Session",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -13016,7 +13016,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "697195b4-3a48-483e-83e3-b5701c80488a",
+      "id": "8870b493-0c28-4aee-a96b-5600f7392eb4",
       "name": "IF — Train Write Review",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -13033,7 +13033,7 @@
           },
           "conditions": [
             {
-              "id": "16d00a7b-820c-4745-a390-5f289e951e2d",
+              "id": "e099a0d7-126f-4632-a676-984f89c20a00",
               "leftValue": "={{ String($('Run — Exam Train Step').first().json.write_review) }}",
               "rightValue": "true",
               "operator": {
@@ -13047,7 +13047,7 @@
       }
     },
     {
-      "id": "070291b4-9a81-4964-9b3b-62271c9fa267",
+      "id": "ac7e027e-28a4-4de6-a5a6-438283a171e8",
       "name": "DB — Write Exam Review",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -13072,7 +13072,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "8c3601c9-c04c-4b19-bc40-cff7be5fd317",
+      "id": "98e848e8-e9d2-418b-9a55-17e8ee231a54",
       "name": "DB — Persist Exam Train",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -13097,7 +13097,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "0c38e9e8-4f71-4fda-a03b-949c98b4905b",
+      "id": "5116eb19-84af-4cf9-b271-064630ec57d3",
       "name": "IF — Train Check LLM",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -13114,7 +13114,7 @@
           },
           "conditions": [
             {
-              "id": "6e9b4fe6-b23e-4981-97d0-82f102a51353",
+              "id": "3ace4ac8-fdd4-4803-9594-416c8a987e49",
               "leftValue": "={{ String(!!$('Run — Exam Train Step').first().json.check_llm) }}",
               "rightValue": "true",
               "operator": {
@@ -13128,7 +13128,7 @@
       }
     },
     {
-      "id": "d87066f1-39e2-42aa-9a84-1a595c19e015",
+      "id": "551ea44a-88c4-46e8-9884-e76de29ec060",
       "name": "DB — Consume Check Quota",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -13153,7 +13153,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1af4c635-3663-4196-bea7-3a46986b528d",
+      "id": "e53b4201-d0a5-4dba-8f7e-e3c0f2f084e7",
       "name": "Run — Train Check Prep",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -13166,7 +13166,7 @@
       }
     },
     {
-      "id": "01da48a7-302b-4b17-8644-902237ba8a84",
+      "id": "50aaff4c-5e61-4574-90f3-1d5c92e7e01a",
       "name": "IF — Train Check Skip",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -13183,7 +13183,7 @@
           },
           "conditions": [
             {
-              "id": "77a60763-6f90-4f3b-91e7-fe89dafc3c27",
+              "id": "8afec2c3-da56-4271-bda2-cc8d9d18d11c",
               "leftValue": "={{ String($json.check_skip) }}",
               "rightValue": "true",
               "operator": {
@@ -13197,7 +13197,7 @@
       }
     },
     {
-      "id": "ffecbd0d-5a4c-4e54-9916-2fabe6ac7c21",
+      "id": "008113a7-b17a-493a-a836-90ba981dfe8f",
       "name": "HTTP — Train Check LLM",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -13227,7 +13227,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "6e11170b-ec70-4cd5-b878-5887c86be1de",
+      "id": "021cbbd6-3231-4101-9100-9164b4659606",
       "name": "Run — Train Check Map",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -13240,7 +13240,7 @@
       }
     },
     {
-      "id": "f238974c-d519-4cb2-a768-e202158d6b3a",
+      "id": "72b7ccab-1894-419f-9a65-12e3bae4a221",
       "name": "DB — Log Train Check Usage",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -13265,7 +13265,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "55c3608c-ee38-4916-bd97-8a53d922da9a",
+      "id": "727091e7-83d2-49dd-838b-07e86c401f5c",
       "name": "Run — Train Render",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -13278,7 +13278,7 @@
       }
     },
     {
-      "id": "599ad7fe-0a94-4d4f-aee2-fa5511f72943",
+      "id": "9f3347d8-eef2-4d6f-b669-a71c88fc633e",
       "name": "IF — Train Kb",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -13298,7 +13298,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0e0b49f7-2424-4185-8367-e50e0ccc1e46",
+                    "id": "cdf007d2-e87d-44b1-9f09-db3c6dfe2721",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "ad",
                     "operator": {
@@ -13321,7 +13321,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "6e5fb88e-9c05-4b9e-b3e1-bb077065505d",
+                    "id": "08365123-6c9b-4b35-b093-64efa4a20cb4",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "rate_check",
                     "operator": {
@@ -13344,7 +13344,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7de1da4b-a71b-4681-ba84-21e23d1a26a2",
+                    "id": "66da2a4f-059d-457a-874c-016e1a8ce36a",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "rate",
                     "operator": {
@@ -13367,7 +13367,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "1963807b-2173-448d-8673-c35a85dbb6da",
+                    "id": "5404b54c-32f7-4ee4-a968-61dbb0fb818f",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "pair",
                     "operator": {
@@ -13390,7 +13390,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "e5fdd68c-137f-4712-9558-5e5a20720e63",
+                    "id": "b190599b-916a-43bf-9233-a08faf56f2fa",
                     "leftValue": "={{ $json.keyboard_variant }}",
                     "rightValue": "cancel",
                     "operator": {
@@ -13412,7 +13412,7 @@
       }
     },
     {
-      "id": "39551632-21fb-42fd-a305-2b4ce93060e2",
+      "id": "1fd7a9ec-0a11-4184-bd7a-3d4bd4ef0fe7",
       "name": "Out — Train (ad)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -13498,7 +13498,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "925194fa-5e2f-4a4c-8813-3a5de27fdcfa",
+      "id": "d1e51b3d-a02c-443a-a738-bc36ba72fa89",
       "name": "Out — Train (rate_check)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -13590,7 +13590,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "080100db-44ec-4a41-8be4-11a17b182f54",
+      "id": "75fad919-ff50-409d-9bd7-9ad2af8670e3",
       "name": "Out — Train (rate)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -13670,7 +13670,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "79dc10f1-84a6-4ff6-b08b-40bef80eeeb2",
+      "id": "9ae969f4-fe99-4ea8-8949-dc5d92993e4e",
       "name": "Out — Train (pair)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -13720,7 +13720,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "be1d6e24-3244-459a-ba5e-329b8d723984",
+      "id": "7be50dbe-6649-4346-88a0-db7f30574252",
       "name": "Out — Train (cancel)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -13764,7 +13764,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "cf5923d3-b0fc-4c3d-a8cd-0b1fa6278d35",
+      "id": "aa5d1f11-e632-4911-9e9f-29ec0f310d1e",
       "name": "Out — Train Plain",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
