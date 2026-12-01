@@ -29,7 +29,7 @@ function nodeByName(wf, name) {
   return n;
 }
 
-test('psy_08 local export: reply panel on plain outs, menu inline on welcome/help', () => {
+test('psy_08 local export: reply panel on plain outs and welcome, menu inline on help', () => {
   const wf = loadWf();
   const labels = ['Квиз', 'Экзамен', 'Добавить лекцию', 'Стоп', 'Справка'];
 
@@ -37,8 +37,8 @@ test('psy_08 local export: reply panel on plain outs, menu inline on welcome/hel
     'Out — busy',
     'Out — stop_idle',
     'Out — stop',
-    'Out — Welcome Panel',
-    'Out — Ensure Welcome Panel',
+    'Out — welcome',
+    'Out — Ensure Welcome',
     'Out — Intake Plain',
     'Out — Exam Plain',
     'Out — Train Plain',
@@ -56,7 +56,7 @@ test('psy_08 local export: reply panel on plain outs, menu inline on welcome/hel
     assert.deepEqual(texts, labels, name);
   }
 
-  for (const name of ['Out — welcome', 'Out — help', 'Out — Ensure Welcome']) {
+  for (const name of ['Out — help']) {
     const n = nodeByName(wf, name);
     assert.equal(n.parameters.replyMarkup, 'inlineKeyboard', name);
     const cbs = [];
@@ -93,4 +93,17 @@ test('psy_08 local export: reply panel on plain outs, menu inline on welcome/hel
   const rawId = typeof wfId === 'string' ? wfId : wfId && wfId.value;
   assert.equal(String(rawId), PSY_11_ID);
   assert.notEqual(PSY_11_ID, 'local');
+});
+
+test('psy_08 local export: no filler panel message after /start or new-user welcome', () => {
+  const wf = loadWf();
+  const names = (wf.nodes || []).map((x) => x.name);
+  assert.ok(!names.includes('Out — Welcome Panel'));
+  assert.ok(!names.includes('Out — Ensure Welcome Panel'));
+  assert.doesNotMatch(JSON.stringify(wf), /Кнопки внизу закрепил/);
+  const conns = wf.connections || {};
+  for (const src of ['Out — welcome', 'Out — Ensure Welcome']) {
+    const c = conns[src];
+    assert.ok(!c || !(c.main || []).some((o) => (o || []).length), `${src} must not chain a second send`);
+  }
 });

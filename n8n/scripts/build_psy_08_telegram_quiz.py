@@ -1992,12 +1992,12 @@ LEFT JOIN LATERAL (
     ]
     nodes.append(switch_action(1080, 300, cases))
 
-    # Shared simple replies. welcome/help: fixed menu:* inline (one reply_markup only).
-    # /start also chains a plain reply-panel message so the sticky keyboard is installed.
-    # busy/stop_idle: plain + reply panel. menu:* callbacks also need answerCallbackQuery.
+    # Shared simple replies. Telegram allows one reply_markup per message:
+    # welcome (/start, new user) carries the sticky reply panel itself (no filler message);
+    # help carries the five menu:* inline buttons. busy/stop_idle: plain + reply panel. menu:* callbacks also need answerCallbackQuery.
     y_simple = 0
     for i, action in enumerate(["welcome", "help", "busy", "stop_idle"]):
-        if action in ("welcome", "help"):
+        if action == "help":
             send = tg_send_menu_inline(
                 f"Out — {action}",
                 1280,
@@ -2016,16 +2016,6 @@ LEFT JOIN LATERAL (
         nodes.append(send)
         link(connections, "Run — Switch Action", send["name"], src_output=cases.index(action))
 
-    nodes.append(
-        tg_send(
-            "Out — Welcome Panel",
-            1520,
-            y_simple,
-            text="={{ 'Кнопки внизу закрепил.' }}",
-            chat_id="={{ $('Run — Route').first().json.chat_id }}",
-        )
-    )
-    link(connections, "Out — welcome", "Out — Welcome Panel")
 
     # Dismiss spinner when the user tapped menu:* (welcome/help/busy/stop_idle/stop).
     nodes.append(
@@ -2182,7 +2172,7 @@ return [{{ json: {{
         )
     )
     nodes.append(
-        tg_send_menu_inline(
+        tg_send(
             "Out — Ensure Welcome",
             1880,
             560,
@@ -2190,23 +2180,11 @@ return [{{ json: {{
             chat_id="={{ $json.chat_id }}",
         )
     )
-    # New-user welcome has inline menu only; also send a tiny plain message with reply panel
-    # so the sticky bottom keyboard is installed (Telegram: one reply_markup per message).
-    nodes.append(
-        tg_send(
-            "Out — Ensure Welcome Panel",
-            1880,
-            640,
-            text="={{ 'Кнопки внизу закрепил.' }}",
-            chat_id="={{ $('Run — Route').first().json.chat_id }}",
-        )
-    )
     link(connections, "Run — Switch Action", "DB — Ensure User", src_output=cases.index("ensure_user"))
     link(connections, "DB — Ensure User", "Run — After Ensure")
     link(connections, "Run — After Ensure", "IF — Ensure Has Invite")
     link(connections, "IF — Ensure Has Invite", "DB — Redeem Invite", src_output=0)
     link(connections, "IF — Ensure Has Invite", "Out — Ensure Welcome", src_output=1)
-    link(connections, "Out — Ensure Welcome", "Out — Ensure Welcome Panel")
 
     # redeem_invite
     nodes.append(
