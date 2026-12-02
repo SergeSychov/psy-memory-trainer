@@ -1,19 +1,23 @@
 'use strict';
 
 /**
- * Expert reviewer for generated exam items (prompt version exam_review_v1).
+ * Expert reviewer for generated exam items (prompt version exam_review_v2).
  *
  * A second, judge-only LLM pass (never writes new questions from scratch): it receives ONE part of
  * an item together with the same fragments the generator saw, and reports problems.
- *   mcq kind    - question + options A-D WITHOUT the key (blind): the reviewer picks its own answer,
- *                 code compares it with answer_key, so a key that points to the wrong (e.g. opposite
- *                 polarity) option is caught by a plain comparison, not by trusting a self-check flag.
- *   etalon kind - question + etalon + bullets: every part answered, named terms defined, on topic,
- *                 grounded in the fragments.
+ *   mcq kind    - question + options A-D + the marked key (shown LAST). The reviewer first checks the key
+ *                 against the polarity and the named terms of the question, argues against the key, and only
+ *                 then solves the question itself (own_choice); code compares own_choice with answer_key.
+ *   etalon kind - question + etalon + bullets: every part answered, named terms defined, on topic.
+ *
+ * v2 evidence rule (computed by code, not trusted from the model): a BLOCK issue must carry a verbatim quote
+ * that is really found in the fragments (contradiction: also in the etalon; part/term gaps: the named part or
+ * term is really in the question). Without a verified quote the issue is downgraded to soft and cannot hide an
+ * item. `ungrounded` is always soft and needs a quoted etalon claim plus a stated evidence gap.
  *
  * Pure functions, no network, no secrets, no course texts (the prompts below are generic).
  *   buildReviewRequest(kind, item, fragments, opts) -> { request_body, user, system }
- *   parseReviewResponse(kind, content, item)        -> normalized part verdict (issues computed by code)
+ *   parseReviewResponse(kind, content, item, fragments) -> normalized part verdict (issues computed by code)
  *   decideItem(item, parts, opts)                   -> { status, verdict, issues, patch, applied }
  *   mcqGuards / slotMcq                             -> deterministic MCQ filters shared with psy_12 Gen Parse
  *   estimateReviewCostUsd(...)                      -> pre-flight projection for the budget gate
@@ -22,7 +26,7 @@
  * visible in training: ok, fixed, own_words, legacy.
  */
 
-const PROMPT_VERSION = 'exam_review_v1';
+const PROMPT_VERSION = 'exam_review_v2';
 const LETTERS = ['A', 'B', 'C', 'D'];
 
 const STATUS = Object.freeze({
@@ -45,43 +49,49 @@ const ETALON_CODES = Object.freeze([
 const ALL_CODES = Object.freeze([...MCQ_CODES, ...ETALON_CODES]);
 
 const MODEL = 'deepseek-flash';
-const MAX_TOKENS = Object.freeze({ mcq: 800, etalon: 1000 });
+const MAX_TOKENS = Object.freeze({ mcq: 1000, etalon: 1100 });
+// Thinking mode counts the reasoning tokens in completion_tokens: leave room for them.
+const MAX_TOKENS_THINKING = Object.freeze({ mcq: 4000, etalon: 3500 });
 const DEFAULT_PRICES = Object.freeze({ miss: 0.3, hit: 0.006, out: 1.2 });
+
+const QUOTE_RULE = 'Цитата — дословный отрывок (до 200 символов) из фрагментов, без изменений. Если подходящей цитаты нет, оставь поле пустым: проблема без цитаты не считается блокирующей.';
 
 const SYSTEM_MCQ = [
   'Ты строгий проверяющий вопросов с выбором ответа для экзамена по психологии. Ты не придумываешь вопросы заново, а ищешь ошибки в готовом.',
-  'Тебе даны вопрос, четыре варианта A–D и фрагменты материалов курса. Какой вариант отмечен верным, тебе НЕ сказано: определи это сам. Истина — только то, что написано во фрагментах.',
-  'Шаги:',
-  '1. Прочитай вопрос как вопрос, а не как заголовок темы. Что именно спрашивают и о каком явлении: положительном или отрицательном («неблагоприятное», «нарушения», «ошибки» — это не норма).',
-  '2. Выбери вариант, который по фрагментам верно отвечает на вопрос: own_choice (буква A–D). Если ни один не подходит или фрагменты не дают ответа — null.',
-  '3. also_defensible: буквы ДРУГИХ вариантов, которые тоже можно защитить по фрагментам как ответ на этот вопрос. Нет таких — [].',
-  '4. absurd: буквы вариантов, которые вообще не связаны с вопросом или нелепы. Хороший неверный вариант — типичная путаница с соседним понятием, а не нелепость.',
-  '5. polarity_ok: true, если выбранный тобой вариант описывает то же по знаку явление, о котором спрашивают (дисгармоничное, а не гармоничное; нарушение, а не норма). Если own_choice = null — false.',
-  '6. pairs_supported: true, если все пары «термин — определение» и утверждения выбранного варианта прямо есть во фрагментах.',
+  'Тебе даны вопрос, четыре варианта A–D, фрагменты материалов курса и вариант, отмеченный как верный (ключ, он указан в конце). Истина — только то, что написано во фрагментах. Ключу не доверяй: твоя задача — проверить его.',
+  'Работай строго по шагам:',
+  '1. stem: прочитай вопрос как вопрос, а не как заголовок темы. polarity — о каком по знаку явлении спрашивают: negative (нарушения, ошибки, неблагоприятное, «дис-», «не-»), positive или neutral. named_terms — термины и понятия, названные в вопросе.',
+  '2. key_check (ещё до собственного решения): проверь отмеченный ключ. matches_polarity — описывает ли ключ явление с тем же знаком, что в вопросе (вопрос про дисгармоничное — ключ не про гармоничное; про нарушение — не про норму). terms_ok — относится ли ключ именно к названным в вопросе терминам, а не к соседним или противоположным. counter_argument — самый сильный довод (1–2 предложения), почему ключ может быть НЕВЕРНЫМ. counter_quote — цитата из фрагментов, на которой этот довод держится. key_is_wrong — true только если такая цитата есть и она показывает, что ключ не отвечает на вопрос.',
+  '3. own_choice: теперь реши сам по фрагментам, как будто ключа нет: буква A–D, а если ни один вариант не подходит или фрагменты не дают ответа — null. own_quote — цитата из фрагментов, подтверждающая твой выбор.',
+  '4. also_defensible: буквы ДРУГИХ вариантов, которые тоже можно защитить по фрагментам. Нет таких — []. also_quote — цитата в их поддержку.',
+  '5. absurd: буквы вариантов, не связанных с вопросом или нелепых. Хороший неверный вариант — типичная путаница с соседним понятием, а не нелепость.',
+  '6. pairs_supported: true, если все пары «термин — определение» и утверждения варианта-ключа прямо есть во фрагментах. Если false — укажи цитату в counter_quote.',
   '7. hint_words: буквы вариантов со словами-подсказками («только», «исключительно», «всегда», «никогда», «единственный», «полностью»), которых нет в остальных вариантах, или с формулировкой «все перечисленные» / «ничего из перечисленного».',
-  'Не придирайся к стилю, длине и орфографии. Отмечай проблему только если можешь назвать конкретную причину по фрагментам.',
-  'issues: список {"code","severity","detail"}. code только из: ' + MCQ_CODES.join(', ') + '. severity: block (вопрос нельзя показывать как есть) или soft. detail — до 140 символов, без цитат из вопроса.',
+  QUOTE_RULE,
+  'Не придирайся к стилю, длине и орфографии. Отмечай блокирующую проблему только с цитатой.',
+  'issues: необязательный список {"code","severity","quote","detail"}. code только из: ' + MCQ_CODES.join(', ') + '. severity: block или soft. quote — цитата из фрагментов (для block обязательна). detail — до 140 символов, без цитат из вопроса.',
   'verdict: ok (проблем нет), fix (можешь исправить блок по фрагментам) или reject (исправить по фрагментам нельзя). confidence: high или low.',
   'fix только при verdict fix: {"correct","wrong":[3 строки],"why_wrong":[3 строки],"explanation_simple"}. Один верный вариант (по фрагментам, с той же полярностью, что в вопросе) и три неверных одной длины и формы, типичная путаница с соседними понятиями из тех же фрагментов, ни один неверный не является правдой, без слов-подсказок. Пары «X — Y» бери только из фрагментов. explanation_simple — 1–3 предложения, бытовой пример.',
   'Ответ — только JSON без пояснений:',
-  '{"own_choice":"A","also_defensible":[],"absurd":[],"hint_words":[],"polarity_ok":true,"pairs_supported":true,"issues":[],"verdict":"ok","confidence":"high","fix":null}',
+  '{"stem":{"polarity":"negative","named_terms":[]},"key_check":{"matches_polarity":true,"terms_ok":true,"counter_argument":"","counter_quote":"","key_is_wrong":false},"own_choice":"A","own_quote":"","also_defensible":[],"also_quote":"","absurd":[],"pairs_supported":true,"hint_words":[],"issues":[],"verdict":"ok","confidence":"high","fix":null}',
 ].join('\n');
 
 const SYSTEM_ETALON = [
   'Ты строгий проверяющий эталонов ответа для экзамена по психологии. Ты не пишешь ответ заново, а ищешь ошибки в готовом.',
   'Тебе даны экзаменационный вопрос, фрагменты материалов курса, эталон ответа и опорные пункты. Истина — только то, что написано во фрагментах.',
   'Проверь:',
-  '1. covers_every_part: разбей вопрос на части (по точке, «и», запятой, «особенности», «причины и …», «типы …»). Эталон отвечает на КАЖДУЮ часть? Если во фрагментах ответа на часть нет и эталон прямо об этом говорит одной фразой, это допустимо.',
-  '2. defines_named_terms: каждый термин, названный в вопросе, определён или объяснён в эталоне до перечисления видов и признаков (например, что такое «благополучная» и «неблагополучная» семья). Если фрагменты называют то же понятие другим словом, эталон указывает соответствие.',
+  '1. covers_every_part: разбей вопрос на части (по точке, «и», запятой, «особенности», «причины и …», «типы …»). Эталон отвечает на КАЖДУЮ часть? Если false, укажи uncovered_part (дословный кусок вопроса, на который нет ответа) и uncovered_fragment_quote (цитата из фрагментов, где этот ответ есть; если во фрагментах его нет, поле пустое).',
+  '2. defines_named_terms: каждый термин, названный в вопросе, определён или объяснён в эталоне до перечисления видов и признаков. Если false, укажи undefined_term (дословно из вопроса) и term_fragment_quote (цитата из фрагментов с определением; если во фрагментах определения нет, поле пустое).',
   '3. on_topic: эталон не уходит в соседние темы и не добавляет факты из чужого вопроса.',
-  '4. grounded: утверждения эталона подтверждены фрагментами; нет выдуманных терминов, фамилий, дат, определений. Если фрагменты слабо покрывают вопрос и эталон помечен как общий ответ без ссылок на курс, не считай это ошибкой.',
-  '5. contradiction: true, если эталон противоречит фрагментам или сам себе (включая опорные пункты).',
-  'Не придирайся к стилю, длине и орфографии. Отмечай проблему только если можешь назвать конкретную причину.',
-  'issues: список {"code","severity","detail"}. code только из: ' + ETALON_CODES.join(', ') + '. severity: block или soft. detail — до 140 символов, без цитат из вопроса.',
+  '4. ungrounded_claims: утверждения эталона, которых нет во фрагментах и которые нельзя считать общеизвестными: [{"claim":"дословный отрывок из эталона","gap":"чего именно не хватает во фрагментах"}]. Нет таких — []. Если фрагменты слабо покрывают вопрос и эталон — общий ответ без ссылок на курс, это не ошибка.',
+  '5. contradiction: true, если эталон противоречит фрагментам или сам себе. Тогда обязательны contradiction_etalon_quote (дословно из эталона или пунктов) и contradiction_fragment_quote (дословно из фрагментов).',
+  QUOTE_RULE,
+  'Не придирайся к стилю, длине и орфографии. Блокирующая проблема существует только с цитатой из фрагментов.',
+  'issues: необязательный список {"code","severity","quote","detail"}. code только из: ' + ETALON_CODES.join(', ') + '. severity: block или soft. quote — цитата из фрагментов (для block обязательна). detail — до 140 символов, без цитат из вопроса.',
   'verdict: ok, fix (можешь исправить по фрагментам) или reject. confidence: high или low.',
   'fix только при verdict fix: {"etalon","bullets"}. etalon — 2–5 предложений понятным языком (до 8 для вопроса из нескольких частей), только на фрагментах, термины вопроса определены в начале; bullets — 2–6 коротких опорных пунктов.',
   'Ответ — только JSON без пояснений:',
-  '{"covers_every_part":true,"defines_named_terms":true,"on_topic":true,"grounded":true,"contradiction":false,"issues":[],"verdict":"ok","confidence":"high","fix":null}',
+  '{"covers_every_part":true,"uncovered_part":"","uncovered_fragment_quote":"","defines_named_terms":true,"undefined_term":"","term_fragment_quote":"","on_topic":true,"ungrounded_claims":[],"contradiction":false,"contradiction_etalon_quote":"","contradiction_fragment_quote":"","issues":[],"verdict":"ok","confidence":"high","fix":null}',
 ].join('\n');
 
 // ------------------------------------------------------------------ helpers
@@ -219,6 +229,8 @@ function buildReviewUser(kind, item, fragments, opts) {
   if (kind === 'mcq') {
     lines.push('', 'ВАРИАНТЫ');
     LETTERS.forEach((L) => lines.push(`${L}. ${clean(it[`choice_${L.toLowerCase()}`], 400)}`));
+    // The key goes last: the reviewer must check it (polarity, terms, counter-argument) before solving.
+    lines.push('', `ОТМЕЧЕННЫЙ КЛЮЧ: ${String(it.answer_key || '').toUpperCase()}`);
   } else {
     lines.push('', 'ЭТАЛОН', clean(it.etalon, 1500));
     const bullets = asArray(it.bullets).map((b) => clean(b, 300)).filter(Boolean).slice(0, 8);
@@ -247,7 +259,7 @@ function buildReviewRequest(kind, item, fragments, opts) {
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
-    max_tokens: o.max_tokens || MAX_TOKENS[kind],
+    max_tokens: o.max_tokens || (o.thinking === true ? MAX_TOKENS_THINKING : MAX_TOKENS)[kind],
     temperature: 0,
     response_format: { type: 'json_object' },
     stream: false,
@@ -270,23 +282,53 @@ function estimateReviewCostUsd(requestBody, opts) {
 
 // -------------------------------------------------------------------- verdict
 
-function normIssues(list, allowed) {
+function addIssue(issues, code, severity, detail) {
+  if (!issues.some((i) => i.code === code)) issues.push({ code, severity, detail });
+}
+
+// ---- evidence (verbatim quotes), checked by code
+
+function normText(v) {
+  return String(v == null ? '' : v)
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^a-zа-я0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * True when `quote` is a real, non-trivial verbatim excerpt of one of `sources` (case, punctuation and
+ * whitespace are ignored; «…» / «...» may join several excerpts, each of them must be found).
+ */
+function quoteFound(quote, sources) {
+  const pieces = String(quote == null ? '' : quote).split(/…|\.{3}/).map(normText).filter(Boolean);
+  if (!pieces.length || pieces.some((p) => p.length < 8)) return false;
+  const hay = ` ${asArray(sources).map(normText).join(' | ')} `;
+  return pieces.every((p) => hay.includes(` ${p} `) || hay.includes(p));
+}
+
+/** Add an issue that is blocking only when its evidence was verified; otherwise it stays soft. */
+function addEvidenced(issues, code, verified, detail) {
+  if (issues.some((i) => i.code === code && i.severity === 'block')) return;
+  const soft = issues.findIndex((i) => i.code === code);
+  if (soft >= 0) issues.splice(soft, 1);
+  issues.push({ code, severity: verified ? 'block' : 'soft', detail: verified ? detail : `${detail} (no verified quote)`, ...(verified ? {} : { unverified: true }) });
+}
+
+/** Model-supplied issues: only allowed codes; `block` needs a quote found in the fragments, else soft. */
+function normIssues(list, allowed, fragments) {
   const out = [];
   for (const raw of asArray(list)) {
     if (!raw || typeof raw !== 'object') continue;
     const code = String(raw.code || '').trim();
     if (!allowed.includes(code)) continue;
-    out.push({
-      code,
-      severity: raw.severity === 'soft' ? 'soft' : 'block',
-      detail: clean(raw.detail, 160),
-    });
+    const wantsBlock = raw.severity !== 'soft' && code !== 'ungrounded';
+    const verified = wantsBlock && quoteFound(raw.quote, fragments);
+    const issue = { code, severity: verified ? 'block' : 'soft', detail: clean(raw.detail, 160) };
+    if (wantsBlock && !verified) issue.unverified = true;
+    out.push(issue);
   }
   return out;
-}
-
-function addIssue(issues, code, severity, detail) {
-  if (!issues.some((i) => i.code === code)) issues.push({ code, severity, detail });
 }
 
 function letters(v) {
@@ -318,39 +360,69 @@ function validEtalonFix(fix) {
  * that says "ok" while its own fields disagree cannot pass an item.
  * @returns {{ok: boolean, kind: string, verdict?: string, confidence?: string, issues?: object[], fix?: object|null, raw?: object, error?: string}}
  */
-function parseReviewResponse(kind, content, item) {
+function parseReviewResponse(kind, content, item, fragments) {
   const obj = parseJsonLoose(content);
   if (!obj || typeof obj !== 'object') return { ok: false, kind, error: 'bad_json' };
   const confidence = obj.confidence === 'low' ? 'low' : 'high';
-  if (kind === 'mcq') {
-    const issues = normIssues(obj.issues, MCQ_CODES);
-    const key = String((item && item.answer_key) || '').toUpperCase();
-    const own = LETTERS.includes(String(obj.own_choice || '').toUpperCase()) ? String(obj.own_choice).toUpperCase() : null;
-    if (own == null) addIssue(issues, 'no_correct', 'block', 'reviewer found no option supported by the fragments');
-    else if (key && own !== key) addIssue(issues, 'key_mismatch', 'block', `reviewer chose ${own}, key is ${key}`);
-    const also = letters(obj.also_defensible).filter((l) => l !== own && l !== key);
-    if (also.length) addIssue(issues, 'multiple_correct', 'block', `also defensible: ${also.join(',')}`);
-    if (own != null && obj.polarity_ok === false) addIssue(issues, 'polarity', 'block', 'chosen option has the opposite polarity to the question');
-    if (own != null && obj.pairs_supported === false) addIssue(issues, 'unsupported_pair', 'block', 'a pair or statement of the chosen option is not in the fragments');
-    const hints = letters(obj.hint_words);
-    if (hints.length) addIssue(issues, 'hint_words', 'soft', `tell-tale words in: ${hints.join(',')}`);
-    const absurd = letters(obj.absurd);
-    if (absurd.length >= 2) addIssue(issues, 'distractor_absurd', 'soft', `absurd options: ${absurd.join(',')}`);
-    const blocking = issues.some((i) => i.severity === 'block');
-    const fix = blocking ? validMcqFix(obj.fix, item && item.item_id) : null;
-    const verdict = !blocking ? 'ok' : fix ? 'fix' : 'reject';
-    return { ok: true, kind, verdict, confidence, issues, fix, own_choice: own, raw: { verdict_model: String(obj.verdict || '') } };
+  // the SAME fragments the reviewer saw: quotes are verified against them (none given -> nothing can block)
+  const fr = fragmentList(fragments);
+  return kind === 'mcq' ? parseMcq(obj, item, confidence, fr) : parseEtalon(obj, item, confidence, fr);
+}
+
+function parseMcq(obj, item, confidence, fr) {
+  const issues = normIssues(obj.issues, MCQ_CODES, fr);
+  const kc = asObject(obj.key_check);
+  const key = String((item && item.answer_key) || '').toUpperCase();
+  const own = LETTERS.includes(String(obj.own_choice || '').toUpperCase()) ? String(obj.own_choice).toUpperCase() : null;
+  const counterOk = quoteFound(kc.counter_quote, fr);
+  const ownOk = quoteFound(obj.own_quote, fr);
+  const alsoOk = quoteFound(obj.also_quote, fr);
+  if (own == null) addEvidenced(issues, 'no_correct', counterOk, 'reviewer found no option supported by the fragments');
+  else if (key && own !== key) addEvidenced(issues, 'key_mismatch', ownOk || counterOk, `reviewer chose ${own}, key is ${key}`);
+  if (kc.key_is_wrong === true) addEvidenced(issues, 'key_mismatch', counterOk, 'the key does not answer the question');
+  if (kc.matches_polarity === false) addEvidenced(issues, 'polarity', counterOk, 'the key has the opposite polarity to the question');
+  if (kc.terms_ok === false) addEvidenced(issues, 'unsupported_pair', counterOk, 'the key is about other terms than the question names');
+  if (obj.pairs_supported === false) addEvidenced(issues, 'unsupported_pair', counterOk, 'a pair or statement of the key is not in the fragments');
+  const also = letters(obj.also_defensible).filter((l) => l !== own && l !== key);
+  if (also.length) addEvidenced(issues, 'multiple_correct', alsoOk, `also defensible: ${also.join(',')}`);
+  const hints = letters(obj.hint_words);
+  if (hints.length) addIssue(issues, 'hint_words', 'soft', `tell-tale words in: ${hints.join(',')}`);
+  const absurd = letters(obj.absurd);
+  if (absurd.length >= 2) addIssue(issues, 'distractor_absurd', 'soft', `absurd options: ${absurd.join(',')}`);
+  const blocking = issues.some((i) => i.severity === 'block');
+  const fix = blocking ? validMcqFix(obj.fix, item && item.item_id) : null;
+  const verdict = !blocking ? 'ok' : fix ? 'fix' : 'reject';
+  const unverified = issues.filter((i) => i.unverified).length;
+  return { ok: true, kind: 'mcq', verdict, confidence, issues, fix, own_choice: own, unverified, raw: { verdict_model: String(obj.verdict || '') } };
+}
+
+function parseEtalon(obj, item, confidence, fr) {
+  const q = clean(item && item.question_text);
+  const eta = [clean(item && item.etalon), ...asArray(item && item.bullets).map((b) => clean(b))];
+  const issues = normIssues(obj.issues, ETALON_CODES, fr);
+  if (obj.covers_every_part === false) {
+    addEvidenced(issues, 'part_uncovered', quoteFound(obj.uncovered_part, [q]) && quoteFound(obj.uncovered_fragment_quote, fr), 'a part of the question is not answered');
   }
-  const issues = normIssues(obj.issues, ETALON_CODES);
-  if (obj.covers_every_part === false) addIssue(issues, 'part_uncovered', 'block', 'a part of the question is not answered');
-  if (obj.defines_named_terms === false) addIssue(issues, 'term_undefined', 'block', 'a term named in the question is not defined');
+  if (obj.defines_named_terms === false) {
+    addEvidenced(issues, 'term_undefined', quoteFound(obj.undefined_term, [q]) && quoteFound(obj.term_fragment_quote, fr), 'a term named in the question is not defined');
+  }
   if (obj.on_topic === false) addIssue(issues, 'off_topic', 'soft', 'the etalon drifts to a neighbouring topic');
-  if (obj.grounded === false) addIssue(issues, 'ungrounded', 'block', 'claims are not supported by the fragments');
-  if (obj.contradiction === true) addIssue(issues, 'contradiction', 'block', 'the etalon contradicts the fragments or itself');
+  const gaps = asArray(obj.ungrounded_claims).filter((c) => c && typeof c === 'object' && clean(c.gap) && quoteFound(c.claim, eta));
+  if (gaps.length) addIssue(issues, 'ungrounded', 'soft', `${gaps.length} claim(s) without support in the fragments`);
+  else {
+    // a bare "ungrounded" from the model without a quoted claim and gap is dropped
+    const i = issues.findIndex((x) => x.code === 'ungrounded');
+    if (i >= 0) issues.splice(i, 1);
+  }
+  if (obj.contradiction === true) {
+    addEvidenced(issues, 'contradiction', quoteFound(obj.contradiction_etalon_quote, eta) && quoteFound(obj.contradiction_fragment_quote, fr), 'the etalon contradicts the fragments or itself');
+  }
+  for (const i of issues) if (i.code === 'ungrounded') i.severity = 'soft';
   const blocking = issues.some((i) => i.severity === 'block');
   const fix = blocking ? validEtalonFix(obj.fix) : null;
   const verdict = !blocking ? 'ok' : fix ? 'fix' : 'reject';
-  return { ok: true, kind, verdict, confidence, issues, fix, raw: { verdict_model: String(obj.verdict || '') } };
+  const unverified = issues.filter((i) => i.unverified).length;
+  return { ok: true, kind: 'etalon', verdict, confidence, issues, fix, unverified, raw: { verdict_model: String(obj.verdict || '') } };
 }
 
 // ------------------------------------------------------------------ decision
@@ -420,6 +492,8 @@ module.exports = {
   ALL_CODES,
   MODEL,
   MAX_TOKENS,
+  MAX_TOKENS_THINKING,
+  quoteFound,
   DEFAULT_PRICES,
   SYSTEM_MCQ,
   SYSTEM_ETALON,

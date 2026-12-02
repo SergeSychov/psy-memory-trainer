@@ -77,8 +77,8 @@ function stubCall(handler) {
   };
 }
 
-const mcqOk = { own_choice: 'B', also_defensible: [], absurd: [], polarity_ok: true, pairs_supported: true, issues: [] };
-const etaOk = { covers_every_part: true, defines_named_terms: true, on_topic: true, grounded: true, contradiction: false, issues: [] };
+const mcqOk = { own_choice: 'B', also_defensible: [], absurd: [], pairs_supported: true, issues: [] };
+const etaOk = { covers_every_part: true, defines_named_terms: true, on_topic: true, ungrounded_claims: [], contradiction: false, issues: [] };
 
 test('run: HARD budget stops before the call that could exceed it; results are resumable', async () => {
   const built = S.buildCases({ sets: { aaaa: mkSet('aaaa', 5) } }, { primary: 'aaaa', groups: [] }, () => []);
@@ -115,8 +115,8 @@ test('summary: recall on pre-fix versions, false alarms on untouched items only'
   const built = S.buildCases({ sets: { aaaa: set } }, { primary: 'aaaa', groups: [{ kind: 'mcq_key', ordinals: [1, 2], csv: 'f' }] }, () => csv);
   // the critic disagrees with the pre-fix key of item 1 only; it flags the etalon of untouched item 4
   const stub = stubCall((body, user) => {
-    if (/own_choice/.test(body.messages[0].content)) return user.includes('Вопрос 1?') ? { ...mcqOk, own_choice: 'C' } : mcqOk;
-    return user.includes('Вопрос 4?') ? { ...etaOk, defines_named_terms: false } : etaOk;
+    if (/own_choice/.test(body.messages[0].content)) return user.includes('Вопрос 1?') ? { ...mcqOk, own_choice: 'C', own_quote: 'фрагмент 1' } : mcqOk;
+    return user.includes('Вопрос 4?') ? { ...etaOk, defines_named_terms: false, undefined_term: 'Вопрос 4', term_fragment_quote: 'фрагмент 4' } : etaOk;
   });
   const run = await S.runCalls(built.cases, { budget: 1, call: stub.fn });
   const rep = S.summarize(built.cases, run.results);
@@ -175,4 +175,25 @@ test('llmCall talks to LLM_BASE_URL with a bearer key and never echoes it on err
   } finally {
     srv.close();
   }
+});
+
+test('run (thinking, actual basis): thinking per kind, WORST-case gate never passes the budget, order is respected', async () => {
+  const built = S.buildCases({ sets: { aaaa: mkSet('aaaa', 4) } }, { primary: 'aaaa', groups: [] }, () => []);
+  const seen = [];
+  const stub = stubCall((body) => {
+    seen.push([/own_choice/.test(body.messages[0].content) ? 'mcq' : 'etalon', body.thinking.type, body.max_tokens]);
+    return /own_choice/.test(body.messages[0].content) ? mcqOk : etaOk;
+  });
+  const r = await S.runCalls(built.cases, {
+    budget: 0.02, budget_basis: 'actual', thinking: { mcq: true, etalon: false }, call: stub.fn,
+    order: (calls) => calls.slice().sort((a, b) => (a.part === b.part ? 0 : a.part === 'mcq' ? -1 : 1)),
+  });
+  assert.deepEqual(seen.slice(0, 4).map((x) => x[0]), ['mcq', 'mcq', 'mcq', 'mcq']);
+  assert.ok(seen.filter((x) => x[0] === 'mcq').every((x) => x[1] === 'enabled' && x[2] === 4000));
+  assert.ok(seen.filter((x) => x[0] === 'etalon').every((x) => x[1] === 'disabled'));
+  assert.ok(r.spent_actual <= 0.02);
+  // a budget below one worst-case call (max_tokens of output) stops before the first call
+  const tight = await S.runCalls(built.cases, { budget: 0.0005, budget_basis: 'actual', thinking: true, call: stub.fn });
+  assert.equal(tight.results.length, 0);
+  assert.equal(tight.stopped.reason, 'budget');
 });

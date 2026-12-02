@@ -13,8 +13,8 @@ Flow: cheap SQL "is there work" -> GET /health (whisper busy flag) -> claim ONE 
         generate per question: retrieval (match_exam_chunks) -> DeepSeek flash (thinking off) ->
                  etalon + bullets + A-D block + explanations -> psy.exam_items; every call -> psy.llm_usage
                  (exam_set_id). Pre-flight cost gate: set cap and monthly stop (80% of $5).
-        review   expert check (prompt exam_review_v1, deepseek-flash, thinking off, temperature 0): per question a BLIND
-                 MCQ call (options without the key) and an etalon call; verdicts are computed by code (lib exam_review.js),
+        review   expert check (prompt exam_review_v2, deepseek-flash, temperature 0): per question an MCQ
+                 call (key checked for polarity/terms, then solved) and an etalon call; block issues need a verified quote; verdicts are computed by code (lib exam_review.js),
                  fixes are re-validated, one repair attempt, manual_lock is never overwritten. Needs migration 0011.
                  Also runs for one question after a user complaint (payload.item_id, set already ready).
       -> job done / failed (retry up to 3) -> psy.enqueue_exam_review -> psy.finalize_exam_set / psy.fail_exam_set
@@ -916,8 +916,12 @@ plan.forEach((q, idx) => {
   const item = {
     item_id: g.row.item_id,
     answer_key: g.row.answer_key,
+    question_text: g.row.question_text,
+    etalon: g.row.etalon,
+    bullets: parseJ(g.row.bullets) || [],
   };
-  const part = parseReviewResponse(q.kind, parsed.content, item);
+  // quotes of the reviewer are verified against the SAME fragments it saw (v2 evidence rule)
+  const part = parseReviewResponse(q.kind, parsed.content, item, parseJ(g.row.fragments) || []);
   if (!part.ok) g.failed = true;
   else g.parts[q.kind] = part;
 });
@@ -1301,7 +1305,7 @@ def build() -> tuple[str, list, dict]:
             "**embed**: Ollama `/api/embeddings` (bge-m3, 1024). Down / not configured → done with a note, keyword path.\n"
             "**generate**: retrieval → DeepSeek flash (thinking off, tokens ≈ chars/2) → etalon, bullets, A–D; `llm_usage.exam_set_id`. "
             "Gate before any call: set cap $0.20, month stop 80% of $5. No chunks → `no_knowledge_base` (no invented course facts).\n"
-            "**review** (migration 0011): blind MCQ check + etalon check (`exam_review_v1`, flash, thinking off, temp 0), verdicts by code, "
+            "**review** (migration 0011): MCQ check + etalon check (`exam_review_v2`, flash, temp 0; block issues need a verified quote), verdicts by code, "
             "one repair, manual_lock kept; own gate (review cap $0.10 per set + month stop). Gate or budget failure = fail-closed (questions stay hidden, set fails, quota not charged).",
             1720,
             -300,

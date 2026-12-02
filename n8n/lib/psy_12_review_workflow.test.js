@@ -59,12 +59,12 @@ const row = (extra) => ({
 });
 const mcqResp = (o) => ({
   model: 'm',
-  choices: [{ message: { content: JSON.stringify({ own_choice: 'B', also_defensible: [], absurd: [], hint_words: [], polarity_ok: true, pairs_supported: true, issues: [], verdict: 'ok', confidence: 'high', fix: null, ...o }) } }],
+  choices: [{ message: { content: JSON.stringify({ stem: { polarity: 'neutral', named_terms: [] }, key_check: { matches_polarity: true, terms_ok: true, counter_argument: '', counter_quote: '', key_is_wrong: false }, own_choice: 'B', own_quote: 'синтетический фрагмент один', also_defensible: [], absurd: [], hint_words: [], pairs_supported: true, issues: [], verdict: 'ok', confidence: 'high', fix: null, ...o }) } }],
   usage: { prompt_tokens: 100, completion_tokens: 40 },
 });
 const etaResp = (o) => ({
   model: 'm',
-  choices: [{ message: { content: JSON.stringify({ covers_every_part: true, defines_named_terms: true, on_topic: true, grounded: true, contradiction: false, issues: [], verdict: 'ok', confidence: 'high', fix: null, ...o }) } }],
+  choices: [{ message: { content: JSON.stringify({ covers_every_part: true, defines_named_terms: true, on_topic: true, ungrounded_claims: [], contradiction: false, issues: [], verdict: 'ok', confidence: 'high', fix: null, ...o }) } }],
   usage: { prompt_tokens: 100, completion_tokens: 40 },
 });
 
@@ -131,7 +131,7 @@ test('psy_12 review: save SQL parameters match placeholders and apply only insid
   assert.match(sql, /INSERT INTO psy\.llm_usage/);
 });
 
-test('psy_12 review plan: MCQ item gets a blind MCQ call and an etalon call; no-MCQ item only the etalon call', () => {
+test('psy_12 review plan: MCQ item gets an MCQ call and an etalon call; no-MCQ item only the etalon call', () => {
   const out = run('Run — Review Plan', {
     nodes: { 'Run — Init': { constants: C } },
     items: [row(), row({ item_id: 'it-2', ordinal: 2, choice_a: null, choice_b: null, choice_c: null, choice_d: null, answer_key: null })],
@@ -144,7 +144,7 @@ test('psy_12 review plan: MCQ item gets a blind MCQ call and an etalon call; no-
   assert.equal(mcq.response_format.type, 'json_object');
   const user = mcq.messages[1].content;
   assert.match(user, /ВАРИАНТЫ/);
-  assert.doesNotMatch(user, /answer_key|ключ/i); // blind: the key is never sent
+  assert.match(user, /ОТМЕЧЕННЫЙ КЛЮЧ: B$/); // v2: the marked key is shown last, to be checked before solving
   assert.match(out[1].request_body.messages[1].content, /ЭТАЛОН/);
   assert.ok(out.every((o) => o.projected_total_usd > 0));
 });
@@ -211,7 +211,7 @@ test('psy_12 review parse: both ok -> ok, usage rows per call, nothing patched',
   assert.equal(o.apply, true);
   assert.equal(o.status, 'ok');
   assert.equal(o.patch_json, 'null');
-  assert.equal(o.prompt_version, 'exam_review_v1');
+  assert.equal(o.prompt_version, 'exam_review_v2');
   const usage = JSON.parse(o.usage_json);
   assert.deepEqual(usage.map((u) => u.step), ['exam_review_mcq', 'exam_review_etalon']);
   assert.ok(o.cost_usd > 0);
@@ -219,7 +219,7 @@ test('psy_12 review parse: both ok -> ok, usage rows per call, nothing patched',
 
 test('psy_12 review parse: key mismatch with a valid fix -> fixed with a re-slotted key', () => {
   const [o] = parseRun([row()], PLAN_BOTH, [
-    mcqResp({ own_choice: 'C', verdict: 'fix', fix: FIX }),
+    mcqResp({ own_choice: 'C', own_quote: 'синтетический фрагмент два', verdict: 'fix', fix: FIX }),
     etaResp(),
   ]);
   assert.equal(o.status, 'fixed');
@@ -230,7 +230,7 @@ test('psy_12 review parse: key mismatch with a valid fix -> fixed with a re-slot
 });
 
 test('psy_12 review parse: key mismatch without a fix -> own-words mode (A-D cleared, etalon kept)', () => {
-  const [o] = parseRun([row()], PLAN_BOTH, [mcqResp({ own_choice: 'C', verdict: 'reject' }), etaResp()]);
+  const [o] = parseRun([row()], PLAN_BOTH, [mcqResp({ own_choice: 'C', own_quote: 'синтетический фрагмент два', verdict: 'reject' }), etaResp()]);
   assert.equal(o.status, 'own_words');
   const patch = JSON.parse(o.patch_json);
   assert.equal(patch.answer_key, null);
@@ -239,15 +239,25 @@ test('psy_12 review parse: key mismatch without a fix -> own-words mode (A-D cle
 });
 
 test('psy_12 review parse: etalon problem without a valid fix -> needs_review (hidden)', () => {
-  const [o] = parseRun([row()], PLAN_BOTH, [mcqResp(), etaResp({ covers_every_part: false, verdict: 'reject' })]);
+  const [o] = parseRun([row()], PLAN_BOTH, [mcqResp(), etaResp({ covers_every_part: false, uncovered_part: 'Синтетический вопрос', uncovered_fragment_quote: 'синтетический фрагмент один', verdict: 'reject' })]);
   assert.equal(o.status, 'needs_review');
   assert.equal(o.apply, true);
   assert.equal(JSON.parse(o.issues_json)[0].code, 'part_uncovered');
 });
 
+test('psy_12 review parse v2: a block without a verified quote never hides or rewrites an item (uses the stored fragments)', () => {
+  const [o] = parseRun([row()], PLAN_BOTH, [
+    mcqResp({ own_choice: 'C', own_quote: 'нет такой цитаты в материалах', verdict: 'reject' }),
+    etaResp({ covers_every_part: false, uncovered_part: 'Синтетический вопрос', uncovered_fragment_quote: '', verdict: 'reject' }),
+  ]);
+  assert.equal(o.status, 'ok');
+  assert.equal(o.patch_json, 'null');
+  assert.ok(JSON.parse(o.issues_json).every((i) => i.severity === 'soft'));
+});
+
 test('psy_12 review parse: manual_lock never gets a patch', () => {
   const [o] = parseRun([row({ manual_lock: true })], PLAN_BOTH, [
-    mcqResp({ own_choice: 'C', verdict: 'fix', fix: FIX }),
+    mcqResp({ own_choice: 'C', own_quote: 'синтетический фрагмент два', verdict: 'fix', fix: FIX }),
     etaResp(),
   ]);
   assert.equal(o.status, 'needs_review');

@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Report-only run of the exam reviewer (exam_review_v1) over existing exam sets.
+ * Report-only run of the exam reviewer (exam_review_v2) over existing exam sets.
  * ZERO database writes: input is a JSON file from exam_review_collect.py (SELECTs only) and optional
  * CSV backups of earlier item versions; output goes to a private folder, never to git.
  *
@@ -253,7 +253,10 @@ async function llmCall(body, env) {
 
 /**
  * Sequential run with a HARD budget. `call(body)` -> DeepSeek-style response (injected in tests).
- * Stops before a call whose projected PEAK-priced cost would exceed the budget.
+ * Default: stops before a call whose projected PEAK-priced cost would exceed the budget.
+ * budget_basis 'actual' (thinking runs): prices of the CURRENT tariff tier, and the gate uses the WORST case
+ * of the next call (its whole input plus max_tokens of output), so the total can never pass the budget.
+ * opts.thinking: boolean | {mcq,etalon} | (part, state) => boolean; opts.order: (calls) => calls.
  */
 async function runCalls(cases, opts) {
   const o = opts || {};
@@ -264,17 +267,31 @@ async function runCalls(cases, opts) {
   let spentPeak = results.reduce((a, r) => a + (r.cost_peak || 0), 0);
   let spentActual = results.reduce((a, r) => a + (r.cost_actual || 0), 0);
   let stopped = null;
-  for (const { case: c, part } of callList(cases)) {
+  const actualBasis = o.budget_basis === 'actual';
+  const calls = o.order ? o.order(callList(cases)) : callList(cases);
+  for (const { case: c, part } of calls) {
     const key = `${c.case_id}/${part}`;
     if (done.has(key)) continue;
-    const req = R.buildReviewRequest(part, c.item, c.fragments, { thinking: !!o.thinking });
-    const projected = R.estimateReviewCostUsd(req.request_body, { prices: PEAK, expected_out_tokens: 320 }) * 1.3;
-    if (spentPeak + projected > budget) {
-      stopped = { reason: 'budget', before: key, spent_peak: spentPeak, projected };
-      break;
+    const think = typeof o.thinking === 'function' ? !!o.thinking(part, { spentActual, results }) : o.thinking && typeof o.thinking === 'object' ? !!o.thinking[part] : !!o.thinking;
+    const req = R.buildReviewRequest(part, c.item, c.fragments, { thinking: think });
+    const now = new Date();
+    let projected;
+    if (actualBasis) {
+      const prices = tierAt(now) === 'peak' ? PEAK : OFFPEAK;
+      projected = R.estimateReviewCostUsd(req.request_body, { prices, out_tokens: req.request_body.max_tokens });
+      if (spentActual + projected > budget) {
+        stopped = { reason: 'budget', before: key, spent_actual: spentActual, projected };
+        break;
+      }
+    } else {
+      projected = R.estimateReviewCostUsd(req.request_body, { prices: PEAK, expected_out_tokens: 320 }) * 1.3;
+      if (spentPeak + projected > budget) {
+        stopped = { reason: 'budget', before: key, spent_peak: spentPeak, projected };
+        break;
+      }
     }
     const at = new Date();
-    const rec = { case_id: c.case_id, part, at: at.toISOString(), tier: tierAt(at), prompt_version: R.PROMPT_VERSION };
+    const rec = { case_id: c.case_id, part, at: at.toISOString(), tier: tierAt(at), prompt_version: R.PROMPT_VERSION, thinking: think };
     try {
       const resp = await call(req.request_body);
       const content = String(resp && resp.choices && resp.choices[0] && resp.choices[0].message && resp.choices[0].message.content || '');
@@ -282,9 +299,9 @@ async function runCalls(cases, opts) {
       rec.usage = { prompt_tokens: usage.prompt_tokens || 0, completion_tokens: usage.completion_tokens || 0, cache_hit: usage.prompt_cache_hit_tokens || 0 };
       rec.cost_peak = usageCost(usage, PEAK);
       rec.cost_actual = usageCost(usage, rec.tier === 'peak' ? PEAK : OFFPEAK);
-      const parsed = R.parseReviewResponse(part, content, c.item);
+      const parsed = R.parseReviewResponse(part, content, c.item, c.fragments);
       rec.parsed = parsed.ok
-        ? { verdict: parsed.verdict, confidence: parsed.confidence, own_choice: parsed.own_choice || null, issues: parsed.issues.map((i) => ({ code: i.code, severity: i.severity })), fix: !!parsed.fix }
+        ? { verdict: parsed.verdict, confidence: parsed.confidence, own_choice: parsed.own_choice || null, issues: parsed.issues.map((i) => ({ code: i.code, severity: i.severity })), fix: !!parsed.fix, unverified: parsed.unverified || 0 }
         : { error: parsed.error };
     } catch (e) {
       rec.error = String((e && e.message) || e).replace(/Bearer\s+\S+/g, 'Bearer <hidden>').slice(0, 120);
