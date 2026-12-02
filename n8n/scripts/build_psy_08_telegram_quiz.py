@@ -80,6 +80,7 @@ def load_exam_train_embed() -> str:
                 "scratchFromState",
                 "mapItem",
                 "T_MONTHLY",
+                "applyFlagResult",
                 "parseCheckVerdict",
                 "estimateCheckUsage",
             ),
@@ -772,7 +773,7 @@ const examIntakeOpen = !!examRow.exam_session_id && !examTrainScratch && (
 const examOpen = examIntakeOpen; // alias used below for /new conflict
 const examTrainingOpen = !!examRow.exam_training_id;
 const EXAM_INTAKE_BTN = /^exam:(ok|cancel|skip_src|go|new|(course|page|train):\\d{{1,6}})$/;
-const EXAM_TRAIN_BTN = /^exam:(ans:[A-D]|rate:[1-4]|check|next|mode:(choose|own)|stop)(?::\\d{{1,4}})?$/;
+const EXAM_TRAIN_BTN = /^exam:(ans:[A-D]|rate:[1-4]|check|next|flag|mode:(choose|own)|stop)(?::\\d{{1,4}})?$/;
 const examBtnAny = norm.update_type === 'callback' && String(norm.callback_data || '').startsWith('exam:');
 const examBtn = examBtnAny && EXAM_INTAKE_BTN.test(String(norm.callback_data));
 const examTrainBtn = examBtnAny && EXAM_TRAIN_BTN.test(String(norm.callback_data || ''));
@@ -1701,14 +1702,14 @@ def append_exam_keyboard_outs(
 def _train_rows(item_expr: str, case: str) -> dict:
     """Fixed training keyboard shapes for Switch outs."""
     if case == "ad":
-        # 2+2+1: A–D + mode, or ratings + «Проверь мой ответ»
+        # 2+2+1: A–D + mode, ratings + «Проверь мой ответ» or ratings + «Ошибка в вопросе»
         rows = [
             {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
             {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
             {"row": {"buttons": [_btn(item_expr, 2, 0)]}},
         ]
     elif case == "rate_check":
-        # Leftover 2+2+1+1 shape (inline Стоп used to fill the last row).
+        # 2+2+1+1: ratings + «Проверь мой ответ» + «Ошибка в вопросе».
         rows = [
             {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
             {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
@@ -1723,6 +1724,12 @@ def _train_rows(item_expr: str, case: str) -> dict:
         ]
     elif case == "pair":
         rows = [{"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}}]
+    elif case == "stack2":
+        # «Дальше» + «Ошибка в вопросе» (1+1)
+        rows = [
+            {"row": {"buttons": [_btn(item_expr, 0, 0)]}},
+            {"row": {"buttons": [_btn(item_expr, 1, 0)]}},
+        ]
     else:  # cancel
         rows = [{"row": {"buttons": [_btn(item_expr, 0, 0)]}}]
     return {"rows": rows}
@@ -1815,8 +1822,8 @@ def insert_sequential_loop(
 def append_train_keyboard_outs(
     nodes: list, connections: dict, *, x: int, y: int, switch_from: str
 ) -> str:
-    """Switch `IF — Train Kb` for exam training shapes: ad · rate_check · rate · pair · cancel · plain."""
-    inline_cases = ["ad", "rate_check", "rate", "pair", "cancel"]
+    """Switch `IF — Train Kb` for exam training shapes: ad · rate_check · rate · pair · cancel · stack2 · plain."""
+    inline_cases = ["ad", "rate_check", "rate", "pair", "cancel", "stack2"]
     cases = inline_cases + ["plain_mode", "plain_main"]
     sw = switch_keyboard_variant("IF — Train Kb", x, y, cases)
     nodes.append(sw)
@@ -2078,11 +2085,19 @@ return [{{ json: {{
   persist: turn.persist,
   scratch: turn.scratch,
   check_llm: turn.check_llm,
+  flag_item_id: turn.flag_item_id || null,
   also_stop_quiz: route.also_stop_quiz === true,
   stop_session_id: route.stop_session_id || null,
   callback_query_id: norm.callback_query_id || null,
 }} }}];
 """.strip()
+
+
+# «Ошибка в вопросе» (migration 0011): runs after the session state is saved, only when the turn asked for it.
+# No flag in this turn -> no row (alwaysOutputData -> one empty item). Missing migration -> soft error, the training goes on.
+FLAG_ITEM_SQL = """SELECT f.ok AS flag_ok, f.reason AS flag_reason
+FROM psy.flag_exam_item(NULLIF($1::text, '')::uuid, NULLIF($2::text, '')::uuid) f
+WHERE NULLIF($1::text, '') IS NOT NULL AND NULLIF($2::text, '') IS NOT NULL;"""
 
 
 def exam_train_render_js() -> str:
@@ -2098,7 +2113,13 @@ if (!Array.isArray(st.outgoing)) {{
   if (!src || !Array.isArray(src.outgoing)) src = $('Run — Exam Train Step').first().json;
   st = src || {{}};
 }}
-const list = Array.isArray(st.outgoing) ? st.outgoing : [];
+let list = Array.isArray(st.outgoing) ? st.outgoing : [];
+// «Ошибка в вопросе»: the reducer already said thanks; the DB result may turn that into a refusal (limit / not owner).
+if (st.flag_item_id) {{
+  let flagRow = null;
+  try {{ const f = $('DB — Flag Exam Item').first(); flagRow = f && f.json; }} catch (_e) {{ flagRow = null; }}
+  list = applyFlagResult(list, flagRow);
+}}
 const rendered = renderOutgoing(list, st.chat_id, {{ reply_panel: st.finished ? 'main' : 'mode' }});
 if (!rendered.length && st.chat_id && st.finished) {{
   return [{{ json: {{ chat_id: String(st.chat_id), out_text: 'Тренировка завершена.', keyboard: null, keyboard_variant: 'plain_main', kb_rows: 0 }} }}];
@@ -3621,6 +3642,7 @@ ensured AS (
   JOIN set_id z ON TRUE
   JOIN psy.exam_items i ON i.exam_set_id = z.exam_set_id
   WHERE p.user_id IS NOT NULL AND z.exam_set_id IS NOT NULL
+    AND COALESCE(to_jsonb(i) ->> 'review_status', 'legacy') IN ('ok', 'fixed', 'own_words', 'legacy')
   ON CONFLICT (user_id, exam_item_id) DO NOTHING
   RETURNING id
 ),
@@ -3643,6 +3665,8 @@ items AS (
     FROM set_id z
     JOIN psy.exam_items i ON i.exam_set_id = z.exam_set_id
     LEFT JOIN psy.exam_cards c ON c.exam_item_id = i.id AND c.user_id = (SELECT user_id FROM params)
+    -- hidden until the expert review decides: pending, needs_review (works before migration 0011 too: no column = legacy)
+    WHERE COALESCE(to_jsonb(i) ->> 'review_status', 'legacy') IN ('ok', 'fixed', 'own_words', 'legacy')
     ORDER BY i.ordinal
   ) x
 ),
@@ -4065,6 +4089,18 @@ return [{{ json: {{
     )
 
     nodes.append(code("Run — Train Render", exam_train_render_js(), 2720, y2 + 120))
+    nodes.append(
+        pg(
+            "DB — Flag Exam Item",
+            FLAG_ITEM_SQL,
+            2600,
+            y2 + 240,
+            query_replacement=(
+                "={{ [ $('Run — Exam Train Step').first().json.user_id || '', "
+                "$('Run — Exam Train Step').first().json.flag_item_id || '' ] }}"
+            ),
+        )
+    )
 
     # Wire exam_train from Switch Action
     link(connections, "Run — Switch Action", "IF — Train Has Callback", src_output=cases.index("exam_train"))
@@ -4082,7 +4118,8 @@ return [{{ json: {{
     link(connections, "IF — Train Write Review", "DB — Write Exam Review", src_output=0)
     link(connections, "IF — Train Write Review", "DB — Persist Exam Train", src_output=1)
     link(connections, "DB — Write Exam Review", "DB — Persist Exam Train")
-    link(connections, "DB — Persist Exam Train", "IF — Train Check LLM")
+    link(connections, "DB — Persist Exam Train", "DB — Flag Exam Item")
+    link(connections, "DB — Flag Exam Item", "IF — Train Check LLM")
     link(connections, "IF — Train Check LLM", "DB — Consume Check Quota", src_output=0)
     link(connections, "IF — Train Check LLM", "Run — Train Render", src_output=1)
     link(connections, "DB — Consume Check Quota", "Run — Train Check Prep")
@@ -4128,6 +4165,7 @@ return [{{ json: {{
             "DB — Ensure Exam Session",
             "DB — Write Exam Review",
             "DB — Persist Exam Train",
+            "DB — Flag Exam Item",
             "DB — Consume Check Quota",
             "DB — Log Train Check Usage",
         ):
@@ -4138,6 +4176,7 @@ return [{{ json: {{
             "DB — Ensure Exam Session",
             "DB — Write Exam Review",
             "DB — Persist Exam Train",
+            "DB — Flag Exam Item",
             "DB — Consume Check Quota",
             "DB — Log Train Check Usage",
         ):
