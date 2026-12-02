@@ -34,6 +34,7 @@ jobs:
           n8n/lib/exam_review_report.test.js
           n8n/lib/psy_08_menu_workflow.test.js
           n8n/lib/psy_12_exam_dispatcher_workflow.test.js
+          n8n/lib/psy_12_review_workflow.test.js
 
   whisper:
     runs-on: ubuntu-latest

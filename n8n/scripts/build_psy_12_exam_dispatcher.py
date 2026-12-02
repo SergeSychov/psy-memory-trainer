@@ -13,7 +13,11 @@ Flow: cheap SQL "is there work" -> GET /health (whisper busy flag) -> claim ONE 
         generate per question: retrieval (match_exam_chunks) -> DeepSeek flash (thinking off) ->
                  etalon + bullets + A-D block + explanations -> psy.exam_items; every call -> psy.llm_usage
                  (exam_set_id). Pre-flight cost gate: set cap and monthly stop (80% of $5).
-      -> job done / failed (retry up to 3) -> psy.finalize_exam_set / psy.fail_exam_set
+        review   expert check (prompt exam_review_v1, deepseek-flash, thinking off, temperature 0): per question a BLIND
+                 MCQ call (options without the key) and an etalon call; verdicts are computed by code (lib exam_review.js),
+                 fixes are re-validated, one repair attempt, manual_lock is never overwritten. Needs migration 0011.
+                 Also runs for one question after a user complaint (payload.item_id, set already ready).
+      -> job done / failed (retry up to 3) -> psy.enqueue_exam_review -> psy.finalize_exam_set / psy.fail_exam_set
       -> psy.outbox exam_ready / exam_failed -> Telegram (renderExamNotification from exam_intake.js).
 
 One job per tick: the schedule drives progress (parse -> embed -> generate = three ticks plus run time).
@@ -58,7 +62,7 @@ from build_psy_01_03 import (
 )
 
 WF_NAME = "psy_12_exam_dispatcher"
-WF_VER = "psy_12_exam_dispatcher_v1"
+WF_VER = "psy_12_exam_dispatcher_v2"
 SLUG = "psy_12_exam_dispatcher"
 
 LIB_FILES = (
@@ -106,6 +110,10 @@ __LLM__
   strong_cosine: 0.55,
   strong_ts_rank: 0.05,
   prompt_versions: { generate: 'exam_gen_v3' },
+  // Expert review (step `review`): own allowance on top of the generate cap, measured per set from llm_usage
+  // (steps exam_review_*). Gate before any call; real cost can exceed the estimate, so it is padded.
+  review_cap_usd: 0.1,
+  review_overrun: 1.3,
 };
 return [{ json: { constants } }];
 """.strip()
@@ -124,7 +132,7 @@ FROM (
   SELECT
     (
       SELECT count(*) FROM psy.exam_jobs j
-      WHERE j.status = 'queued' AND j.attempts < 3 AND j.step IN ('parse', 'embed', 'generate')
+      WHERE j.status = 'queued' AND j.attempts < 3 AND j.step IN ('parse', 'embed', 'generate', 'review')
     )::int AS queued,
     (SELECT count(*) FROM psy.exam_sets s WHERE s.status = 'preparing')::int AS preparing_sets
 ) q
@@ -159,20 +167,28 @@ SET status = 'running',
 WHERE j.id = (
   SELECT c.id
   FROM psy.exam_jobs c
-  JOIN psy.exam_sets s ON s.id = c.exam_set_id AND s.status = 'preparing'
-  WHERE c.step IN ('parse', 'embed', 'generate')
+  JOIN psy.exam_sets s ON s.id = c.exam_set_id
+    AND (
+      s.status = 'preparing'
+      OR (s.status = 'ready' AND c.step = 'review' AND (c.payload ->> 'item_id') IS NOT NULL)
+    )
+  WHERE c.step IN ('parse', 'embed', 'generate', 'review')
     AND c.attempts < 3
     AND (
       c.status = 'queued'
       OR (c.status = 'running' AND c.started_at < now() - interval '90 minutes')
     )
     AND NOT ($1::boolean AND c.step IN ('parse', 'embed'))
-    AND NOT EXISTS (
-      SELECT 1 FROM psy.exam_jobs p
-      WHERE p.exam_set_id = c.exam_set_id
-        AND p.step IN ('parse', 'embed', 'generate')
-        AND p.created_at < c.created_at
-        AND p.status <> 'done'
+    AND (
+      -- a complaint review (payload.item_id) runs on a ready set and is not ordered against the set pipeline
+      (c.step = 'review' AND (c.payload ->> 'item_id') IS NOT NULL)
+      OR NOT EXISTS (
+        SELECT 1 FROM psy.exam_jobs p
+        WHERE p.exam_set_id = c.exam_set_id
+          AND (p.step IN ('parse', 'embed', 'generate') OR (p.step = 'review' AND (p.payload ->> 'item_id') IS NULL))
+          AND p.created_at < c.created_at
+          AND p.status <> 'done'
+      )
     )
   ORDER BY c.created_at
   LIMIT 1
@@ -572,6 +588,8 @@ const out = plan.map((p, idx) => {
     item_id: p.item_id,
     ordinal: p.ordinal,
     coverage,
+    // the same fragments the model sees: stored so the expert reviews against exactly them
+    source_fragments: chunks.map((c) => String(c.text || '').slice(0, 1200)),
     spent_set_usd: p.spent_set_usd,
     spent_month_usd: p.spent_month_usd,
     request_body: {
@@ -636,7 +654,14 @@ return plan.map((p, idx) => {
     explanation_simple: clean(obj.explanation_simple, 800) || null,
     coverage: obj.grounded === false ? 'weak' : p.coverage,
     choice_a: null, choice_b: null, choice_c: null, choice_d: null, answer_key: null, why_wrong: null,
+    source_fragments: Array.isArray(p.source_fragments) ? p.source_fragments.slice(0, 3) : null,
+    gen_flags: [],
   };
+  // Self-check of the etalon: an explicit false is a flag the expert reads (never silently dropped);
+  // a missing block is a weaker flag (older outputs).
+  const ec = obj.etalon_check && typeof obj.etalon_check === 'object' ? obj.etalon_check : null;
+  if (!ec) fields.gen_flags.push('etalon_check_missing');
+  else if ([ec.covers_every_part, ec.defines_named_terms, ec.on_topic].some((v) => v === false)) fields.gen_flags.push('etalon_check_failed');
   const m = obj.mcq;
   if (m && typeof m === 'object') {
     const correct = clean(m.correct, 400);
@@ -646,6 +671,8 @@ return plan.map((p, idx) => {
     // Self-check from the model: an explicit false drops the MCQ (the item is trained in own-words mode).
     const chk = m.check && typeof m.check === 'object' ? m.check : null;
     const selfCheckFailed = !!chk && [chk.key_matches_question, chk.one_correct, chk.pairs_supported].some((v) => v === false);
+    if (!chk) fields.gen_flags.push('mcq_check_missing');
+    if (selfCheckFailed) fields.gen_flags.push('mcq_check_failed');
     // Tell-tale absolutes only in the wrong options give the answer away.
     const ABS = /(^|[^а-яё])(только|исключительно|всегда|никогда|единственн\S*|полностью)([^а-яё]|$)/i;
     const absGiveaway = !ABS.test(correct) && wrong.filter((w) => ABS.test(w)).length >= 2;
@@ -695,6 +722,9 @@ SAVE_ITEM_SQL = """WITH l AS (
       explanation_simple = d.j ->> 'explanation_simple',
       why_wrong = CASE WHEN jsonb_typeof(d.j -> 'why_wrong') = 'object' THEN d.j -> 'why_wrong' END,
       coverage = COALESCE(NULLIF(d.j ->> 'coverage', ''), 'unknown'),
+      source_fragments = CASE WHEN jsonb_typeof(d.j -> 'source_fragments') = 'array' THEN d.j -> 'source_fragments' END,
+      gen_flags = CASE WHEN jsonb_typeof(d.j -> 'gen_flags') = 'array' THEN d.j -> 'gen_flags' ELSE '[]'::jsonb END,
+      review_status = 'pending',
       generated_at = now()
   FROM (SELECT ($13::text)::jsonb AS j) d
   WHERE i.id = $12::uuid AND i.exam_set_id = NULLIF($1::text, '')::uuid AND $14::boolean
@@ -758,6 +788,250 @@ return [
 ];
 """.strip()
 
+# ---- review (expert check; migration 0011) -----------------------------------------------------
+
+# Set pipeline: every pending question with an etalon. Complaint job (payload.item_id): that one question, any status.
+# Fragments: the ones stored at generation; older questions fall back to keyword retrieval (match_exam_chunks without embedding).
+REVIEW_LOAD_SQL = """SELECT
+  i.id AS item_id,
+  i.ordinal,
+  i.question_text,
+  i.etalon,
+  i.bullets,
+  i.choice_a, i.choice_b, i.choice_c, i.choice_d,
+  i.answer_key,
+  i.coverage,
+  i.gen_flags,
+  i.manual_lock,
+  i.review_status,
+  COALESCE(
+    i.source_fragments,
+    (SELECT jsonb_agg(m.text ORDER BY m.score DESC) FROM psy.match_exam_chunks(i.exam_set_id, NULL, i.question_text, 3) m),
+    '[]'::jsonb
+  ) AS fragments,
+  COALESCE((
+    SELECT sum(u.cost_usd) FROM psy.llm_usage u WHERE u.exam_set_id = s.id AND u.step LIKE 'exam\\_review%'
+  ), 0)::float8 AS spent_review_usd,
+  COALESCE((
+    SELECT sum(u.cost_usd) FROM psy.llm_usage u
+    WHERE u.created_at >= (date_trunc('month', now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')
+  ), 0)::float8 AS spent_month_usd
+FROM psy.exam_items i
+JOIN psy.exam_sets s ON s.id = i.exam_set_id
+WHERE i.exam_set_id = $1::uuid
+  AND btrim(COALESCE(i.etalon, '')) <> ''
+  AND (
+    CASE WHEN NULLIF($2::text, '') IS NOT NULL THEN i.id = NULLIF($2::text, '')::uuid
+         ELSE i.review_status = 'pending' END
+  )
+ORDER BY i.ordinal"""
+
+REVIEW_PLAN_JS = r"""
+const C = $('Run — Init').first().json.constants;
+const rows = items.map((i) => i.json).filter((r) => r && r.item_id);
+// Nothing pending (re-run after a partial review, or a complaint on a vanished question): done.
+if (!rows.length) return [{ json: { review_empty: true } }];
+__LIBS__
+const parseJ = (v) => {
+  if (typeof v === 'string') {
+    try { return JSON.parse(v); } catch (_e) { return null; }
+  }
+  return v || null;
+};
+const P = C.prices_usd_per_1m;
+const reqs = [];
+let projected = 0;
+for (const r of rows) {
+  const item = {
+    item_id: r.item_id,
+    question_text: r.question_text,
+    etalon: r.etalon,
+    bullets: parseJ(r.bullets) || [],
+    choice_a: r.choice_a, choice_b: r.choice_b, choice_c: r.choice_c, choice_d: r.choice_d,
+    answer_key: r.answer_key,
+    coverage: r.coverage,
+    gen_flags: parseJ(r.gen_flags) || [],
+    review_status: r.review_status,
+  };
+  const frags = parseJ(r.fragments) || [];
+  const kinds = itemHasMcq(item) ? ['mcq', 'etalon'] : ['etalon'];
+  for (const kind of kinds) {
+    const q = buildReviewRequest(kind, item, frags, { thinking: false });
+    projected += estimateReviewCostUsd(q.request_body, { prices: P, chars_per_token: C.chars_per_token });
+    reqs.push({ item_id: r.item_id, kind, request_body: q.request_body });
+  }
+}
+// Pre-flight gate (nothing is spent when it fails): the review allowance of this set and the monthly stop.
+const padded = projected * C.review_overrun;
+const spentReview = Number(rows[0].spent_review_usd) || 0;
+const spentMonth = Number(rows[0].spent_month_usd) || 0;
+if (spentReview + padded > C.review_cap_usd) {
+  return [{ json: { gate_fail: 'review_set_cap', projected_usd: Number(padded.toFixed(5)) } }];
+}
+if (spentMonth + padded >= C.monthly_budget_usd * C.stop_ratio) {
+  return [{ json: { gate_fail: 'review_budget_stop', projected_usd: Number(padded.toFixed(5)) } }];
+}
+return reqs.map((q) => ({ json: { ...q, projected_total_usd: Number(padded.toFixed(5)) } }));
+""".strip()
+
+REVIEW_PARSE_JS = r"""
+const C = $('Run — Init').first().json.constants;
+const job = $('DB — Claim Job').first().json;
+const plan = $('Run — Review Plan').all().map((i) => i.json);
+const rows = $('DB — Review Load Items').all().map((i) => i.json).filter((r) => r && r.item_id);
+__PARSE_FN__
+__LIBS__
+const parseJ = (v) => {
+  if (typeof v === 'string') {
+    try { return JSON.parse(v); } catch (_e) { return null; }
+  }
+  return v || null;
+};
+const byItem = new Map();
+rows.forEach((r) => byItem.set(r.item_id, { row: r, parts: {}, usage: [], failed: false, cost: 0 }));
+plan.forEach((q, idx) => {
+  const g = byItem.get(q.item_id);
+  if (!g) return;
+  const j = (items[idx] && items[idx].json) || {};
+  if (j.error !== undefined || !Array.isArray(j.choices)) {
+    g.failed = true;
+    return;
+  }
+  const parsed = parseDeepSeek(j, C);
+  const u = parsed.usage;
+  g.usage.push({
+    model: u.model,
+    prompt_tokens: u.prompt_tokens,
+    completion_tokens: u.completion_tokens,
+    prompt_cache_hit_tokens: u.prompt_cache_hit_tokens,
+    cost_usd: u.cost_usd,
+    prompt_version: PROMPT_VERSION,
+    step: 'exam_review_' + q.kind,
+  });
+  g.cost += Number(u.cost_usd) || 0;
+  const item = {
+    item_id: g.row.item_id,
+    answer_key: g.row.answer_key,
+  };
+  const part = parseReviewResponse(q.kind, parsed.content, item);
+  if (!part.ok) g.failed = true;
+  else g.parts[q.kind] = part;
+});
+const out = [];
+for (const g of byItem.values()) {
+  const r = g.row;
+  const base = {
+    item_id: r.item_id,
+    exam_set_id: job.exam_set_id,
+    usage_json: JSON.stringify(g.usage),
+    cost_usd: Number(g.cost.toFixed(6)),
+    prompt_version: PROMPT_VERSION,
+  };
+  // A call that failed or came back unreadable: the question is NOT decided (stays pending, the job is retried).
+  if (g.failed || !Object.keys(g.parts).length) {
+    out.push({ json: { ...base, apply: false, status: 'pending', patch_json: 'null', verdict: '', confidence: '', issues_json: '[]' } });
+    continue;
+  }
+  const item = {
+    item_id: r.item_id,
+    review_status: r.review_status,
+    gen_flags: parseJ(r.gen_flags) || [],
+  };
+  const d = decideItem(item, g.parts, { locked: r.manual_lock === true, keep_status: r.review_status });
+  const conf = Object.values(g.parts).some((p) => p.confidence === 'low') ? 'low' : 'high';
+  const issues = (d.issues || []).map((i) => ({ code: i.code, severity: i.severity, part: i.part }));
+  out.push({
+    json: {
+      ...base,
+      apply: true,
+      status: d.status,
+      patch_json: JSON.stringify(d.patch || null),
+      verdict: d.verdict,
+      confidence: conf,
+      issues_json: JSON.stringify(issues),
+    },
+  });
+}
+return out;
+""".strip()
+
+REVIEW_SAVE_SQL = """WITH l AS (
+  INSERT INTO psy.llm_usage (
+    exam_set_id, workflow_name, model, prompt_tokens, completion_tokens, cost_usd,
+    prompt_version, workflow_version, prompt_cache_hit_tokens, step
+  )
+  SELECT $1::uuid, $2, r.model, r.prompt_tokens, r.completion_tokens, r.cost_usd,
+         r.prompt_version, $3, r.prompt_cache_hit_tokens, r.step
+  FROM jsonb_to_recordset(($4::text)::jsonb) AS r(
+    model text, prompt_tokens int, completion_tokens int, cost_usd numeric,
+    prompt_version text, prompt_cache_hit_tokens int, step text
+  )
+  RETURNING id
+), a AS (
+  SELECT x.ok
+  FROM psy.apply_exam_review($5::uuid, $6, ($7::text)::jsonb, $8, ($9::text)::jsonb, $10, $11, 'auto', $12::numeric) x
+  WHERE $13::boolean
+    AND EXISTS (SELECT 1 FROM psy.exam_items i WHERE i.id = $5::uuid AND i.exam_set_id = $1::uuid)
+)
+SELECT (SELECT count(*) FROM l)::int AS logged, (SELECT count(*) FROM a WHERE ok)::int AS applied"""
+REVIEW_SAVE_PARAMS = """={{ [
+  $json.exam_set_id,
+  $('Run — Init').first().json.constants.workflow_name,
+  $('Run — Init').first().json.constants.workflow_version,
+  $json.usage_json || '[]',
+  $json.item_id,
+  $json.status,
+  $json.patch_json || 'null',
+  $json.verdict || '',
+  $json.issues_json || '[]',
+  $json.confidence || '',
+  $json.prompt_version || '',
+  $json.cost_usd || 0,
+  !!$json.apply
+] }}"""
+
+REVIEW_FINISH_JS = r"""
+const job = $('DB — Claim Job').first().json;
+const base = { job_id: job.job_id, exam_set_id: job.exam_set_id };
+const first = (items[0] && items[0].json) || {};
+if (first.gate_fail) {
+  // Gate failed before any call (nothing was spent): no point in retrying. Fail-closed: the questions stay hidden.
+  return [{ json: { ...base, ok: false, permanent: true, code: String(first.gate_fail), detail: 'projected_usd=' + (first.projected_usd == null ? '' : first.projected_usd) } }];
+}
+if (first.review_empty) {
+  return [{ json: { ...base, ok: true, payload: { review: { reviewed: 0, note: 'nothing_pending' } } } }];
+}
+const parsed = $('Run — Review Parse').all().map((i) => i.json);
+const counts = { ok: 0, fixed: 0, own_words: 0, needs_review: 0, pending: 0, legacy: 0 };
+let undecided = 0;
+let saveFailed = 0;
+let cost = 0;
+parsed.forEach((p, idx) => {
+  const db = (items[idx] && items[idx].json) || {};
+  cost += Number(p.cost_usd) || 0;
+  if (!p.apply) undecided += 1;
+  else if (db.error !== undefined || Number(db.applied) !== 1) saveFailed += 1;
+  else counts[p.status] = (counts[p.status] || 0) + 1;
+});
+if (undecided > 0 || saveFailed > 0) {
+  // Transient (one failed call, bad JSON, save error): retried; only the still-pending questions are redone.
+  return [{ json: { ...base, ok: false, permanent: false, code: 'review_incomplete', detail: 'undecided=' + undecided + ' save_failed=' + saveFailed } }];
+}
+return [
+  {
+    json: {
+      ...base,
+      ok: true,
+      payload: { review: { reviewed: parsed.length, counts, cost_usd: Number(cost.toFixed(5)) } },
+    },
+  },
+];
+""".strip()
+
+ENQUEUE_REVIEW_SQL = """SELECT count(*) FILTER (WHERE psy.enqueue_exam_review(s.id))::int AS enqueued
+FROM psy.exam_sets s
+WHERE s.status = 'preparing'"""
+
 UNKNOWN_STEP_JS = r"""
 const job = $('DB — Claim Job').first().json;
 return [{ json: { job_id: job.job_id, exam_set_id: job.exam_set_id, ok: false, permanent: true, code: 'bad_step', detail: String(job.step || '') } }];
@@ -815,7 +1089,7 @@ SELECT
   count(*) FILTER (WHERE NOT ok)::int AS not_ready
 FROM fin"""
 
-# Sets still `preparing` after that: a failed job, or generate done but not ready -> fail (quota not charged).
+# Sets still `preparing` after that: a failed job, or generate and review done but not ready -> fail (quota not charged).
 FAIL_SETS_SQL = """WITH cand AS (
   SELECT
     s.id,
@@ -835,7 +1109,15 @@ FAIL_SETS_SQL = """WITH cand AS (
   WHERE s.status = 'preparing'
     AND (
       EXISTS (SELECT 1 FROM psy.exam_jobs j WHERE j.exam_set_id = s.id AND j.status = 'failed')
-      OR EXISTS (SELECT 1 FROM psy.exam_jobs j WHERE j.exam_set_id = s.id AND j.step = 'generate' AND j.status = 'done')
+      OR (
+        EXISTS (SELECT 1 FROM psy.exam_jobs j WHERE j.exam_set_id = s.id AND j.step = 'generate' AND j.status = 'done')
+        -- review still queued/running: finalize waits for it
+        AND NOT EXISTS (
+          SELECT 1 FROM psy.exam_jobs j
+          WHERE j.exam_set_id = s.id AND j.step = 'review' AND (j.payload ->> 'item_id') IS NULL
+            AND j.status IN ('queued', 'running')
+        )
+      )
     )
 ), failed AS (
   SELECT c.id, f.ok, f.reason
@@ -896,6 +1178,9 @@ const EXTRA_REASONS = {
   budget_stop: 'Достигнут месячный лимит сервиса. Попробуйте в начале следующего месяца.',
   set_cap: 'Набор оказался слишком большим для одной подготовки. Разделите список вопросов на части.',
   generation_incomplete: 'Не для всех вопросов получилось собрать ответ.',
+  review_budget_stop: 'Достигнут месячный лимит сервиса на проверку вопросов. Попробуйте в начале следующего месяца.',
+  review_set_cap: 'На проверку вопросов этого набора не хватило лимита. Разделите список вопросов на части.',
+  review_incomplete: 'Не все вопросы удалось проверить.',
   job_timeout: 'Подготовка заняла слишком много времени.',
 };
 return items.map((item, index) => {
@@ -958,6 +1243,22 @@ def build() -> tuple[str, list, dict]:
     libs = js_check_placeholders(
         embed_libs(LIB_FILES, {"exam_intake": ("renderExamNotification",)}), "libs"
     )
+    review_libs = js_check_placeholders(
+        embed_libs(
+            ("exam_review.js",),
+            {
+                "exam_review": (
+                    "PROMPT_VERSION",
+                    "itemHasMcq",
+                    "buildReviewRequest",
+                    "estimateReviewCostUsd",
+                    "parseReviewResponse",
+                    "decideItem",
+                )
+            },
+        ),
+        "review libs",
+    )
     nodes: list = []
     conn: dict = {}
 
@@ -970,7 +1271,7 @@ def build() -> tuple[str, list, dict]:
             "NOTE — In",
             "## In / Gate\nSchedule every 2 min. One cheap SELECT: queued exam jobs, preparing sets, queued exam outbox. "
             "Nothing to do → stop. Then `GET /health`: whisper busy → parse and embed jobs wait (same CPU; extract-text is single-slot).\n"
-            "**Not active — STOP 3 activates it (needs migration 0010 + owner approval).** psy_10 is not touched.",
+            "**Not active — STOP 3 activates it (needs migrations 0010 + 0011 + owner approval).** psy_10 is not touched.",
             -40,
             -300,
             1000,
@@ -981,7 +1282,7 @@ def build() -> tuple[str, list, dict]:
         sticky(
             "NOTE — Claim",
             "## Claim\nONE job per tick (`exam_jobs`, SKIP LOCKED, attempts<3, stale `running` > 90 min is retaken). "
-            "Steps of a set are strictly ordered: parse → embed → generate.",
+            "Steps of a set are strictly ordered: parse → embed → generate → review (a complaint review on a ready set is not ordered).",
             980,
             -300,
             720,
@@ -995,7 +1296,9 @@ def build() -> tuple[str, list, dict]:
             "## parse / embed / generate\n**parse**: course konspekt + glossary + extra links (whisper `/source/extract-text`) → chunks.\n"
             "**embed**: Ollama `/api/embeddings` (bge-m3, 1024). Down / not configured → done with a note, keyword path.\n"
             "**generate**: retrieval → DeepSeek flash (thinking off, tokens ≈ chars/2) → etalon, bullets, A–D; `llm_usage.exam_set_id`. "
-            "Gate before any call: set cap $0.20, month stop 80% of $5. No chunks → `no_knowledge_base` (no invented course facts).",
+            "Gate before any call: set cap $0.20, month stop 80% of $5. No chunks → `no_knowledge_base` (no invented course facts).\n"
+            "**review** (migration 0011): blind MCQ check + etalon check (`exam_review_v1`, flash, thinking off, temp 0), verdicts by code, "
+            "one repair, manual_lock kept; own gate (review cap $0.10 per set + month stop). Gate or budget failure = fail-closed (questions stay hidden, set fails, quota not charged).",
             1720,
             -300,
             3600,
@@ -1044,7 +1347,7 @@ def build() -> tuple[str, list, dict]:
     add(code("Run — Health Flags", HEALTH_FLAGS_JS, 1200, 300))
     add(harden(pg("DB — Claim Job", CLAIM_SQL, 1440, 300, "={{ [ !!$json.skip_embed ] }}")))
     add(if_bool("IF — Has Job", "={{ !!$json.job_id }}", 1680, 300))
-    add(switch_equals("Run — Switch Step", "={{ $json.step }}", ["parse", "embed", "generate"], 1920, 300))
+    add(switch_equals("Run — Switch Step", "={{ $json.step }}", ["parse", "embed", "generate", "review"], 1920, 300))
 
     link(conn, "In — Schedule", "Run — Init")
     link(conn, "Run — Init", "DB — Has Exam Work")
@@ -1196,9 +1499,43 @@ def build() -> tuple[str, list, dict]:
     link(conn, "Run — Gen Parse", "DB — Gen Save Item")
     link(conn, "DB — Gen Save Item", "Run — Gen Finish")
 
+    # ---- review branch (row y = 1000): expert check, migration 0011
+    add(
+        harden(
+            pg(
+                "DB — Review Load Items",
+                REVIEW_LOAD_SQL,
+                2200,
+                1000,
+                "={{ [ $json.exam_set_id, ($json.payload && $json.payload.item_id) || '' ] }}",
+            )
+        )
+    )
+    add(code("Run — Review Plan", REVIEW_PLAN_JS.replace("__LIBS__", review_libs), 2440, 1000))
+    add(if_bool("IF — Review Has Requests", "={{ !!$json.kind }}", 2680, 1000))
+    add(deepseek("HTTP — DeepSeek Review", 2920, 940, timeout_ms=180000))
+    add(
+        code(
+            "Run — Review Parse",
+            REVIEW_PARSE_JS.replace("__PARSE_FN__", PARSE_DEEPSEEK_JS).replace("__LIBS__", review_libs),
+            3160,
+            940,
+        )
+    )
+    add(harden(pg("DB — Review Save", REVIEW_SAVE_SQL, 3400, 940, REVIEW_SAVE_PARAMS)))
+    add(code("Run — Review Finish", REVIEW_FINISH_JS, 3640, 1000))
+    link(conn, "Run — Switch Step", "DB — Review Load Items", 3)
+    link(conn, "DB — Review Load Items", "Run — Review Plan")
+    link(conn, "Run — Review Plan", "IF — Review Has Requests")
+    link(conn, "IF — Review Has Requests", "HTTP — DeepSeek Review", 0)
+    link(conn, "IF — Review Has Requests", "Run — Review Finish", 1)  # gate_fail / nothing pending: nothing is called
+    link(conn, "HTTP — DeepSeek Review", "Run — Review Parse")
+    link(conn, "Run — Review Parse", "DB — Review Save")
+    link(conn, "DB — Review Save", "Run — Review Finish")
+
     # unknown step -> permanent fail
     add(code("Run — Unknown Step", UNKNOWN_STEP_JS, 2200, 1000))
-    link(conn, "Run — Switch Step", "Run — Unknown Step", 3)
+    link(conn, "Run — Switch Step", "Run — Unknown Step", 4)
 
     # ---- shared job end
     add(if_bool("IF — Job OK", "={{ $json.ok === true }}", 5320, 360))
@@ -1208,6 +1545,7 @@ def build() -> tuple[str, list, dict]:
         "Run — Parse Finish",
         "Run — Embed Finish",
         "Run — Gen Finish",
+        "Run — Review Finish",
         "Run — Unknown Step",
     ):
         link(conn, terminal, "IF — Job OK")
@@ -1216,11 +1554,13 @@ def build() -> tuple[str, list, dict]:
 
     # ---- finalize / fail sets / outbox (also when no job was claimed)
     add(harden(pg("DB — Expire Stale Jobs", EXPIRE_JOBS_SQL, 5800, 360)))
+    add(harden(pg("DB — Enqueue Reviews", ENQUEUE_REVIEW_SQL, 6040, 260)))
     add(harden(pg("DB — Finalize Sets", FINALIZE_SQL, 6040, 360)))
     add(harden(pg("DB — Fail Sets", FAIL_SETS_SQL, 6280, 360)))
     link(conn, "DB — Job Done", "DB — Expire Stale Jobs")
     link(conn, "DB — Job Fail", "DB — Expire Stale Jobs")
-    link(conn, "DB — Expire Stale Jobs", "DB — Finalize Sets")
+    link(conn, "DB — Expire Stale Jobs", "DB — Enqueue Reviews")
+    link(conn, "DB — Enqueue Reviews", "DB — Finalize Sets")
     link(conn, "DB — Finalize Sets", "DB — Fail Sets")
 
     add(harden(pg("Load — Exam Outbox Queued", OUTBOX_SQL, 6520, 360), always=False))

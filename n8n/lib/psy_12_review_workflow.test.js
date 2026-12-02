@@ -1,0 +1,305 @@
+'use strict';
+
+/**
+ * Synthetic checks on the review step of the local psy_12 JSON export (built with --local).
+ * No n8n API, no DB, no secrets, no real course text.
+ */
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const WF = path.join(__dirname, '..', 'workflows', 'psy_12_exam_dispatcher.json');
+const wf = JSON.parse(fs.readFileSync(WF, 'utf8'));
+const node = (name) => {
+  const n = wf.nodes.find((x) => x.name === name);
+  assert.ok(n, `missing node: ${name}`);
+  return n;
+};
+const to = (src, i) => ((((wf.connections[src] || {}).main || [])[i]) || []).map((c) => c.node);
+
+const C = {
+  workflow_name: 'psy_12_exam_dispatcher',
+  workflow_version: 'v',
+  llm_model: 'deepseek-flash',
+  prices_usd_per_1m: { miss: 0.3, hit: 0.006, out: 1.2 },
+  chars_per_token: 2,
+  monthly_budget_usd: 5,
+  stop_ratio: 0.8,
+  review_cap_usd: 0.1,
+  review_overrun: 1.3,
+};
+
+function run(name, { items, nodes = {}, all = {} }) {
+  const code = node(name).parameters.jsCode;
+  const dollar = (n) => {
+    if (n in all) return { all: () => all[n].map((json) => ({ json })), first: () => ({ json: all[n][0] }) };
+    if (n in nodes) return { first: () => ({ json: nodes[n] }), all: () => [{ json: nodes[n] }] };
+    throw new Error(`no data for ${n}`);
+  };
+  const fn = new Function('$', 'items', code);
+  return fn(dollar, items.map((json) => ({ json }))).map((x) => x.json);
+}
+
+const FRAGS = ['синтетический фрагмент один', 'синтетический фрагмент два'];
+const row = (extra) => ({
+  item_id: 'it-1', ordinal: 1, question_text: 'Синтетический вопрос?', etalon: 'Синтетический эталон для проверки.',
+  bullets: ['пункт'], choice_a: 'a1', choice_b: 'b1', choice_c: 'c1', choice_d: 'd1', answer_key: 'B', coverage: 'strong',
+  gen_flags: [], manual_lock: false, review_status: 'pending', fragments: FRAGS, spent_review_usd: 0, spent_month_usd: 0, ...extra,
+});
+const mcqResp = (o) => ({
+  model: 'm',
+  choices: [{ message: { content: JSON.stringify({ own_choice: 'B', also_defensible: [], absurd: [], hint_words: [], polarity_ok: true, pairs_supported: true, issues: [], verdict: 'ok', confidence: 'high', fix: null, ...o }) } }],
+  usage: { prompt_tokens: 100, completion_tokens: 40 },
+});
+const etaResp = (o) => ({
+  model: 'm',
+  choices: [{ message: { content: JSON.stringify({ covers_every_part: true, defines_named_terms: true, on_topic: true, grounded: true, contradiction: false, issues: [], verdict: 'ok', confidence: 'high', fix: null, ...o }) } }],
+  usage: { prompt_tokens: 100, completion_tokens: 40 },
+});
+
+test('psy_12 review: switch has a review output, unknown step moved to the fallback', () => {
+  const rules = node('Run — Switch Step').parameters.rules.values.map((v) => v.outputKey);
+  assert.deepEqual(rules, ['parse', 'embed', 'generate', 'review']);
+  assert.deepEqual(to('Run — Switch Step', 3), ['DB — Review Load Items']);
+  assert.deepEqual(to('Run — Switch Step', 4), ['Run — Unknown Step']);
+  assert.deepEqual(to('DB — Review Load Items', 0), ['Run — Review Plan']);
+  assert.deepEqual(to('Run — Review Plan', 0), ['IF — Review Has Requests']);
+  assert.deepEqual(to('IF — Review Has Requests', 0), ['HTTP — DeepSeek Review']);
+  assert.deepEqual(to('IF — Review Has Requests', 1), ['Run — Review Finish']);
+  assert.deepEqual(to('HTTP — DeepSeek Review', 0), ['Run — Review Parse']);
+  assert.deepEqual(to('Run — Review Parse', 0), ['DB — Review Save']);
+  assert.deepEqual(to('DB — Review Save', 0), ['Run — Review Finish']);
+  assert.deepEqual(to('Run — Review Finish', 0), ['IF — Job OK']);
+});
+
+test('psy_12 review: DeepSeek call uses the shared credential node, errors continue', () => {
+  const n = node('HTTP — DeepSeek Review');
+  assert.equal(n.parameters.nodeCredentialType, 'deepSeekApi');
+  assert.equal(n.onError, 'continueRegularOutput');
+  assert.match(n.parameters.jsonBody, /request_body/);
+});
+
+test('psy_12 review: claim, has-work, enqueue and fail-sets know the review step', () => {
+  const claim = node('DB — Claim Job').parameters.query;
+  assert.match(claim, /c\.step IN \('parse', 'embed', 'generate', 'review'\)/);
+  // a complaint review runs on a ready set and does not wait for (or block) the set pipeline
+  assert.match(claim, /s\.status = 'ready' AND c\.step = 'review' AND \(c\.payload ->> 'item_id'\) IS NOT NULL/);
+  assert.match(claim, /p\.step = 'review' AND \(p\.payload ->> 'item_id'\) IS NULL/);
+  assert.match(node('DB — Has Exam Work').parameters.query, /IN \('parse', 'embed', 'generate', 'review'\)/);
+  assert.match(node('DB — Enqueue Reviews').parameters.query, /psy\.enqueue_exam_review\(s\.id\)/);
+  assert.deepEqual(to('DB — Expire Stale Jobs', 0), ['DB — Enqueue Reviews']);
+  assert.deepEqual(to('DB — Enqueue Reviews', 0), ['DB — Finalize Sets']);
+  const fail = node('DB — Fail Sets').parameters.query;
+  assert.match(fail, /j\.step = 'review' AND \(j\.payload ->> 'item_id'\) IS NULL/);
+  assert.match(fail, /j\.status IN \('queued', 'running'\)/);
+});
+
+test('psy_12 review: load SQL takes pending items (set job) or one item (complaint job), stored fragments first', () => {
+  const q = node('DB — Review Load Items').parameters.query;
+  assert.match(q, /i\.review_status = 'pending'/);
+  assert.match(q, /i\.id = NULLIF\(\$2::text, ''\)::uuid/);
+  assert.match(q, /COALESCE\(\s*i\.source_fragments,/);
+  assert.match(q, /psy\.match_exam_chunks\(i\.exam_set_id, NULL, i\.question_text, 3\)/);
+  assert.match(q, /exam\\_review%/);
+  // read-only
+  assert.doesNotMatch(q, /\b(insert|update|delete)\b/i);
+});
+
+test('psy_12 review: save SQL parameters match placeholders and apply only inside the set', () => {
+  const sql = node('DB — Review Save').parameters.query;
+  const params = node('DB — Review Save').parameters.options.queryReplacement;
+  const maxN = Math.max(...[...sql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
+  const given = (params.match(/^\s{2}\S.*$/gm) || []).length;
+  assert.equal(maxN, 13);
+  assert.equal(given, 13);
+  assert.match(sql, /psy\.apply_exam_review\(\$5::uuid, \$6, \(\$7::text\)::jsonb, \$8, \(\$9::text\)::jsonb, \$10, \$11, 'auto', \$12::numeric\)/);
+  assert.match(sql, /i\.exam_set_id = \$1::uuid/);
+  assert.match(sql, /INSERT INTO psy\.llm_usage/);
+});
+
+test('psy_12 review plan: MCQ item gets a blind MCQ call and an etalon call; no-MCQ item only the etalon call', () => {
+  const out = run('Run — Review Plan', {
+    nodes: { 'Run — Init': { constants: C } },
+    items: [row(), row({ item_id: 'it-2', ordinal: 2, choice_a: null, choice_b: null, choice_c: null, choice_d: null, answer_key: null })],
+  });
+  assert.deepEqual(out.map((o) => `${o.item_id}:${o.kind}`), ['it-1:mcq', 'it-1:etalon', 'it-2:etalon']);
+  const mcq = out[0].request_body;
+  assert.equal(mcq.model, 'deepseek-flash');
+  assert.equal(mcq.temperature, 0);
+  assert.deepEqual(mcq.thinking, { type: 'disabled' });
+  assert.equal(mcq.response_format.type, 'json_object');
+  const user = mcq.messages[1].content;
+  assert.match(user, /ВАРИАНТЫ/);
+  assert.doesNotMatch(user, /answer_key|ключ/i); // blind: the key is never sent
+  assert.match(out[1].request_body.messages[1].content, /ЭТАЛОН/);
+  assert.ok(out.every((o) => o.projected_total_usd > 0));
+});
+
+test('psy_12 review plan: nothing pending -> review_empty; caps stop before any call (fail-closed)', () => {
+  assert.deepEqual(run('Run — Review Plan', { nodes: { 'Run — Init': { constants: C } }, items: [{}] }), [{ review_empty: true }]);
+  const capped = run('Run — Review Plan', { nodes: { 'Run — Init': { constants: C } }, items: [row({ spent_review_usd: 0.099 })] });
+  assert.equal(capped.length, 1);
+  assert.equal(capped[0].gate_fail, 'review_set_cap');
+  const month = run('Run — Review Plan', { nodes: { 'Run — Init': { constants: C } }, items: [row({ spent_month_usd: 3.999 })] });
+  assert.equal(month[0].gate_fail, 'review_budget_stop');
+});
+
+function parseRun(rows, plan, responses, job = { job_id: 'j1', exam_set_id: 'set-1' }) {
+  return run('Run — Review Parse', {
+    nodes: { 'Run — Init': { constants: C }, 'DB — Claim Job': job },
+    all: { 'Run — Review Plan': plan, 'DB — Review Load Items': rows },
+    items: responses,
+  });
+}
+const PLAN_BOTH = [{ item_id: 'it-1', kind: 'mcq' }, { item_id: 'it-1', kind: 'etalon' }];
+const FIX = { correct: 'новый верный', wrong: ['н1', 'н2', 'н3'], why_wrong: ['а', 'б', 'в'], explanation_simple: 'пример' };
+
+test('psy_12 review parse: both ok -> ok, usage rows per call, nothing patched', () => {
+  const [o] = parseRun([row()], PLAN_BOTH, [mcqResp(), etaResp()]);
+  assert.equal(o.apply, true);
+  assert.equal(o.status, 'ok');
+  assert.equal(o.patch_json, 'null');
+  assert.equal(o.prompt_version, 'exam_review_v1');
+  const usage = JSON.parse(o.usage_json);
+  assert.deepEqual(usage.map((u) => u.step), ['exam_review_mcq', 'exam_review_etalon']);
+  assert.ok(o.cost_usd > 0);
+});
+
+test('psy_12 review parse: key mismatch with a valid fix -> fixed with a re-slotted key', () => {
+  const [o] = parseRun([row()], PLAN_BOTH, [
+    mcqResp({ own_choice: 'C', verdict: 'fix', fix: FIX }),
+    etaResp(),
+  ]);
+  assert.equal(o.status, 'fixed');
+  const patch = JSON.parse(o.patch_json);
+  assert.ok(['A', 'B', 'C', 'D'].includes(patch.answer_key));
+  assert.equal(patch['choice_' + patch.answer_key.toLowerCase()], 'новый верный');
+  assert.deepEqual(JSON.parse(o.issues_json).map((i) => i.code), ['key_mismatch']);
+});
+
+test('psy_12 review parse: key mismatch without a fix -> own-words mode (A-D cleared, etalon kept)', () => {
+  const [o] = parseRun([row()], PLAN_BOTH, [mcqResp({ own_choice: 'C', verdict: 'reject' }), etaResp()]);
+  assert.equal(o.status, 'own_words');
+  const patch = JSON.parse(o.patch_json);
+  assert.equal(patch.answer_key, null);
+  assert.equal(patch.choice_a, null);
+  assert.equal('etalon' in patch, false);
+});
+
+test('psy_12 review parse: etalon problem without a valid fix -> needs_review (hidden)', () => {
+  const [o] = parseRun([row()], PLAN_BOTH, [mcqResp(), etaResp({ covers_every_part: false, verdict: 'reject' })]);
+  assert.equal(o.status, 'needs_review');
+  assert.equal(o.apply, true);
+  assert.equal(JSON.parse(o.issues_json)[0].code, 'part_uncovered');
+});
+
+test('psy_12 review parse: manual_lock never gets a patch', () => {
+  const [o] = parseRun([row({ manual_lock: true })], PLAN_BOTH, [
+    mcqResp({ own_choice: 'C', verdict: 'fix', fix: FIX }),
+    etaResp(),
+  ]);
+  assert.equal(o.status, 'needs_review');
+  assert.equal(o.patch_json, 'null');
+});
+
+test('psy_12 review parse: a failed or unreadable call leaves the item undecided (retried), usage still logged', () => {
+  const failed = parseRun([row()], PLAN_BOTH, [{ error: { message: 'x' } }, etaResp()]);
+  assert.equal(failed[0].apply, false);
+  assert.equal(failed[0].status, 'pending');
+  assert.equal(JSON.parse(failed[0].usage_json).length, 1);
+  const garbage = parseRun([row()], PLAN_BOTH, [
+    { model: 'm', choices: [{ message: { content: 'not json' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } },
+    etaResp(),
+  ]);
+  assert.equal(garbage[0].apply, false);
+});
+
+function finishRun(first, parsed, saved) {
+  return run('Run — Review Finish', {
+    nodes: { 'DB — Claim Job': { job_id: 'j1', exam_set_id: 'set-1' } },
+    all: { 'Run — Review Parse': parsed },
+    items: saved || [first],
+  });
+}
+
+test('psy_12 review finish: gate failure is permanent and fail-closed; empty is done', () => {
+  const g = finishRun({ gate_fail: 'review_set_cap', projected_usd: 0.2 });
+  assert.equal(g[0].ok, false);
+  assert.equal(g[0].permanent, true);
+  assert.equal(g[0].code, 'review_set_cap');
+  const e = finishRun({ review_empty: true });
+  assert.equal(e[0].ok, true);
+});
+
+test('psy_12 review finish: all applied -> done with counts; undecided or unsaved -> transient review_incomplete', () => {
+  const parsed = [
+    { apply: true, status: 'ok', cost_usd: 0.001 },
+    { apply: true, status: 'fixed', cost_usd: 0.002 },
+    { apply: true, status: 'needs_review', cost_usd: 0.001 },
+  ];
+  const done = finishRun(null, parsed, [{ applied: 1 }, { applied: 1 }, { applied: 1 }]);
+  assert.equal(done[0].ok, true);
+  assert.deepEqual(done[0].payload.review.counts, { ok: 1, fixed: 1, own_words: 0, needs_review: 1, pending: 0, legacy: 0 });
+  const undecided = finishRun(null, [...parsed.slice(0, 2), { apply: false, status: 'pending' }], [{ applied: 1 }, { applied: 1 }, { applied: 0 }]);
+  assert.equal(undecided[0].ok, false);
+  assert.equal(undecided[0].permanent, false);
+  assert.equal(undecided[0].code, 'review_incomplete');
+  const unsaved = finishRun(null, parsed, [{ applied: 1 }, { error: { message: 'x' } }, { applied: 1 }]);
+  assert.equal(unsaved[0].code, 'review_incomplete');
+});
+
+test('psy_12 review: no real text or ids in the review nodes (only generic prompts)', () => {
+  const dump = JSON.stringify(['Run — Review Plan', 'Run — Review Parse', 'DB — Review Load Items', 'DB — Review Save'].map((n) => node(n).parameters));
+  assert.doesNotMatch(dump, /https?:\/\//);
+  assert.doesNotMatch(dump, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+});
+
+// ---- generation side: source fragments and gen flags ----
+
+function genParse(content, plan) {
+  const code = node('Run — Gen Parse').parameters.jsCode;
+  const consts = { ...C, prompt_versions: { generate: 'exam_gen_v3' } };
+  const nodes = { 'Run — Init': { constants: consts }, 'DB — Claim Job': { exam_set_id: 'set-1' } };
+  const dollar = (n) => {
+    if (n === 'Run — Gen Build Request') return { all: () => [{ json: { item_id: 'it-1', coverage: 'strong', ...plan } }] };
+    return { first: () => ({ json: nodes[n] }) };
+  };
+  const resp = { model: 'm', choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 10, completion_tokens: 5 } };
+  const out = new Function('$', 'items', code)(dollar, [{ json: resp }]).map((x) => x.json);
+  return JSON.parse(out[0].fields_json);
+}
+const GEN = { grounded: true, etalon: 'Синтетический эталон для проверки.', bullets: ['п'], explanation_simple: 'e' };
+const GEN_MCQ = { correct: 'верный', wrong: ['н1', 'н2', 'н3'], why_wrong: ['а', 'б', 'в'] };
+const OK_CHECK = { covers_every_part: true, defines_named_terms: true, on_topic: true };
+
+test('psy_12 Gen Parse: etalon_check false -> etalon_check_failed flag (item kept); missing -> etalon_check_missing', () => {
+  const bad = genParse({ ...GEN, etalon_check: { ...OK_CHECK, covers_every_part: false }, mcq: null });
+  assert.deepEqual(bad.gen_flags, ['etalon_check_failed']);
+  assert.match(bad.etalon, /эталон/);
+  assert.deepEqual(genParse({ ...GEN, etalon_check: OK_CHECK, mcq: null }).gen_flags, []);
+  assert.deepEqual(genParse({ ...GEN, mcq: null }).gen_flags, ['etalon_check_missing']);
+  const partial = genParse({ ...GEN, etalon_check: { covers_every_part: true }, mcq: null });
+  assert.deepEqual(partial.gen_flags, []);
+});
+
+test('psy_12 Gen Parse: MCQ self-check missing/failed is flagged; fragments are stored for the reviewer', () => {
+  const miss = genParse({ ...GEN, etalon_check: OK_CHECK, mcq: GEN_MCQ }, { source_fragments: ['ф1', 'ф2'] });
+  assert.deepEqual(miss.gen_flags, ['mcq_check_missing']);
+  assert.deepEqual(miss.source_fragments, ['ф1', 'ф2']);
+  assert.ok(miss.answer_key);
+  const failed = genParse({ ...GEN, etalon_check: OK_CHECK, mcq: { ...GEN_MCQ, check: { key_matches_question: false } } });
+  assert.deepEqual(failed.gen_flags, ['mcq_check_failed']);
+  assert.equal(failed.answer_key, null);
+  assert.equal(genParse({ ...GEN, etalon_check: OK_CHECK, mcq: null }).source_fragments, null);
+});
+
+test('psy_12 generate: build request passes the top-3 fragments to the saved item; save SQL stores them and the flags', () => {
+  const build = node('Run — Gen Build Request').parameters.jsCode;
+  assert.match(build, /source_fragments: chunks\.map/);
+  const q = node('DB — Gen Save Item').parameters.query;
+  assert.match(q, /source_fragments = CASE WHEN jsonb_typeof\(d\.j -> 'source_fragments'\) = 'array'/);
+  assert.match(q, /gen_flags = CASE WHEN jsonb_typeof\(d\.j -> 'gen_flags'\) = 'array'/);
+  assert.match(q, /review_status = 'pending'/);
+});
