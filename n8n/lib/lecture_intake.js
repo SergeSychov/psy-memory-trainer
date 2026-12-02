@@ -160,10 +160,10 @@ const ERROR_TEXTS = Object.freeze({
 });
 
 const CONFIRM_FAIL_TEXTS = Object.freeze({
-  bad_state: 'Эта заявка уже недоступна. Чтобы начать заново, отправьте /new.',
-  not_owner: 'Эта заявка недоступна. Чтобы начать заново, отправьте /new.',
+  bad_state: 'Эта заявка уже недоступна. Чтобы начать заново, нажмите «Добавить лекцию» внизу.',
+  not_owner: 'Эта заявка недоступна. Чтобы начать заново, нажмите «Добавить лекцию» внизу.',
   no_quota: 'Бесплатные лекции в квоте закончились, добавить новую пока нельзя.',
-  busy_user: 'У вас уже есть лекция в обработке. Новую можно добавить, когда она будет готова (/status).',
+  busy_user: 'У вас уже есть лекция в обработке. Новую можно добавить, когда она будет готова.',
   budget_stop: 'Достигнут месячный лимит сервиса. Попробуйте добавить лекцию в начале следующего месяца.',
   daily_cap: 'Сегодня сервис принял максимум лекций. Попробуйте завтра.',
   too_many_failures:
@@ -173,8 +173,8 @@ const CONFIRM_FAIL_TEXTS = Object.freeze({
 const CREATE_FAIL_TEXTS = Object.freeze({
   duplicate: 'Такая лекция у вас уже есть (в очереди или обработана). Пришлите другой источник.',
   no_quota: 'Бесплатные лекции в квоте закончились, добавить новую пока нельзя.',
-  busy_user: 'У вас уже есть лекция в обработке. Новую можно добавить, когда она будет готова (/status).',
-  bad_course: 'Курс не найден. Чтобы начать заново, отправьте /new.',
+  busy_user: 'У вас уже есть лекция в обработке. Новую можно добавить, когда она будет готова.',
+  bad_course: 'Курс не найден. Чтобы начать заново, нажмите «Добавить лекцию» внизу.',
 });
 
 function errorText(code) {
@@ -192,11 +192,11 @@ const T = Object.freeze({
   cannotCancelProcessing: 'Эту лекцию уже обрабатывают — отменить нельзя. Я напишу, когда она будет готова.',
   cancelRequestOk: 'Заявка отменена. Квота не списана.',
   cancelRequestNo: 'Не получилось отменить: лекция уже обрабатывается. Я напишу, когда она будет готова.',
-  sessionExpired: `Время ожидания (${LIMITS.session_ttl_min} мин) вышло. Чтобы начать заново, отправьте /new.`,
-  noSession: 'Чтобы добавить лекцию, отправьте /new.',
-  staleButton: 'Эта кнопка устарела. Чтобы начать заново, отправьте /new.',
-  unknownCommand: 'Не знаю такую команду. Добавить лекцию — /new, отменить — /cancel, статус — /status.',
-  pressButtons: 'Выберите вариант кнопками ниже или отмените: /cancel.',
+  sessionExpired: `Время ожидания (${LIMITS.session_ttl_min} мин) вышло. Чтобы начать заново, нажмите «Добавить лекцию» внизу.`,
+  noSession: 'Чтобы добавить лекцию, нажмите «Добавить лекцию» внизу.',
+  staleButton: 'Эта кнопка устарела. Чтобы начать заново, нажмите «Добавить лекцию» внизу.',
+  unknownCommand: 'Не знаю такую команду. Добавить лекцию — «Добавить лекцию» внизу, отменить — «Стоп» внизу.',
+  pressButtons: 'Выберите вариант кнопками ниже или нажмите «Стоп» внизу.',
   pressConfirm: 'Нажмите «Начать», чтобы поставить лекцию в очередь, или «Отмена».',
   checkingLink: 'Проверяю ссылку, это займёт несколько секунд…',
   multipleLinks: 'В сообщении несколько ссылок — беру первую, остальные пропускаю.',
@@ -217,11 +217,11 @@ const T = Object.freeze({
     `Текста маловато: ${n} ${plural(n, 'символ', 'символа', 'символов')}, а для лекции нужно не меньше ${LIMITS.text_min_chars}. Пришлите ссылку или текст подлиннее.`,
   textTooLong: ERROR_TEXTS.too_long_text,
   queued: (pos) =>
-    `Лекция принята и поставлена в очередь.${pos > 0 ? ` Перед вами: ${pos}.` : ''} Я напишу, когда она будет готова. Квота спишется, только если обработка завершится успешно. Статус — /status.`,
+    `Лекция принята и поставлена в очередь.${pos > 0 ? ` Перед вами: ${pos}.` : ''} Я напишу, когда она будет готова. Квота спишется, только если обработка завершится успешно.`,
   statusNone: (quota) =>
-    `Сейчас у вас нет лекций в обработке.${quotaLine(quota)} Добавить лекцию — /new.`,
+    `Сейчас у вас нет лекций в обработке.${quotaLine(quota)} Добавить лекцию — нажмите «Добавить лекцию» внизу.`,
   statusQueued: (pos) =>
-    `Лекция в очереди.${pos > 0 ? ` Перед вами: ${pos}.` : ' Скоро начнём.'} Я напишу, когда она будет готова. Отменить — /cancel.`,
+    `Лекция в очереди.${pos > 0 ? ` Перед вами: ${pos}.` : ' Скоро начнём.'} Я напишу, когда она будет готова. Отменить — «Стоп» внизу.`,
   statusProcessing: 'Лекция обрабатывается: это может занять от нескольких минут до часа. Я напишу, когда она будет готова.',
   busyNew: 'Новую лекцию можно добавить, когда текущая будет готова.',
 });
@@ -462,6 +462,7 @@ function handleCommand(env) {
   switch (event.command) {
     case 'new':
       return startNew(env);
+    case 'stop':
     case 'cancel': {
       if (session) return cancelFlow(env);
       const active = ctx.active_request;
@@ -658,7 +659,7 @@ function step(session, rawEvent, ctx = {}) {
   if (event.kind === 'command') {
     if (expired && event.command !== 'new') {
       const effects = session.data && session.data.request_id ? [cancelEffect(session.data.request_id, false)] : [];
-      if (event.command === 'cancel') return result(null, [mk(to, T.nothingToCancel)], effects);
+      if (event.command === 'cancel' || event.command === 'stop') return result(null, [mk(to, T.nothingToCancel)], effects);
       return handleCommand({ ...env, session: null });
     }
     return handleCommand(env);
@@ -873,12 +874,12 @@ function renderNotification(kind, payload) {
   switch (kind) {
     case 'request_done': {
       const q = quotaLine(p.quota_remaining);
-      return `Лекция${named} готова! Можно проходить квиз: /quiz.${q}`;
+      return `Лекция${named} готова! Можно проходить квиз: нажмите «Квиз» внизу.${q}`;
     }
     case 'request_failed':
-      return `Не получилось обработать лекцию${named}. ${errorText(p.error_code)} Квота не списана. Попробовать снова — /new.`;
+      return `Не получилось обработать лекцию${named}. ${errorText(p.error_code)} Квота не списана. Попробовать снова — нажмите «Добавить лекцию» внизу.`;
     case 'request_expired':
-      return 'Заявка на лекцию ждала подтверждения слишком долго и закрыта. Квота не списана. Чтобы начать заново, отправьте /new.';
+      return 'Заявка на лекцию ждала подтверждения слишком долго и закрыта. Квота не списана. Чтобы начать заново, нажмите «Добавить лекцию» внизу.';
     default: {
       const err = new Error('unknown_notification_kind');
       err.code = 'unknown_notification_kind';

@@ -29,6 +29,12 @@ const {
   COURSE_PAGE_SIZE,
   LECTURE_PAGE_SIZE,
   QUIZ_SIZE,
+  MENU_LABELS,
+  commandFromMenuLabel,
+  commandFromMenuCallback,
+  menuCallbackData,
+  mainReplyKeyboard,
+  menuInlineKeyboard,
 } = require('./quiz_session');
 
 const UUID = '123e4567-e89b-12d3-a456-426614174000';
@@ -380,7 +386,7 @@ test('welcomeText and helpText owner lines depend on ownsCourses', () => {
   assert.match(welcomeText({ isNew: true }), /пространство/i);
   assert.match(welcomeText({ isNew: false, ownsCourses: false }), /Снова/i);
   assert.doesNotMatch(welcomeText({ isNew: false, ownsCourses: false }), /\/invite/);
-  assert.match(welcomeText({ isNew: false, ownsCourses: true }), /\/invite, \/invites/);
+  assert.match(welcomeText({ isNew: false, ownsCourses: true }), /\/invite и \/invites/);
   assert.match(
     welcomeText({ joinedCourse: true, courseTitle: 'Тест' }),
     /подключены к курсу «Тест»/,
@@ -397,17 +403,37 @@ test('welcomeText and helpText owner lines depend on ownsCourses', () => {
   assert.ok(Buffer.byteLength('Abcd1234_xy', 'utf8') <= 64);
 });
 
-test('help and welcome texts list /new for every variant', () => {
-  const line = '/new — добавить лекцию';
-  assert.ok(helpText({ ownsCourses: false }).includes(line));
-  assert.ok(helpText({ ownsCourses: true }).includes(line));
-  assert.ok(welcomeText({ isNew: true }).includes(line));
-  assert.ok(welcomeText({ isNew: false, ownsCourses: false }).includes(line));
-  assert.ok(welcomeText({ isNew: false, ownsCourses: true }).includes(line));
-  assert.ok(welcomeText({ joinedCourse: true, courseTitle: 'Тест' }).includes(line));
+test('welcome/help have no slash-command list; mention buttons instead', () => {
+  for (const text of [
+    welcomeText({ isNew: true }),
+    welcomeText({ isNew: false, ownsCourses: false }),
+    welcomeText({ isNew: false, ownsCourses: true }),
+    welcomeText({ joinedCourse: true, courseTitle: 'Тест' }),
+    helpText({ ownsCourses: false }),
+  ]) {
+    assert.doesNotMatch(text, /\/quiz\s*—/);
+    assert.doesNotMatch(text, /\/new\s*—/);
+    assert.doesNotMatch(text, /\/exam\s*—/);
+    assert.doesNotMatch(text, /\/stop\s*—/);
+    assert.doesNotMatch(text, /\/help\s*—/);
+    assert.doesNotMatch(text, /Команды:/);
+  }
+  assert.match(welcomeText({ isNew: true }), /кнопк/i);
+  assert.match(helpText({ ownsCourses: false }), /кнопк/i);
+  assert.match(helpText({ ownsCourses: false }), /Старые команды тоже работают/);
+  for (const t of [
+    welcomeText({ isNew: true }),
+    welcomeText({ isNew: false, ownsCourses: false }),
+    welcomeText({ isNew: false, ownsCourses: true }),
+    welcomeText({ joinedCourse: true, courseTitle: 'Тест' }),
+    helpText({ ownsCourses: false }),
+    helpText({ ownsCourses: true }),
+  ]) {
+    assert.doesNotMatch(t, /стоп/i, t);
+  }
 });
 
-test('helpText mentions PDF/DOCX for /new (Disk link or message text; chat files off)', () => {
+test('helpText mentions PDF/DOCX for lecture add (Disk link or message text; chat files off)', () => {
   const { CHAT_FILE_MAX_BYTES, CHAT_FILES_ENABLED } = require('./quiz_session');
   const { LIMITS } = require('./source_links');
   assert.equal(CHAT_FILE_MAX_BYTES, LIMITS.chat_file_max_bytes);
@@ -422,15 +448,89 @@ test('helpText mentions PDF/DOCX for /new (Disk link or message text; chat files
     assert.match(lines[0], /ссылкой на Диск/);
     assert.match(lines[0], /текстом сообщением/);
     assert.match(lines[0], /скан/);
-    assert.match(lines[0], /\/new/);
+    assert.match(lines[0], /Добавить лекцию/);
     assert.ok(h.length < 4096);
   }
-  // existing command lines are intact and the PDF line follows /new
   const h = helpText({ ownsCourses: false });
-  assert.ok(h.indexOf('/new — добавить лекцию') < h.indexOf('PDF'));
-  assert.ok(h.includes('Ответы — кнопками A–D.'));
-  // welcome stays short: PDF/DOCX are listed only in /help
+  assert.ok(h.includes('Ответы в квизе — кнопками A–D.'));
   assert.doesNotMatch(welcomeText({ isNew: true }), /PDF/);
+});
+
+test('help mentions exam list as text/public link; chat files off; welcome stays short', () => {
+  for (const ownsCourses of [false, true]) {
+    const h = helpText({ ownsCourses });
+    assert.match(h, /Экзамен/);
+    assert.match(h, /текстом сообщения или публичной ссылкой/);
+    assert.match(h, /файлы из чата пока не принима/);
+    assert.equal(h.split('\n').filter((l) => /PDF/.test(l)).length, 1);
+    assert.match(h, /ссылкой на Диск или текстом сообщением/);
+    assert.ok(h.length < 4096);
+  }
+  for (const w of [
+    welcomeText({ isNew: true }),
+    welcomeText({ isNew: false, ownsCourses: false }),
+    welcomeText({ isNew: false, ownsCourses: true }),
+  ]) {
+    assert.match(w, /экзамен/i);
+    assert.doesNotMatch(w, /файлы из чата/);
+  }
+  assert.doesNotMatch(
+    welcomeText({ joinedCourse: true, courseTitle: 'Тест' }),
+    /файлы из чата/,
+  );
+});
+
+test('menu labels and menu:* callbacks map to commands; phrases stay text', () => {
+  assert.equal(commandFromMenuLabel('Квиз'), '/quiz');
+  assert.equal(commandFromMenuLabel('  экзамен  '), '/exam');
+  assert.equal(commandFromMenuLabel('Добавить лекцию'), '/new');
+  assert.equal(commandFromMenuLabel('стоп'), '/stop');
+  assert.equal(commandFromMenuLabel('Справка'), '/help');
+  assert.equal(commandFromMenuLabel('Квиз по теме'), '');
+  assert.equal(commandFromMenuLabel('/quiz'), '');
+  assert.equal(commandFromMenuCallback('menu:quiz'), '/quiz');
+  assert.equal(commandFromMenuCallback('menu:exam'), '/exam');
+  assert.equal(commandFromMenuCallback('menu:new'), '/new');
+  assert.equal(commandFromMenuCallback('menu:stop'), '/stop');
+  assert.equal(commandFromMenuCallback('menu:help'), '/help');
+  assert.equal(commandFromMenuCallback('new:ok'), '');
+  assert.equal(commandFromMenuCallback('exam:cancel'), '');
+  assert.deepEqual(parseCallback('menu:help'), {
+    kind: 'menu',
+    command: '/help',
+    action: 'help',
+  });
+  assert.equal(parseStartPayload('/start Abcd_1234').kind, 'invite');
+  assert.equal(parseStartPayload('/start Abcd_1234').code, 'Abcd_1234');
+
+  const replyKb = mainReplyKeyboard();
+  assert.equal(replyKb.resize_keyboard, true);
+  assert.equal(replyKb.is_persistent, true);
+  assert.equal(replyKb.keyboard.length, 3);
+  assert.deepEqual(
+    replyKb.keyboard.flat().map((b) => b.text),
+    [
+      MENU_LABELS.quiz,
+      MENU_LABELS.exam,
+      MENU_LABELS.new,
+      MENU_LABELS.help,
+    ],
+  );
+  assert.ok(!replyKb.keyboard.flat().some((b) => b.text === MENU_LABELS.stop));
+
+  const inline = menuInlineKeyboard().inline_keyboard;
+  assert.equal(inline.length, 3);
+  const cbs = inline.flat().map((b) => b.callback_data);
+  assert.deepEqual(cbs, [
+    menuCallbackData('quiz'),
+    menuCallbackData('exam'),
+    menuCallbackData('new'),
+    menuCallbackData('help'),
+  ]);
+  assert.ok(!cbs.includes(menuCallbackData('stop')));
+  for (const cb of cbs) {
+    assert.ok(Buffer.byteLength(cb, 'utf8') <= 64);
+  }
 });
 
 test('invite course/revoke callbacks stay within 64 bytes', () => {

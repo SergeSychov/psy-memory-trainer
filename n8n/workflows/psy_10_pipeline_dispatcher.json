@@ -2,7 +2,7 @@
   "name": "psy_10_pipeline_dispatcher",
   "nodes": [
     {
-      "id": "0cd2f20b-fd26-4b34-b196-e3a25c3f5f68",
+      "id": "3980f603-5c13-413f-8c7d-3fc6290f6055",
       "name": "NOTE — In",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "e2d92c61-5aab-48a1-8eab-63283b301679",
+      "id": "0628b541-c0d8-44d4-9521-f3892c56732e",
       "name": "NOTE — Kick",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -34,7 +34,7 @@
       }
     },
     {
-      "id": "81169487-ed0c-4fd4-87a9-e2fd8d8f1729",
+      "id": "e880b7e7-0784-4a2a-b625-687c72cadc89",
       "name": "NOTE — Finalize",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -50,7 +50,7 @@
       }
     },
     {
-      "id": "dcdd43f9-c023-4212-a5b2-27e3810e42c7",
+      "id": "109fdf0e-bc83-4f24-9dea-772d42cb1030",
       "name": "NOTE — Cleanup / Outbox",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -66,7 +66,7 @@
       }
     },
     {
-      "id": "5dc337b1-4d0b-471d-8dae-b8ef1894c19c",
+      "id": "db9c97d2-51ba-40f2-9a25-f066d528e26e",
       "name": "In — Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -86,7 +86,7 @@
       }
     },
     {
-      "id": "7c835012-d762-4323-8752-6daec74f244b",
+      "id": "c5d05279-1d27-489a-a229-669f10acd8ca",
       "name": "Run — Init",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -99,7 +99,7 @@
       }
     },
     {
-      "id": "9c32d4ae-8e2c-40b8-9697-d973344621a8",
+      "id": "a3c3ac9a-3e9e-40ea-9258-4a7ee09aba82",
       "name": "DB — Has Queued Jobs",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -109,7 +109,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT\n  q.extract_audio,\n  q.transcribe,\n  q.konspekt,\n  q.terms,\n  q.total,\n  a.active_requests,\n  a.confirming,\n  a.outbox_queued,\n  a.cleanup_pending,\n  (\n    q.total > 0\n    OR a.active_requests > 0\n    OR a.confirming > 0\n    OR a.outbox_queued > 0\n    OR a.cleanup_pending > 0\n  ) AS has_work\nFROM (\n  SELECT\n    count(*) FILTER (WHERE j.step = 'extract_audio')::int AS extract_audio,\n    count(*) FILTER (WHERE j.step = 'transcribe')::int AS transcribe,\n    count(*) FILTER (WHERE j.step = 'konspekt')::int AS konspekt,\n    count(*) FILTER (WHERE j.step = 'terms')::int AS terms,\n    count(*)::int AS total\n  FROM psy.jobs j\n  WHERE j.status = 'queued'\n    AND j.step IN ('extract_audio', 'transcribe', 'konspekt', 'terms')\n    AND j.attempts < 3\n) q\nCROSS JOIN (\n  SELECT\n    (SELECT count(*) FROM psy.lecture_requests r WHERE r.status IN ('queued', 'processing'))::int AS active_requests,\n    (SELECT count(*) FROM psy.lecture_requests r WHERE r.status = 'confirming')::int AS confirming,\n    (\n      SELECT count(*)\n      FROM psy.outbox o\n      WHERE o.status = 'queued'\n        AND o.attempts < 3\n        AND EXISTS (\n          SELECT 1 FROM psy.user_identities ui\n          WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL\n        )\n    )::int AS outbox_queued,\n    (\n      SELECT count(*)\n      FROM psy.lecture_requests r\n      WHERE r.status IN ('cancelled', 'expired', 'failed')\n        AND r.inbox_cleaned_at IS NULL\n        AND COALESCE(r.source ->> 'inbox_path', '') <> ''\n    )::int AS cleanup_pending\n) a",
+        "query": "SELECT\n  q.extract_audio,\n  q.transcribe,\n  q.konspekt,\n  q.terms,\n  q.total,\n  a.active_requests,\n  a.confirming,\n  a.outbox_queued,\n  a.cleanup_pending,\n  (\n    q.total > 0\n    OR a.active_requests > 0\n    OR a.confirming > 0\n    OR a.outbox_queued > 0\n    OR a.cleanup_pending > 0\n  ) AS has_work\nFROM (\n  SELECT\n    count(*) FILTER (WHERE j.step = 'extract_audio')::int AS extract_audio,\n    count(*) FILTER (WHERE j.step = 'transcribe')::int AS transcribe,\n    count(*) FILTER (WHERE j.step = 'konspekt')::int AS konspekt,\n    count(*) FILTER (WHERE j.step = 'terms')::int AS terms,\n    count(*)::int AS total\n  FROM psy.jobs j\n  WHERE j.status = 'queued'\n    AND j.step IN ('extract_audio', 'transcribe', 'konspekt', 'terms')\n    AND j.attempts < 3\n) q\nCROSS JOIN (\n  SELECT\n    (SELECT count(*) FROM psy.lecture_requests r WHERE r.status IN ('queued', 'processing'))::int AS active_requests,\n    (SELECT count(*) FROM psy.lecture_requests r WHERE r.status = 'confirming')::int AS confirming,\n    (\n      SELECT count(*)\n      FROM psy.outbox o\n      WHERE o.status = 'queued'\n        AND o.attempts < 3\n        -- step 3: exam_* outbox is owned by psy_12; do not claim or burn attempts here\n        AND o.kind IN ('request_done', 'request_failed', 'request_expired')\n        AND EXISTS (\n          SELECT 1 FROM psy.user_identities ui\n          WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL\n        )\n    )::int AS outbox_queued,\n    (\n      SELECT count(*)\n      FROM psy.lecture_requests r\n      WHERE r.status IN ('cancelled', 'expired', 'failed')\n        AND r.inbox_cleaned_at IS NULL\n        AND COALESCE(r.source ->> 'inbox_path', '') <> ''\n    )::int AS cleanup_pending\n) a",
         "options": {}
       },
       "credentials": {
@@ -122,7 +122,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "8b92db77-17ca-4254-b9af-ea973a3a665f",
+      "id": "008878bf-d1d5-4d73-b745-fe5ec3d33f73",
       "name": "IF — Has Work",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -139,7 +139,7 @@
           },
           "conditions": [
             {
-              "id": "495ce273-1bfb-40bf-8bb1-c8611a35e8ec",
+              "id": "b6cb7ba6-7f81-4f29-8516-f38a7ed255c1",
               "leftValue": "={{ $json.has_work === true || $json.has_work === 'true' }}",
               "rightValue": "",
               "operator": {
@@ -154,7 +154,7 @@
       }
     },
     {
-      "id": "531972e2-eaec-4155-9785-b50a1a23c380",
+      "id": "f8d23281-6976-4596-8683-c4885bdad591",
       "name": "HTTP — Whisper Health",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -175,7 +175,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1f05cafa-945b-4a2b-b54c-34ebab4b6b1d",
+      "id": "7d94ee51-12ad-4ced-bbdf-e05f7be81ba3",
       "name": "IF — Whisper Ready",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -192,7 +192,7 @@
           },
           "conditions": [
             {
-              "id": "59f56e52-58d3-482d-b7df-424dd9a7125e",
+              "id": "69f322a0-8378-4f14-aafa-a60573ef88f8",
               "leftValue": "={{ $json.busy === false && !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -207,7 +207,7 @@
       }
     },
     {
-      "id": "c72f27aa-0980-4c3f-848a-97f6ad28841f",
+      "id": "1ee3f76d-e3af-4516-92ee-f8eab5ceaadd",
       "name": "IF — Queued Extract",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -224,7 +224,7 @@
           },
           "conditions": [
             {
-              "id": "08614e1d-59e8-437b-a902-58e02adad0a5",
+              "id": "eba4aae2-f2bd-4570-a3c0-e7584f290c47",
               "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.extract_audio) > 0 }}",
               "rightValue": "",
               "operator": {
@@ -239,7 +239,7 @@
       }
     },
     {
-      "id": "547b9ca9-7f2c-417c-bb16-87dac39342c7",
+      "id": "aca01a69-795d-4a93-96ac-a546a9b30227",
       "name": "Fin — Kick psy_02",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -260,7 +260,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1107b639-6155-49ef-9a4e-e155876066be",
+      "id": "1ee2942c-459c-461f-8c2c-65d7659421ef",
       "name": "IF — Queued Transcribe",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -277,7 +277,7 @@
           },
           "conditions": [
             {
-              "id": "0129ea69-b80c-4b77-96a3-a880bd3f9a3c",
+              "id": "d3b422e5-f29a-4e17-980d-9a1fa4917516",
               "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.transcribe) > 0 }}",
               "rightValue": "",
               "operator": {
@@ -292,7 +292,7 @@
       }
     },
     {
-      "id": "50a55f76-4933-4a1e-b137-e29bd9a344be",
+      "id": "5fac9ed1-e6ff-4684-8e3c-572a7838551e",
       "name": "Fin — Kick psy_03",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -313,7 +313,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "446a5446-9799-4dfe-8f60-1f379c6120a8",
+      "id": "40108408-ece6-4edf-a1ec-2a101c2eaacd",
       "name": "IF — Queued Konspekt",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -330,7 +330,7 @@
           },
           "conditions": [
             {
-              "id": "75a27e4a-7ed6-4770-9cbd-96cd17352723",
+              "id": "4fbee58a-6ba8-4a9e-84d7-0959f8c171c1",
               "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.konspekt) > 0 }}",
               "rightValue": "",
               "operator": {
@@ -345,7 +345,7 @@
       }
     },
     {
-      "id": "d6a0c481-1a2c-42bb-b16b-9286b611773c",
+      "id": "a7eee9e5-b946-4ac4-9d70-7ee0e20eb2a8",
       "name": "Fin — Kick psy_04",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -366,7 +366,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "882117bb-c8a0-466f-903d-503c35a01ed5",
+      "id": "808e30b8-a890-4f5d-973a-39a6684d9de0",
       "name": "IF — Queued Terms",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -383,7 +383,7 @@
           },
           "conditions": [
             {
-              "id": "d34708dc-a427-4f0d-997c-c8f5f92816f9",
+              "id": "d5eb925f-f950-4b13-b1f4-706c90c53446",
               "leftValue": "={{ Number($('DB — Has Queued Jobs').first().json.terms) > 0 }}",
               "rightValue": "",
               "operator": {
@@ -398,7 +398,7 @@
       }
     },
     {
-      "id": "dcac916f-6453-4875-972f-599fd18434af",
+      "id": "722677c1-b4dc-47b2-a028-1d4cde88155b",
       "name": "Fin — Kick psy_05",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -419,7 +419,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "cd0dcfe5-1385-4700-893a-4db78eaac10a",
+      "id": "a551e86e-bbe1-4a47-b17d-5d2401bc746c",
       "name": "DB — Finalize",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -442,7 +442,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "d5f48189-6ea9-4b24-9232-621f3e4e9649",
+      "id": "8fc4fcd4-a874-4c56-8d16-067cc374a3ab",
       "name": "IF — Is Cleanup",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -459,7 +459,7 @@
           },
           "conditions": [
             {
-              "id": "9e0fd379-a580-44c0-92f6-232eab9d4d3a",
+              "id": "f477d7d5-b002-4dd4-905f-8cdbb5ccd543",
               "leftValue": "={{ $json.outcome === 'cleanup' && !!$json.inbox_path }}",
               "rightValue": "",
               "operator": {
@@ -474,7 +474,7 @@
       }
     },
     {
-      "id": "b8f717b9-0331-43d6-b782-e10116a8bc05",
+      "id": "b069fc5f-f650-4a36-9a0e-32257dba62d8",
       "name": "HTTP — Delete Inbox File",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -504,7 +504,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "804c231f-73bf-405c-9656-9359f76147c4",
+      "id": "51abdee8-21c1-4324-a447-8d035d519a50",
       "name": "DB — Mark Cleaned",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -528,7 +528,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "0516465f-9bbb-4d90-a568-8a8b9f69c154",
+      "id": "0f0fe5c3-8a39-4ca9-b79b-c0a290b1adfd",
       "name": "Run — Collapse Finalize",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -541,7 +541,7 @@
       }
     },
     {
-      "id": "bf0f98aa-1de3-4f76-9b74-f6362b8a41d7",
+      "id": "a05539f1-a413-48e1-b258-e57c5e215c1f",
       "name": "Load — Outbox Queued",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -551,7 +551,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH picked AS (\n  SELECT o.id\n  FROM psy.outbox o\n  WHERE o.status = 'queued'\n    AND o.attempts < 3\n    AND EXISTS (\n      SELECT 1 FROM psy.user_identities ui\n      WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL\n    )\n  ORDER BY o.created_at\n  LIMIT 20\n  FOR UPDATE SKIP LOCKED\n), claimed AS (\n  UPDATE psy.outbox o\n  SET attempts = o.attempts + 1\n  FROM picked\n  WHERE o.id = picked.id\n  RETURNING o.id, o.user_id, o.kind, o.payload, o.attempts\n)\nSELECT\n  c.id,\n  c.user_id,\n  c.kind,\n  c.payload || jsonb_build_object('lecture_title', l.title) AS payload,\n  c.attempts,\n  ui.channel,\n  ui.external_chat_id\nFROM claimed c\nJOIN LATERAL (\n  SELECT u.channel, u.external_chat_id\n  FROM psy.user_identities u\n  WHERE u.user_id = c.user_id AND u.channel = 'telegram' AND u.external_chat_id IS NOT NULL\n  ORDER BY u.last_seen_at DESC NULLS LAST\n  LIMIT 1\n) ui ON true\nLEFT JOIN psy.lectures l ON l.id = NULLIF(c.payload ->> 'lecture_id', '')::uuid\nORDER BY c.id",
+        "query": "WITH picked AS (\n  SELECT o.id\n  FROM psy.outbox o\n  WHERE o.status = 'queued'\n    AND o.attempts < 3\n    -- step 3: exam_ready / exam_failed are delivered by psy_12_exam_dispatcher\n    AND o.kind IN ('request_done', 'request_failed', 'request_expired')\n    AND EXISTS (\n      SELECT 1 FROM psy.user_identities ui\n      WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL\n    )\n  ORDER BY o.created_at\n  LIMIT 20\n  FOR UPDATE SKIP LOCKED\n), claimed AS (\n  UPDATE psy.outbox o\n  SET attempts = o.attempts + 1\n  FROM picked\n  WHERE o.id = picked.id\n  RETURNING o.id, o.user_id, o.kind, o.payload, o.attempts\n)\nSELECT\n  c.id,\n  c.user_id,\n  c.kind,\n  c.payload || jsonb_build_object('lecture_title', l.title) AS payload,\n  c.attempts,\n  ui.channel,\n  ui.external_chat_id\nFROM claimed c\nJOIN LATERAL (\n  SELECT u.channel, u.external_chat_id\n  FROM psy.user_identities u\n  WHERE u.user_id = c.user_id AND u.channel = 'telegram' AND u.external_chat_id IS NOT NULL\n  ORDER BY u.last_seen_at DESC NULLS LAST\n  LIMIT 1\n) ui ON true\nLEFT JOIN psy.lectures l ON l.id = NULLIF(c.payload ->> 'lecture_id', '')::uuid\nORDER BY c.id",
         "options": {}
       },
       "credentials": {
@@ -563,7 +563,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "3bd499fb-bbc2-4d1d-b531-53f41824aadd",
+      "id": "685a445b-86e9-4dfd-9a74-344f723c3d23",
       "name": "Run — Render Notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -576,7 +576,7 @@
       }
     },
     {
-      "id": "fb2b2394-3a61-4c9c-9095-5d5b116dc5ce",
+      "id": "cfdbeb9a-7221-47bc-9c8b-219255a9cc08",
       "name": "IF — Render OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -593,7 +593,7 @@
           },
           "conditions": [
             {
-              "id": "86183f6b-5e75-412e-9677-bce101d3a9d2",
+              "id": "ecc87318-012e-4df0-95ea-dc420fed5a24",
               "leftValue": "={{ !$json.render_error }}",
               "rightValue": "",
               "operator": {
@@ -608,7 +608,7 @@
       }
     },
     {
-      "id": "b64ef293-081a-4d66-9768-d611c8f914e1",
+      "id": "89ae7599-5a1b-4825-ad47-d9685f64983e",
       "name": "Out — Telegram Send",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -636,7 +636,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "a975faa7-6e0e-4242-992e-11a97159ada8",
+      "id": "3c2e5502-ec90-4460-9f7d-aafd79973ecc",
       "name": "IF — Sent OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -653,7 +653,7 @@
           },
           "conditions": [
             {
-              "id": "b4183f70-42de-4f04-993b-25f964a7eb68",
+              "id": "aebe5d19-6297-4514-b884-096416a2a50f",
               "leftValue": "={{ !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -668,7 +668,7 @@
       }
     },
     {
-      "id": "b5844ce4-64c4-46f0-ae8d-f877088aa333",
+      "id": "4a45a76f-1f9c-4034-9223-3c8966927fe6",
       "name": "DB — Mark Sent",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -692,7 +692,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "94f3d15f-1252-4bd6-9483-f678a0498b4f",
+      "id": "44dd7a51-050f-4da7-832e-6a16e8534b58",
       "name": "DB — Mark Failed",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,

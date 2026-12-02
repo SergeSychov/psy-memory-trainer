@@ -14,6 +14,12 @@ import sys
 from pathlib import Path
 
 from _env import WORKFLOWS, api_request
+from _exam_common import (
+    LLM_USAGE_INSERT_SQL,
+    deepseek,
+    embed_libs,
+    harden,
+)
 from build_psy_01_03 import (
     PG,
     WHISPER,
@@ -33,11 +39,15 @@ LIB = REPO / "n8n" / "lib"
 
 TG = {"telegramApi": {"id": "xxaZ5HTQ7zihMvte", "name": "TelegramStudy"}}
 WF_NAME = "psy_08_telegram_quiz"
-WF_VER = "psy_08_telegram_quiz_v3"
+WF_VER = "psy_08_telegram_quiz_v4"
 SLUG = "psy_08_telegram_quiz"
 BOT_USERNAME = "natasha_study_bot"
 # psy_09_lecture_core id: `local` until the first import writes the real n8n id into the .id file.
 PSY_09_SLUG = "psy_09_lecture_core"
+# psy_11_exam_core id (exam mode, step 3): `local` until the first import writes the real id into the .id file.
+PSY_11_SLUG = "psy_11_exam_core"
+# Training reducer (exam_session.js) wired into this adapter (scratch in exam_intake_sessions.data.train).
+EXAM_TRAINING_WIRED = True
 # Sync with LIMITS.chat_files_enabled / chat_file_max_bytes (source_links.js).
 CHAT_FILES_ENABLED = False  # off until separate Telegram egress (option A)
 TG_FILE_MAX_BYTES = 12 * 1024
@@ -48,6 +58,37 @@ def load_quiz_js() -> str:
     src = src.replace("'use strict';", "")
     src = re.sub(r"module\.exports\s*=\s*\{[\s\S]*?\};?", "", src)
     return src.strip()
+
+
+def load_fsrs_js() -> str:
+    """Embed fsrs/fsrs.js into a Code node (UMD IIFE → global `fsrs`; drop CommonJS export)."""
+    src = (REPO / "fsrs" / "fsrs.js").read_text(encoding="utf-8")
+    src = re.sub(r"if\s*\(\s*typeof\s+module\s*===?\s*['\"]object['\"][\s\S]*$", "", src).strip()
+    return src
+
+
+def load_exam_train_embed() -> str:
+    """exam_session + exam_training + deps + fsrs for the training Code node."""
+    body = embed_libs(
+        ("source_links.js", "channel_core.js", "exam_session.js", "exam_training.js"),
+        expose={
+            "exam_training": (
+                "runTurn",
+                "applyCheckLlm",
+                "renderOutgoing",
+                "isTrainScratch",
+                "scratchFromState",
+                "mapItem",
+                "T_MONTHLY",
+                "parseCheckVerdict",
+                "estimateCheckUsage",
+            ),
+            "exam_session": ("parseSessionButton", "BTN"),
+            "channel_core": ("splitText",),
+            "source_links": ("LIMITS",),
+        },
+    )
+    return f"{body}\n\n{load_fsrs_js()}\n"
 
 
 def tg_trigger(x: int, y: int) -> dict:
@@ -66,6 +107,51 @@ def tg_trigger(x: int, y: int) -> dict:
     }
 
 
+# Persistent bottom panel (ReplyKeyboardMarkup). Same labels as quiz_session.MENU_LABELS.
+# Idle layout 2+1+1 (no «Стоп»). Attached on every plain sendMessage; never combined with
+# inlineKeyboard (Telegram allows only one reply_markup per message — sticky panel stays
+# from prior plain outs). «Стоп» is only on the in-flow mode panel.
+MAIN_REPLY_ROWS = [
+    ["Квиз", "Экзамен"],
+    ["Добавить лекцию"],
+    ["Справка"],
+]
+# In-flow panel while a quiz, exam (intake or training), or lecture intake is open.
+MODE_REPLY_ROWS = [
+    ["Стоп", "Справка"],
+]
+MENU_INLINE_ROWS = [
+    [("Квиз", "menu:quiz"), ("Экзамен", "menu:exam")],
+    [("Добавить лекцию", "menu:new")],
+    [("Справка", "menu:help")],
+]
+
+
+def _reply_keyboard_param(rows: list[list[str]]) -> dict:
+    return {
+        "rows": [
+            {"row": {"buttons": [{"text": label, "additionalFields": {}} for label in row]}}
+            for row in rows
+        ]
+    }
+
+
+def _menu_inline_param(rows: list[list[tuple[str, str]]]) -> dict:
+    return {
+        "rows": [
+            {
+                "row": {
+                    "buttons": [
+                        {"text": text, "additionalFields": {"callback_data": cb}}
+                        for text, cb in row
+                    ]
+                }
+            }
+            for row in rows
+        ]
+    }
+
+
 def tg_send(
     name: str,
     x: int,
@@ -73,8 +159,56 @@ def tg_send(
     *,
     text: str,
     chat_id: str,
+    reply_keyboard: bool = True,
+    panel: str = "main",
 ) -> dict:
-    """Plain sendMessage via Telegram node (no dynamic inline keyboard)."""
+    """sendMessage without inline keyboard.
+
+    By default attaches the persistent main reply panel (resize + is_persistent).
+    panel='mode' attaches only Стоп + Справка. Pass reply_keyboard=False if a
+    message must not change the current panel (Telegram keeps the last one).
+    """
+    params: dict = {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": chat_id,
+        "text": text,
+        "additionalFields": {
+            "appendAttribution": False,
+            "parse_mode": "HTML",
+        },
+        "replyMarkup": "none",
+    }
+    if reply_keyboard:
+        # is_persistent is not in the n8n UI schema but Object.assign's into reply_markup.
+        rows = MODE_REPLY_ROWS if panel == "mode" else MAIN_REPLY_ROWS
+        params["replyMarkup"] = "replyKeyboard"
+        params["replyKeyboard"] = _reply_keyboard_param(rows)
+        params["replyKeyboardOptions"] = {
+            "resize_keyboard": True,
+            "is_persistent": True,
+        }
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [x, y],
+        "credentials": TG,
+        "parameters": params,
+        "onError": "continueRegularOutput",
+    }
+
+
+def tg_send_menu_inline(
+    name: str,
+    x: int,
+    y: int,
+    *,
+    text: str,
+    chat_id: str,
+) -> dict:
+    """sendMessage with fixed menu:* inline keyboard (welcome / help). No replyKeyboard here."""
     return {
         "id": nid(),
         "name": name,
@@ -91,7 +225,8 @@ def tg_send(
                 "appendAttribution": False,
                 "parse_mode": "HTML",
             },
-            "replyMarkup": "none",
+            "replyMarkup": "inlineKeyboard",
+            "inlineKeyboard": _menu_inline_param(MENU_INLINE_ROWS),
         },
         "onError": "continueRegularOutput",
     }
@@ -349,13 +484,37 @@ function entityLinkUrls(message, rawText) {
   }
   return out;
 }
+// Bottom-panel labels and menu:* callbacks → same commands as /quiz|/exam|/new|/stop|/help.
+// Exact match after trim (case-insensitive). Longer phrases stay plain text.
+const MENU_LABEL_TO_CMD = {
+  'квиз': '/quiz',
+  'экзамен': '/exam',
+  'добавить лекцию': '/new',
+  'стоп': '/stop',
+  'справка': '/help',
+};
 let command = '';
+let menu_source = ''; // 'label' | 'callback' | ''
 if (text.startsWith('/')) {
   command = text.split(/\s+/)[0].split('@')[0].toLowerCase();
+} else if (!cq) {
+  const fromLabel = MENU_LABEL_TO_CMD[text.toLowerCase()];
+  if (fromLabel) {
+    command = fromLabel;
+    menu_source = 'label';
+  }
+}
+if (cq && callback_data) {
+  const mm = String(callback_data).match(/^menu:(quiz|exam|new|stop|help)$/);
+  if (mm) {
+    command = '/' + mm[1];
+    menu_source = 'callback';
+  }
 }
 // Lightweight /start parse (full rules also in quiz_session.parseStartPayload).
+// Only real /start text (not menu). Invite payload path unchanged.
 let start_payload = { kind: 'not_start' };
-if (command === '/start') {
+if (command === '/start' && menu_source === '' && text.startsWith('/')) {
   const parts = text.split(/\s+/).filter(Boolean);
   if (parts.length === 1) {
     start_payload = { kind: 'plain' };
@@ -448,7 +607,12 @@ if (userIdStr && chatIdStr && eventId) {
   const display = [from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || '';
   if (display) base.display_name = display;
   if (cq) {
-    if (callback_data) incoming_event = { ...base, kind: 'button', button_id: callback_data };
+    if (menu_source === 'callback' && command) {
+      // menu:* acts as the matching slash-command (intake/train waiting text must not swallow it).
+      incoming_event = { ...base, kind: 'command', command: command.slice(1) };
+    } else if (callback_data) {
+      incoming_event = { ...base, kind: 'button', button_id: callback_data };
+    }
   } else if (incoming_file) {
     const file = { ref: incoming_file.file_id, kind: incoming_file.kind, name: incoming_file.name };
     if (incoming_file.mime) file.mime = incoming_file.mime;
@@ -458,8 +622,10 @@ if (userIdStr && chatIdStr && eventId) {
     if (caption) incoming_event.text = caption;
   } else if (command) {
     incoming_event = { ...base, kind: 'command', command: command.slice(1) };
-    const args = text.split(/\s+/).slice(1).join(' ');
-    if (args) incoming_event.text = args;
+    if (menu_source !== 'label') {
+      const args = text.split(/\s+/).slice(1).join(' ');
+      if (args) incoming_event.text = args;
+    }
   } else if (text) {
     // Pass body (not only trimmed) so trailing ZWSP survive into lib normalizeLinkText.
     incoming_event = { ...base, kind: 'text', text: bodyText || text };
@@ -475,6 +641,7 @@ return [{
     chat_id: chat.id || (from.id || null),
     text,
     command,
+    menu_source,
     start_payload,
     from_first_name: from.first_name || null,
     callback_data,
@@ -496,8 +663,14 @@ def route_js(quiz_lib: str) -> str:
 
 const norm = $('Run — Normalize').first().json;
 const userRow = $('Load — User Session').first().json;
-// Intake session comes from the adjacent "Load — Intake Session" (may be empty/errored if psy.intake_sessions is absent).
-const intakeRow = ($input.first().json && !$input.first().json.error) ? $input.first().json : {{}};
+// Intake session comes from "Load — Intake Session" (may be empty/errored if psy.intake_sessions is absent);
+// the exam rows come from the adjacent "Load — Exam Session" (psy.exam_* from migration 0010, soft-fails the same way).
+let intakeRow = {{}};
+try {{
+  const ir = $('Load — Intake Session').first().json;
+  if (ir && !ir.error) intakeRow = ir;
+}} catch (_e) {{}}
+const examRow = ($input.first().json && !$input.first().json.error) ? $input.first().json : {{}};
 const known = !!(userRow.user_id);
 const userId = userRow.user_id || null;
 const displayName = userRow.display_name || null;
@@ -569,15 +742,83 @@ if (!known) {{
 
 // ---- lecture intake (/new): routed BEFORE the quiz branches to psy_09_lecture_core ----
 // Does NOT touch quiz callbacks (q:, course:, lec:, page:, ans:, ...): only `new:` buttons.
+// Menu labels / menu:* are already commands in Normalize, so they do not fall into intakeFlow text.
 const intakeExpMs = intakeRow.intake_expires_at ? new Date(intakeRow.intake_expires_at).getTime() : null;
 const intakeOpen = !!intakeRow.intake_session_id && (
   intakeRow.intake_open === true || intakeRow.intake_open === 't' ||
   (intakeRow.intake_open == null && (intakeExpMs == null || intakeExpMs > Date.now()))
 );
 const ev = norm.incoming_event || null;
-const intakeCmd = ['/new', '/cancel', '/status'].includes(norm.command);
+const intakeCmd = ['/new', '/cancel', '/status'].includes(norm.command) ||
+  (intakeOpen && norm.command === '/stop');
 const intakeBtn = norm.update_type === 'callback' && String(norm.callback_data || '').startsWith('new:');
 const intakeFlow = intakeOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
+
+// ---- exam mode (/exam): routed BEFORE lecture intake and the quiz branches ----
+// Intake buttons -> psy_11; training buttons / open exam_sessions -> exam_train (when WIRED).
+// Scratch row exam_intake_sessions.data.train=true is NOT an open intake dialog.
+// Chat files are refused by the core (no download here). Quiz callbacks stay untouched.
+const TRAINING_WIRED = {'true' if EXAM_TRAINING_WIRED else 'false'};
+const examExpMs = examRow.exam_expires_at ? new Date(examRow.exam_expires_at).getTime() : null;
+let examData = examRow.exam_data || null;
+if (typeof examData === 'string') {{
+  try {{ examData = JSON.parse(examData); }} catch (_e) {{ examData = null; }}
+}}
+const examTrainScratch = !!(examData && examData.train === true);
+const examIntakeOpen = !!examRow.exam_session_id && !examTrainScratch && (
+  examRow.exam_open === true || examRow.exam_open === 't' ||
+  (examRow.exam_open == null && (examExpMs == null || examExpMs > Date.now()))
+);
+const examOpen = examIntakeOpen; // alias used below for /new conflict
+const examTrainingOpen = !!examRow.exam_training_id;
+const EXAM_INTAKE_BTN = /^exam:(ok|cancel|skip_src|go|new|(course|page|train):\\d{{1,6}})$/;
+const EXAM_TRAIN_BTN = /^exam:(ans:[A-D]|rate:[1-4]|check|next|mode:(choose|own)|stop)(?::\\d{{1,4}})?$/;
+const examBtnAny = norm.update_type === 'callback' && String(norm.callback_data || '').startsWith('exam:');
+const examBtn = examBtnAny && EXAM_INTAKE_BTN.test(String(norm.callback_data));
+const examTrainBtn = examBtnAny && EXAM_TRAIN_BTN.test(String(norm.callback_data || ''));
+// /cancel and /status: an open exam dialog wins (it never coexists with a lecture dialog); otherwise psy_09 as before.
+const examCmd = ['/exam', '/exam_status'].includes(norm.command) ||
+  (examOpen && ['/cancel', '/status', '/stop'].includes(norm.command));
+const examFlow = examOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
+const examTrainFlow = TRAINING_WIRED && examTrainingOpen && !!ev && (
+  examTrainBtn || ev.kind === 'text' || (ev.kind === 'command' && ev.command === 'stop')
+);
+// /start and main-menu commands (Квиз / Экзамен / Добавить лекцию) end the current
+// session and continue; «Справка» does not. In-flow buttons and answers stay as is.
+function preemptFlags() {{
+  return {{
+    stop_exam: examTrainingOpen,
+    stop_session_id: hasOpen ? session.id : null,
+    cancel_exam_intake: examOpen || examTrainScratch,
+    cancel_lecture_intake: intakeOpen,
+  }};
+}}
+if (examTrainFlow) {{
+  return reply('exam_train', '', {{
+    train_op: 'step',
+    incoming_event: ev,
+    exam_training_id: examRow.exam_training_id || null,
+    also_stop_quiz: !!(ev.kind === 'command' && ev.command === 'stop' && hasOpen),
+    stop_session_id: (ev.kind === 'command' && ev.command === 'stop' && hasOpen) ? session.id : null,
+  }});
+}}
+if (ev && (examCmd || examBtn || examFlow)) {{
+  const switchExam = norm.command === '/exam';
+  const pf = switchExam ? preemptFlags() : {{}};
+  return reply('exam_intake', '', {{
+    incoming_event: ev,
+    exam_open: pf.cancel_exam_intake ? false : examOpen,
+    exam_step: pf.cancel_exam_intake ? null : (examRow.exam_step || null),
+    ...pf,
+  }});
+}}
+if (examBtnAny && !examBtn && !examTrainBtn) {{
+  return reply('stale', '');
+}}
+if (examBtnAny && examTrainBtn && !TRAINING_WIRED) {{
+  return reply('stale', '');
+}}
+
 if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
   const f = norm.incoming_file || null;
   // Same acceptance as Normalize / lecture_intake.fileClass (needed when chat_files_enabled flips on).
@@ -605,15 +846,18 @@ if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
   const canDownload = !!(chatFilesEnabled && f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
     isAcceptedChatFile(f) &&
     f.size_bytes != null && f.size_bytes <= {TG_FILE_MAX_BYTES});
+  const switchNew = norm.command === '/new';
+  const pf = switchNew ? preemptFlags() : {{}};
   return reply('lecture_intake', '', {{
     incoming_event: ev,
-    intake_open: intakeOpen,
-    intake_session_id: intakeRow.intake_session_id || null,
-    intake_step: intakeRow.intake_step || null,
+    intake_open: pf.cancel_lecture_intake ? false : intakeOpen,
+    intake_session_id: pf.cancel_lecture_intake ? null : (intakeRow.intake_session_id || null),
+    intake_step: pf.cancel_lecture_intake ? null : (intakeRow.intake_step || null),
     intake_download: canDownload ? 'true' : 'false',
     intake_file_id: canDownload ? f.file_id : null,
     intake_is_text: canDownload ? !!f.is_text : false,
     intake_inbox_name: canDownload ? f.safe_name : null,
+    ...pf,
   }});
 }}
 
@@ -624,25 +868,44 @@ if (norm.command === '/start') {{
   if (startInfo.kind === 'invite') {{
     return reply('redeem_invite', '', {{ invite_code: startInfo.code }});
   }}
-  return reply('welcome', welcomeText({{ isNew: false, ownsCourses: isOwner }}));
+  return reply('welcome', welcomeText({{ isNew: false, ownsCourses: isOwner }}), preemptFlags());
 }}
 
 if (norm.command === '/help') {{
+  if (examTrainingOpen) {{
+    return reply('help', 'Идёт тренировка: ответьте на вопрос кнопками A–D или своими словами. «Стоп» внизу завершит тренировку.', {{ reply_panel: 'mode' }});
+  }}
+  if (examOpen) {{
+    return reply('help', 'Готовим экзаменационный набор. Выбирайте кнопками под сообщением. «Стоп» внизу отменит подготовку.', {{ reply_panel: 'mode' }});
+  }}
+  if (intakeOpen) {{
+    return reply('help', 'Добавляем лекцию. Выбирайте кнопками под сообщением или пришлите материал. «Стоп» внизу отменит добавление.', {{ reply_panel: 'mode' }});
+  }}
+  if (hasOpen) {{
+    return reply('help', 'Идёт квиз: отвечайте кнопками A–D под вопросом. «Стоп» внизу завершит сессию.', {{ reply_panel: 'mode' }});
+  }}
   return reply('help', helpText({{ ownsCourses: isOwner }}));
 }}
 
 if (norm.command === '/stop') {{
-  if (!hasOpen) {{
-    return reply('stop_idle', 'Активной сессии нет. Начните новую: /quiz');
+  const anyOpen = hasOpen || examTrainingOpen || examOpen || intakeOpen || examTrainScratch;
+  if (!anyOpen) {{
+    return reply('stop_idle', 'Активной сессии нет. Начните новую: кнопки «Квиз», «Экзамен» или «Добавить лекцию».');
   }}
-  return reply('stop', 'Сессию остановил. Когда будете готовы — /quiz', {{ stop_session_id: session.id }});
+  // quiz-only /stop keeps its text; exam training is stopped by a separate (soft-failing) node
+  const stopText = (hasOpen || examTrainingOpen)
+    ? 'Сессию остановил. Когда будете готовы — «Квиз», «Экзамен» или «Добавить лекцию».'
+    : 'Подготовку остановил. Когда будете готовы — «Квиз», «Экзамен» или «Добавить лекцию».';
+  return reply('stop', stopText, {{
+    stop_session_id: hasOpen ? session.id : null,
+    stop_exam: examTrainingOpen || examTrainScratch,
+    cancel_exam_intake: examOpen || examTrainScratch,
+    cancel_lecture_intake: intakeOpen,
+  }});
 }}
 
 if (norm.command === '/quiz') {{
-  if (hasOpen && (session.status === 'active' || session.status === 'awaiting_next')) {{
-    return reply('busy', 'У вас уже есть активная сессия. Завершите её или отправьте /stop.');
-  }}
-  return reply('pick_course', 'Выберите курс:', {{ course_offset: 0 }});
+  return reply('pick_course', 'Выберите курс:', {{ course_offset: 0, ...preemptFlags() }});
 }}
 
 if (norm.command === '/invite') {{
@@ -700,7 +963,7 @@ if (norm.update_type === 'callback') {{
   }}
   if (cb.kind === 'lecture') {{
     if (hasOpen && (session.status === 'active' || session.status === 'awaiting_next')) {{
-      return reply('busy', 'У вас уже есть активная сессия. /stop — сбросить.');
+      return reply('busy', 'У вас уже есть активная сессия. «Стоп» — сбросить.');
     }}
     return reply('start_quiz', '', {{ lecture_id: cb.lectureId }});
   }}
@@ -722,11 +985,12 @@ if (norm.update_type === 'callback') {{
     }}
     return reply('next', '', {{ session_id: session.id }});
   }}
+  // menu:* is normalized to command before this branch; leftover menu callbacks → stale.
   return reply('stale', '');
 }}
 
 return reply('help',
-  'Не понял сообщение. Команды: /start, /quiz, /new, /stop, /help');
+  'Не понял. Нажмите кнопку внизу или «Справка».');
 """
 
 
@@ -830,7 +1094,7 @@ if (!sessionId) {{
   return [{{ json: {{
     ...planned,
     action: 'reply',
-    out_text: 'Не удалось начать сессию. Попробуйте /quiz ещё раз.',
+    out_text: 'Не удалось начать сессию. Нажмите «Квиз» ещё раз.',
     keyboard: null,
   }} }}];
 }}
@@ -1119,8 +1383,8 @@ if (Array.isArray(res.outgoing) && res.outgoing.length) {
 } else if (fallbackChat) {
   const coreErr = typeof res.error === 'string' ? res.error : '';
   const text = coreErr
-    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или отправьте /cancel.'
-    : 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.';
+    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или нажмите «Стоп» внизу.'
+    : 'Не получилось обработать команду. Попробуйте ещё раз или нажмите «Стоп» внизу.';
   list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text }];
 } else {
   list = [];
@@ -1131,6 +1395,20 @@ list = list.slice().sort((a, b) => {
   const bb = Array.isArray(b && b.buttons) && b.buttons.length ? 1 : 0;
   return ab - bb;
 });
+{
+  const plains = [];
+  let i = 0;
+  const hasB = (m) => Array.isArray(m && m.buttons) && m.buttons.length;
+  while (i < list.length && !hasB(list[i])) { plains.push(list[i]); i += 1; }
+  if (plains.length >= 2) {
+    const merged = { ...plains[0], text: plains.map((p) => String(p.text).trim()).join('\n\n') };
+    list = [merged, ...list.slice(i)];
+  }
+}
+const keepOn = res.keep_session === true || res.keep_session === 't';
+const keepOff = res.keep_session === false || res.keep_session === 'f';
+const hasAnyBtns = list.some((m) => Array.isArray(m && m.buttons) && m.buttons.length);
+const plainPanel = keepOff || (!keepOn && !hasAnyBtns) ? 'plain_main' : 'plain_mode';
 const out = [];
 for (const m of list) {
   if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;
@@ -1143,11 +1421,13 @@ for (const m of list) {
     : [];
   const inline = rows.map((r) => r.map((b) => ({ text: String(b.label), callback_data: String(b.id) })));
   let keyboard_variant = variantOf(rows);
+  const hasKb = inline.length && keyboard_variant !== 'plain';
+  if (!hasKb) keyboard_variant = plainPanel;
   out.push({
     json: {
       chat_id,
       out_text: text,
-      keyboard: inline.length && keyboard_variant !== 'plain' ? { inline_keyboard: inline } : null,
+      keyboard: hasKb ? { inline_keyboard: inline } : null,
       keyboard_variant,
       kb_rows: inline.length,
     },
@@ -1202,11 +1482,13 @@ def append_intake_keyboard_outs(
     always followed by the 2-btn row «Новый курс / Отмена». Anything else -> plain text.
     """
     navs = ["none", "next", "prev", "both"]
-    cases = ["cancel", "pair"] + [f"{k}/{nav}" for k in range(1, 5) for nav in navs]
+    inline_cases = ["cancel", "pair"] + [f"{k}/{nav}" for k in range(1, 5) for nav in navs]
+    cases = inline_cases + ["plain_mode", "plain_main"]
     sw = switch_keyboard_variant("IF — Intake Kb", x, y, cases)
     nodes.append(sw)
     link(connections, switch_from, sw["name"])
-    for idx, case in enumerate(cases):
+    out_names = []
+    for idx, case in enumerate(inline_cases):
         dy = idx * 100
         if case == "cancel":
             inline = _rows_from_kb("$json", 1, 1)
@@ -1218,16 +1500,611 @@ def append_intake_keyboard_outs(
         out = tg_send_intake_markup(f"Out — Intake ({case})", x + 220, y + dy, inline=inline)
         nodes.append(out)
         link(connections, sw["name"], out["name"], src_output=idx)
-    plain = tg_send(
-        "Out — Intake Plain",
-        x + 220,
-        y + len(cases) * 100,
+        out_names.append(out["name"])
+    out_names.extend(
+        _append_plain_panel_outs(nodes, connections, sw["name"], "Intake", x + 220, y + len(inline_cases) * 100, len(inline_cases))
+    )
+    insert_sequential_loop(
+        nodes, connections,
+        loop_name="Run — Loop Intake Outs",
+        producer=switch_from, switch=sw["name"], out_names=out_names,
+        x=x - 200, y=y,
+    )
+    return sw["name"]
+
+
+# --------------------------------------------------------------------------- exam adapter (/exam, step 3)
+
+def read_psy_11_id() -> str:
+    """Id of psy_11_exam_core from n8n/workflows/psy_11_exam_core.id (`local` until it is imported once)."""
+    id_path = WORKFLOWS / f"{PSY_11_SLUG}.id"
+    return id_path.read_text(encoding="utf-8").strip() if id_path.exists() else "local"
+
+
+EXAM_DIRECT_JS = r"""
+// Exam intake never downloads anything (a chat file is refused by the core: list = message text or public link).
+// Hand the normalized event to psy_11 as is.
+const route = $('Run — Route').first().json;
+return [{ json: { incoming_event: route.incoming_event } }];
+""".strip()
+
+EXAM_BRIDGE_JS = r"""
+// psy_11 -> either hand off start_training to exam_train, or render intake outgoing.
+const route = $('Run — Route').first().json;
+const res = $input.first().json || {};
+const TRAINING_WIRED = __TRAINING_WIRED__;
+const escapeHtml = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fallbackChat = route.chat_id == null ? null : String(route.chat_id);
+const start = res.start_training || null;
+
+function variantOf(rows) {
+  if (!rows.length) return 'none';
+  const shape = rows.map((r) => r.length).join(',');
+  if (shape === '1') return 'cancel';
+  if (shape === '2') return 'pair';
+  let i = 0;
+  let k = 0;
+  const isItem = (r) => r.length === 1 && (String(r[0].id).startsWith('exam:course:') || String(r[0].id).startsWith('exam:train:'));
+  while (i < rows.length && isItem(rows[i])) { k += 1; i += 1; }
+  if (k < 1 || k > 4) return 'plain';
+  let nav = 'none';
+  if (i < rows.length && rows[i].length >= 1 && rows[i].every((b) => String(b.id).startsWith('exam:page:'))) {
+    const prev = rows[i].some((b) => String(b.label).includes('◀'));
+    const next = rows[i].some((b) => String(b.label).includes('▶'));
+    nav = rows[i].length === 2 ? 'both' : prev ? 'prev' : next ? 'next' : 'plain';
+    if (nav === 'plain') return 'plain';
+    i += 1;
+  }
+  if (i !== rows.length - 1) return 'plain';
+  const tail = rows[i];
+  if (tail.length === 1 && tail[0].id === 'exam:cancel') return k + '/' + nav + '/t1';
+  if (tail.length === 2 && tail[0].id === 'exam:new' && tail[1].id === 'exam:cancel') return k + '/' + nav + '/t2';
+  return 'plain';
+}
+
+if (TRAINING_WIRED && start && start.exam_set_id) {
+  return [{
+    json: {
+      train_handoff: true,
+      train_op: 'start',
+      exam_set_id: String(start.exam_set_id),
+      title: start.title || null,
+      item_count: start.item_count == null ? null : Number(start.item_count),
+      chat_id: fallbackChat,
+      user_id: route.user_id,
+      telegram_user_id: route.telegram_user_id,
+      callback_query_id: route.callback_query_id || null,
+      prelude_outgoing: Array.isArray(res.outgoing) ? res.outgoing : [],
+    },
+  }];
+}
+
+let list;
+if (Array.isArray(res.outgoing) && res.outgoing.length) {
+  list = res.outgoing.slice();
+} else if (Array.isArray(res.outgoing) && !res.outgoing.length && !res.error) {
+  list = [];
+} else if (fallbackChat) {
+  const coreErr = typeof res.error === 'string' ? res.error : '';
+  const text = coreErr
+    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или нажмите «Стоп» внизу.'
+    : 'Не получилось обработать команду. Попробуйте ещё раз или нажмите «Стоп» внизу.';
+  list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text }];
+} else {
+  list = [];
+}
+if (start && !TRAINING_WIRED && fallbackChat) {
+  list.push({
+    to: { channel: 'telegram', external_chat_id: fallbackChat },
+    text: 'Тренировка по этому набору пока не подключена к боту — она появится в следующем обновлении. Набор сохранён.',
+  });
+}
+list = list.slice().sort((a, b) => {
+  const ab = Array.isArray(a && a.buttons) && a.buttons.length ? 1 : 0;
+  const bb = Array.isArray(b && b.buttons) && b.buttons.length ? 1 : 0;
+  return ab - bb;
+});
+{
+  const plains = [];
+  let i = 0;
+  const hasB = (m) => Array.isArray(m && m.buttons) && m.buttons.length;
+  while (i < list.length && !hasB(list[i])) { plains.push(list[i]); i += 1; }
+  if (plains.length >= 2) {
+    const merged = { ...plains[0], text: plains.map((p) => String(p.text).trim()).join('\n\n') };
+    list = [merged, ...list.slice(i)];
+  }
+}
+const keepOn = res.keep_session === true || res.keep_session === 't';
+const keepOff = res.keep_session === false || res.keep_session === 'f';
+const hasAnyBtns = list.some((m) => Array.isArray(m && m.buttons) && m.buttons.length);
+const plainPanel = keepOff || (!keepOn && !hasAnyBtns) ? 'plain_main' : 'plain_mode';
+const out = [];
+for (const m of list) {
+  if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;
+  const chat_id = (m.to && m.to.external_chat_id != null ? String(m.to.external_chat_id) : fallbackChat);
+  if (!chat_id) continue;
+  let text = escapeHtml(m.text);
+  if (text.length > 4096) text = escapeHtml(m.text.slice(0, 3000));
+  const rows = Array.isArray(m.buttons)
+    ? m.buttons.filter((r) => Array.isArray(r) && r.length && r.every((b) => b && b.label && b.id))
+    : [];
+  const inline = rows.map((r) => r.map((b) => ({ text: String(b.label), callback_data: String(b.id) })));
+  let keyboard_variant = variantOf(rows);
+  const hasKb = inline.length && keyboard_variant !== 'plain';
+  if (!hasKb) keyboard_variant = plainPanel;
+  out.push({
+    json: {
+      train_handoff: false,
+      chat_id,
+      out_text: text,
+      keyboard: hasKb ? { inline_keyboard: inline } : null,
+      keyboard_variant,
+      kb_rows: inline.length,
+    },
+  });
+}
+return out;
+""".strip().replace("__TRAINING_WIRED__", "true" if EXAM_TRAINING_WIRED else "false")
+
+
+def _exam_rows(item_expr: str, k: int, nav: str, tail_cols: int) -> dict:
+    """k item rows x1 [+ nav row 1-2 cols] + tail row (1 col: Отмена | 2 cols: Новый набор / Отмена)."""
+    rows = []
+    for r in range(k):
+        rows.append({"row": {"buttons": [_btn(item_expr, r, 0)]}})
+    idx = k
+    if nav != "none":
+        cols = 2 if nav == "both" else 1
+        rows.append({"row": {"buttons": [_btn(item_expr, idx, c) for c in range(cols)]}})
+        idx += 1
+    rows.append({"row": {"buttons": [_btn(item_expr, idx, c) for c in range(tail_cols)]}})
+    return {"rows": rows}
+
+
+def append_exam_keyboard_outs(
+    nodes: list, connections: dict, *, x: int, y: int, switch_from: str
+) -> str:
+    """Switch `IF — Exam Kb` by keyboard_variant -> Telegram outs. Returns the switch name.
+
+    Variants: cancel (1 btn) · pair (1 row, 2 btns) · `k/nav/t1|t2`: k=1..4 item rows × nav none|next|prev|both,
+    then a tail row (t1 = [Отмена], t2 = [Новый набор, Отмена]). Anything else -> plain text.
+    """
+    navs = ["none", "next", "prev", "both"]
+    inline_cases = ["cancel", "pair"] + [
+        f"{k}/{nav}/{tail}" for k in range(1, 5) for nav in navs for tail in ("t1", "t2")
+    ]
+    cases = inline_cases + ["plain_mode", "plain_main"]
+    sw = switch_keyboard_variant("IF — Exam Kb", x, y, cases)
+    nodes.append(sw)
+    # Producer is rewired after this (Handoff false → Loop → this switch).
+    out_names = []
+    for idx, case in enumerate(inline_cases):
+        dy = idx * 100
+        if case == "cancel":
+            inline = _rows_from_kb("$json", 1, 1)
+        elif case == "pair":
+            inline = _rows_from_kb("$json", 1, 2)
+        else:
+            k_s, nav, tail = case.split("/")
+            inline = _exam_rows("$json", int(k_s), nav, 1 if tail == "t1" else 2)
+        out = tg_send_intake_markup(f"Out — Exam ({case})", x + 220, y + dy, inline=inline)
+        nodes.append(out)
+        link(connections, sw["name"], out["name"], src_output=idx)
+        out_names.append(out["name"])
+    out_names.extend(
+        _append_plain_panel_outs(nodes, connections, sw["name"], "Exam", x + 220, y + len(inline_cases) * 100, len(inline_cases))
+    )
+    # Loop is inserted at the call site after handoff rewire (false → loop).
+    return sw["name"], out_names
+
+
+def _train_rows(item_expr: str, case: str) -> dict:
+    """Fixed training keyboard shapes for Switch outs."""
+    if case == "ad":
+        # 2+2+1: A–D + mode, or ratings + «Проверь мой ответ»
+        rows = [
+            {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
+            {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
+            {"row": {"buttons": [_btn(item_expr, 2, 0)]}},
+        ]
+    elif case == "rate_check":
+        # Leftover 2+2+1+1 shape (inline Стоп used to fill the last row).
+        rows = [
+            {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
+            {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
+            {"row": {"buttons": [_btn(item_expr, 2, 0)]}},
+            {"row": {"buttons": [_btn(item_expr, 3, 0)]}},
+        ]
+    elif case == "rate":
+        # Ratings 1–4 only.
+        rows = [
+            {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
+            {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
+        ]
+    elif case == "pair":
+        rows = [{"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}}]
+    else:  # cancel
+        rows = [{"row": {"buttons": [_btn(item_expr, 0, 0)]}}]
+    return {"rows": rows}
+
+
+def _rewire_exam_handoff(connections: dict, false_target: str = "IF — Exam Kb") -> None:
+    """IF — Exam Train Handoff: output0(true)->Load train, output1(false)->loop or Exam Kb."""
+    src = "IF — Exam Train Handoff"
+    load = "Load — Exam Train Context"
+    mains = connections.get(src, {}).get("main", [])
+    connections.setdefault(src, {})["main"] = [
+        [{"node": load, "type": "main", "index": 0}],
+        [{"node": false_target, "type": "main", "index": 0}],
+    ]
+    _ = mains
+
+
+def _append_plain_panel_outs(
+    nodes: list, connections: dict, sw_name: str, prefix: str, x: int, y: int, start_idx: int
+) -> list[str]:
+    """plain_mode / plain_main switch cases + fallback Out — {prefix} Plain (panel unchanged)."""
+    names = []
+    for i, (case, panel) in enumerate((("plain_mode", "mode"), ("plain_main", "main"))):
+        suffix = "Plain Mode" if panel == "mode" else "Plain Main"
+        out = tg_send(
+            f"Out — {prefix} {suffix}",
+            x,
+            y + i * 100,
+            text="={{ $json.out_text }}",
+            chat_id="={{ $json.chat_id }}",
+            panel=panel,
+        )
+        nodes.append(out)
+        link(connections, sw_name, out["name"], src_output=start_idx + i)
+        names.append(out["name"])
+    fallback = tg_send(
+        f"Out — {prefix} Plain",
+        x,
+        y + 200,
         text="={{ $json.out_text }}",
         chat_id="={{ $json.chat_id }}",
+        reply_keyboard=False,
     )
-    nodes.append(plain)
-    link(connections, sw["name"], plain["name"], src_output=len(cases))
+    nodes.append(fallback)
+    link(connections, sw_name, fallback["name"], src_output=start_idx + 2)
+    names.append(fallback["name"])
+    return names
+
+
+def loop_one(name: str, x: int, y: int) -> dict:
+    """splitInBatches v3, batch 1: output 0 = done, output 1 = one item."""
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.splitInBatches",
+        "typeVersion": 3,
+        "position": [x, y],
+        "parameters": {"batchSize": 1, "options": {}},
+    }
+
+
+def insert_sequential_loop(
+    nodes: list,
+    connections: dict,
+    *,
+    loop_name: str,
+    producer: str,
+    switch: str,
+    out_names: list[str],
+    x: int,
+    y: int,
+    skip_producer_link: bool = False,
+) -> str:
+    """Send switch outs one at a time, in producer item order, waiting for each Telegram node.
+
+    Telegram deliveries from parallel outs race (question can arrive before the header).
+    """
+    nodes.append(loop_one(loop_name, x, y))
+    if not skip_producer_link:
+        mains = connections.get(producer, {}).get("main", [])
+        if mains:
+            connections[producer]["main"][0] = [e for e in mains[0] if e.get("node") != switch]
+        link(connections, producer, loop_name)
+    link(connections, loop_name, switch, src_output=1)
+    for n in out_names:
+        link(connections, n, loop_name)
+    return loop_name
+
+
+def append_train_keyboard_outs(
+    nodes: list, connections: dict, *, x: int, y: int, switch_from: str
+) -> str:
+    """Switch `IF — Train Kb` for exam training shapes: ad · rate_check · rate · pair · cancel · plain."""
+    inline_cases = ["ad", "rate_check", "rate", "pair", "cancel"]
+    cases = inline_cases + ["plain_mode", "plain_main"]
+    sw = switch_keyboard_variant("IF — Train Kb", x, y, cases)
+    nodes.append(sw)
+    link(connections, switch_from, sw["name"])
+    out_names = []
+    for idx, case in enumerate(inline_cases):
+        out = tg_send_intake_markup(
+            f"Out — Train ({case})",
+            x + 220,
+            y + idx * 100,
+            inline=_train_rows("$json", case),
+        )
+        nodes.append(out)
+        link(connections, sw["name"], out["name"], src_output=idx)
+        out_names.append(out["name"])
+    out_names.extend(
+        _append_plain_panel_outs(nodes, connections, sw["name"], "Train", x + 220, y + len(inline_cases) * 100, len(inline_cases))
+    )
+    insert_sequential_loop(
+        nodes, connections,
+        loop_name="Run — Loop Train Outs",
+        producer=switch_from, switch=sw["name"], out_names=out_names,
+        x=x - 200, y=y,
+    )
     return sw["name"]
+
+
+
+def insert_menu_preempt(nodes: list, connections: dict, cases: list[str]) -> None:
+    """When /start or a main-menu command arrives, stop the open session first, then continue.
+
+    Covers welcome, pick_course (quiz), lecture_intake, exam_intake. «Справка» is unchanged.
+    """
+    resume_cases = ["welcome", "pick_course", "lecture_intake", "exam_intake"]
+    iff_pre = iff(
+        "IF — Preempt Session",
+        "={{ Boolean($json.stop_exam || $json.stop_session_id || $json.cancel_exam_intake || $json.cancel_lecture_intake) }}",
+        "true",
+        1180,
+        720,
+        op="equals",
+    )
+    # iff() compares strings; Boolean(...) becomes "true"/"false". Use a looser expression via string:
+    iff_pre["parameters"]["conditions"]["conditions"][0]["leftValue"] = (
+        "={{ ($json.stop_exam === true || !!$json.stop_session_id "
+        "|| $json.cancel_exam_intake === true || $json.cancel_lecture_intake === true) ? 'true' : 'false' }}"
+    )
+    nodes.append(iff_pre)
+    nodes.append(
+        pg(
+            "DB — Preempt Exam Session",
+            """
+UPDATE psy.exam_sessions
+SET status = 'stopped', finished_at = now(), updated_at = now()
+WHERE $2::boolean
+  AND user_id = NULLIF($1::text, '')::uuid
+  AND status IN ('active','awaiting_rating','awaiting_next')
+RETURNING id;
+""".strip(),
+            1400,
+            640,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.user_id || '', "
+                "$('Run — Route').first().json.stop_exam === true] }}"
+            ),
+        )
+    )
+    nodes.append(
+        pg(
+            "DB — Preempt Quiz Session",
+            """
+UPDATE psy.quiz_sessions
+SET status = 'stopped', current_question_id = NULL, asked_at = NULL, updated_at = now()
+WHERE id = NULLIF($1::text, '')::uuid
+  AND user_id = $2::uuid
+  AND status IN ('picking_course','picking_lecture','active','awaiting_next')
+RETURNING id;
+""".strip(),
+            1620,
+            640,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.stop_session_id || '', "
+                "$('Run — Route').first().json.user_id] }}"
+            ),
+        )
+    )
+    nodes.append(
+        pg(
+            "DB — Preempt Intakes",
+            """
+WITH exam AS (
+  DELETE FROM psy.exam_intake_sessions
+  WHERE user_id = NULLIF($1::text, '')::uuid
+    AND ($2::boolean OR $3::boolean)
+  RETURNING id
+), lec AS (
+  DELETE FROM psy.intake_sessions
+  WHERE user_id = NULLIF($1::text, '')::uuid
+    AND $4::boolean
+  RETURNING id
+)
+SELECT (SELECT count(*) FROM exam) AS exam_n, (SELECT count(*) FROM lec) AS lec_n;
+""".strip(),
+            1840,
+            640,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.user_id || '', "
+                "$('Run — Route').first().json.cancel_exam_intake === true, "
+                "$('Run — Route').first().json.stop_exam === true, "
+                "$('Run — Route').first().json.cancel_lecture_intake === true] }}"
+            ),
+        )
+    )
+    nodes.append(code(
+        "Run — Restore Route",
+        "return [{ json: $('Run — Route').first().json }];",
+        2060,
+        640,
+    ))
+    resume = switch_action(2280, 720, resume_cases)
+    resume["name"] = "IF — Resume Action"
+    nodes.append(resume)
+
+    link(connections, "IF — Preempt Session", "DB — Preempt Exam Session", src_output=0)
+    link(connections, "IF — Preempt Session", "IF — Resume Action", src_output=1)
+    link(connections, "DB — Preempt Exam Session", "DB — Preempt Quiz Session")
+    link(connections, "DB — Preempt Quiz Session", "DB — Preempt Intakes")
+    link(connections, "DB — Preempt Intakes", "Run — Restore Route")
+    link(connections, "Run — Restore Route", "IF — Resume Action")
+
+    mains = connections.setdefault("Run — Switch Action", {}).setdefault("main", [])
+    while len(mains) <= max(cases.index(c) for c in resume_cases):
+        mains.append([])
+    for i, case in enumerate(resume_cases):
+        src_i = cases.index(case)
+        dests = list(mains[src_i] or [])
+        mains[src_i] = [{"node": "IF — Preempt Session", "type": "main", "index": 0}]
+        connections.setdefault("IF — Resume Action", {}).setdefault("main", [])
+        # ensure resume main has enough outputs
+        rm = connections["IF — Resume Action"]["main"]
+        while len(rm) <= i:
+            rm.append([])
+        rm[i] = dests
+
+
+def exam_train_step_js() -> str:
+    """Code node: start/step training via exam_training.runTurn (+ optional check_llm prepare)."""
+    return f"""
+{load_exam_train_embed()}
+
+const route = $('Run — Route').first().json;
+const loaded = $input.first().json || {{}};
+const norm = $('Run — Normalize').first().json;
+const handoff = loaded.train_handoff === true || loaded.train_op === 'start';
+const chatId = String(route.chat_id || loaded.chat_id || '');
+const userId = route.user_id || loaded.user_id || null;
+const to = {{ channel: 'telegram', external_chat_id: chatId }};
+const now = Date.now();
+const eventId = norm.callback_query_id || norm.event_id || (norm.incoming_event && norm.incoming_event.event_id) || null;
+
+function asRows(v) {{
+  if (Array.isArray(v)) return v;
+  if (v && typeof v === 'object') return [v];
+  return [];
+}}
+
+const itemRows = asRows(loaded.items || loaded.item_rows || []);
+// Postgres node may return one row per item when using a join; also accept jsonb aggregate.
+let items = itemRows;
+if (loaded.items_json) {{
+  try {{
+    const parsed = typeof loaded.items_json === 'string' ? JSON.parse(loaded.items_json) : loaded.items_json;
+    if (Array.isArray(parsed)) items = parsed;
+  }} catch (_e) {{}}
+}}
+
+const session = loaded.training_id ? {{
+  id: loaded.training_id,
+  exam_set_id: loaded.exam_set_id,
+  mode: loaded.mode || 'choose',
+  status: loaded.status || 'active',
+  cursor: Number(loaded.cursor || 0),
+  score_correct: Number(loaded.score_correct || 0),
+  score_total: Number(loaded.score_total || 0),
+  check_answer_used: Number(loaded.check_answer_used || 0),
+  channel: 'telegram',
+  external_chat_id: chatId,
+  last_callback_id: loaded.last_callback_id || null,
+  started_at: loaded.started_at || null,
+}} : null;
+
+const scratch = loaded.scratch_data || null;
+const checkRemaining = loaded.check_remaining == null ? 200 : Number(loaded.check_remaining);
+const spentMonth = loaded.spent_month_usd == null ? 0 : Number(loaded.spent_month_usd);
+
+let turn;
+if (handoff || route.train_op === 'start' || loaded.train_op === 'start') {{
+  turn = runTurn({{
+    op: 'start',
+    to,
+    items,
+    start: {{
+      exam_set_id: loaded.exam_set_id || route.exam_set_id,
+      title: loaded.title || null,
+      mode: 'choose',
+    }},
+    fsrs,
+    now,
+    event_id: eventId,
+  }});
+}} else {{
+  // Chat file while training: refuse without touching the reducer.
+  const ev = route.incoming_event || norm.incoming_event || null;
+  if (ev && ev.kind === 'file') {{
+    return [{{ json: {{
+      chat_id: chatId,
+      user_id: userId,
+      train_op: 'step',
+      outgoing: [{{ to, text: T_MONTHLY.chatFileRefuse }}],
+      write_review: false,
+      finished: false,
+      persist: null,
+      scratch: null,
+      check_llm: null,
+      also_stop_quiz: false,
+      prelude_outgoing: [],
+    }} }}];
+  }}
+  turn = runTurn({{
+    op: 'step',
+    to,
+    items,
+    session,
+    scratch,
+    event: ev,
+    fsrs,
+    now,
+    event_id: eventId,
+    check_remaining: checkRemaining,
+    spent_month_usd: spentMonth,
+  }});
+}}
+
+const prelude = Array.isArray(loaded.prelude_outgoing) ? loaded.prelude_outgoing : [];
+const outgoing = [...prelude, ...(turn.outgoing || [])];
+
+return [{{ json: {{
+  chat_id: chatId,
+  user_id: userId,
+  exam_set_id: (turn.state && turn.state.exam_set_id) || loaded.exam_set_id || null,
+  training_id: loaded.training_id || (turn.state && turn.state._session_id) || null,
+  train_op: handoff ? 'start' : 'step',
+  outgoing,
+  write_review: !!turn.write_review,
+  review_row: turn.reviewRow || null,
+  card_patch: turn.cardPatch || null,
+  finished: !!turn.finished,
+  duplicate: !!turn.duplicate,
+  persist: turn.persist,
+  scratch: turn.scratch,
+  check_llm: turn.check_llm,
+  also_stop_quiz: route.also_stop_quiz === true,
+  stop_session_id: route.stop_session_id || null,
+  callback_query_id: norm.callback_query_id || null,
+}} }}];
+""".strip()
+
+
+def exam_train_render_js() -> str:
+    return f"""
+{load_exam_train_embed()}
+// Inputs differ by path: IF — Train Check LLM (false) hands over the DB — Persist Exam Train row,
+// IF — Train Check Skip hands over the train state, DB — Log Train Check Usage hands over a usage row.
+// Only the state carries `outgoing`; otherwise read it from the check map (LLM path) or the train step.
+let st = $input.first().json || {{}};
+if (!Array.isArray(st.outgoing)) {{
+  let src = null;
+  try {{ const m = $('Run — Train Check Map').first(); src = m && m.json; }} catch (_e) {{ src = null; }}
+  if (!src || !Array.isArray(src.outgoing)) src = $('Run — Exam Train Step').first().json;
+  st = src || {{}};
+}}
+const list = Array.isArray(st.outgoing) ? st.outgoing : [];
+const rendered = renderOutgoing(list, st.chat_id, {{ reply_panel: st.finished ? 'main' : 'mode' }});
+if (!rendered.length && st.chat_id && st.finished) {{
+  return [{{ json: {{ chat_id: String(st.chat_id), out_text: 'Тренировка завершена.', keyboard: null, keyboard_variant: 'plain_main', kb_rows: 0 }} }}];
+}}
+return rendered.map((row) => ({{ json: row }}));
+""".strip()
 
 
 def build() -> str:
@@ -1238,7 +2115,7 @@ def build() -> str:
     nodes.append(
         sticky(
             "NOTE — Quiz",
-            f"## {WF_NAME}\n`{WF_VER}`\nSelf-serve /start + workspaces/invites + /new (adapter → psy_09).\nНет LLM. Activate only this WF.",
+            f"## {WF_NAME}\n`{WF_VER}`\nSelf-serve /start + workspaces/invites + /new (adapter → psy_09) + /exam (adapter → psy_11).\nНет LLM. Activate only this WF.",
             -400,
             200,
             420,
@@ -1314,6 +2191,36 @@ LIMIT 1;
     intake_load["alwaysOutputData"] = True
     intake_load["onError"] = "continueRegularOutput"
     nodes.append(intake_load)
+
+    # Exam rows (migration 0010). Same soft-fail contract: if psy.exam_* is absent the quiz path keeps working.
+    exam_load = pg(
+        "Load — Exam Session",
+        """
+SELECT
+  e.id AS exam_session_id,
+  e.step AS exam_step,
+  e.expires_at AS exam_expires_at,
+  (e.expires_at > now()) AS exam_open,
+  e.data AS exam_data,
+  t.id AS exam_training_id
+FROM (SELECT 1) AS _
+LEFT JOIN psy.exam_intake_sessions e ON e.user_id = NULLIF($1::text, '')::uuid
+LEFT JOIN LATERAL (
+  SELECT s.id
+  FROM psy.exam_sessions s
+  WHERE s.user_id = NULLIF($1::text, '')::uuid
+    AND s.status IN ('active','awaiting_rating','awaiting_next')
+  ORDER BY s.started_at DESC
+  LIMIT 1
+) t ON TRUE;
+""".strip(),
+        720,
+        300,
+        query_replacement="={{ [$('Load — User Session').first().json.user_id || ''] }}",
+    )
+    exam_load["alwaysOutputData"] = True
+    exam_load["onError"] = "continueRegularOutput"
+    nodes.append(exam_load)
     nodes.append(code("Run — Route", route_js(quiz_lib), 840, 300))
 
     cases = [
@@ -1336,50 +2243,161 @@ LIMIT 1;
         "stale",
         "noop",
         "lecture_intake",  # appended last: keeps existing output indices stable
+        "exam_intake",
+        "exam_train",
     ]
     nodes.append(switch_action(1080, 300, cases))
 
-    # Shared simple replies
+    # Shared simple replies. Telegram allows one reply_markup per message:
+    # welcome (/start, new user) carries the sticky idle reply panel itself (no filler message);
+    # idle help carries the menu:* inline buttons (no Stop). busy uses the mode panel (session is open);
+    # stop_idle uses the idle panel. menu:* callbacks also need answerCallbackQuery.
     y_simple = 0
     for i, action in enumerate(["welcome", "help", "busy", "stop_idle"]):
-        send = tg_send(
-            f"Out — {action}",
-            1280,
-            y_simple + i * 120,
-            text="={{ $json.out_text }}",
-            chat_id="={{ $json.chat_id }}",
-        )
-        nodes.append(send)
-        link(connections, "Run — Switch Action", send["name"], src_output=cases.index(action))
+        if action == "help":
+            send = tg_send_menu_inline(
+                "Out — help",
+                1520,
+                y_simple + i * 120,
+                text="={{ $json.out_text }}",
+                chat_id="={{ $json.chat_id }}",
+            )
+            nodes.append(
+                iff(
+                    "IF — Help Mode",
+                    "={{ String($json.reply_panel || '') }}",
+                    "mode",
+                    1280,
+                    y_simple + i * 120,
+                    op="equals",
+                )
+            )
+            mode_help = tg_send(
+                "Out — help Mode",
+                1520,
+                y_simple + i * 120 - 80,
+                text="={{ $json.out_text }}",
+                chat_id="={{ $json.chat_id }}",
+                panel="mode",
+            )
+            nodes.append(mode_help)
+            nodes.append(send)
+            link(connections, "Run — Switch Action", "IF — Help Mode", src_output=cases.index(action))
+            link(connections, "IF — Help Mode", "Out — help Mode", src_output=0)
+            link(connections, "IF — Help Mode", "Out — help", src_output=1)
+        else:
+            send = tg_send(
+                f"Out — {action}",
+                1280,
+                y_simple + i * 120,
+                text="={{ $json.out_text }}",
+                chat_id="={{ $json.chat_id }}",
+                panel="mode" if action == "busy" else "main",
+            )
+            nodes.append(send)
+            link(connections, "Run — Switch Action", send["name"], src_output=cases.index(action))
 
-    # stop: update then reply
+
+    # Dismiss spinner when the user tapped menu:* (welcome/help/busy/stop_idle/stop).
+    nodes.append(
+        iff(
+            "IF — Menu Has Callback",
+            "={{ String($('Run — Normalize').first().json.menu_source || '') }}",
+            "callback",
+            1280,
+            y_simple + 4 * 120,
+            op="equals",
+        )
+    )
+    nodes.append(tg_ack("Ack — Menu", 1520, y_simple + 4 * 120))
+    for action in ("welcome", "help", "busy", "stop_idle", "stop"):
+        link(
+            connections,
+            "Run — Switch Action",
+            "IF — Menu Has Callback",
+            src_output=cases.index(action),
+        )
+    link(connections, "IF — Menu Has Callback", "Ack — Menu", src_output=0)
+
+    # stop: (exam training, soft-fail) -> quiz session -> reply. Both updates are guarded; either may be a no-op.
+    nodes.append(
+        pg(
+            "DB — Stop Exam Session",
+            """
+UPDATE psy.exam_sessions
+SET status = 'stopped', finished_at = now(), updated_at = now()
+WHERE $2::boolean
+  AND user_id = NULLIF($1::text, '')::uuid
+  AND status IN ('active','awaiting_rating','awaiting_next')
+RETURNING id;
+""".strip(),
+            1280,
+            480,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.user_id || '', "
+                "$('Run — Route').first().json.stop_exam === true] }}"
+            ),
+        )
+    )
     nodes.append(
         pg(
             "DB — Stop Session",
             """
 UPDATE psy.quiz_sessions
 SET status = 'stopped', current_question_id = NULL, asked_at = NULL, updated_at = now()
-WHERE id = $1::uuid
+WHERE id = NULLIF($1::text, '')::uuid
   AND user_id = $2::uuid
   AND status IN ('picking_course','picking_lecture','active','awaiting_next')
 RETURNING id;
 """.strip(),
-            1280,
+            1520,
             560,
-            query_replacement="={{ [$json.stop_session_id, $json.user_id] }}",
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.stop_session_id || '', "
+                "$('Run — Route').first().json.user_id] }}"
+            ),
         )
     )
     nodes.append(
         tg_send(
             "Out — stop",
-            1520,
+            1760,
             560,
-            text="={{ $('Run — Route').item.json.out_text }}",
-            chat_id="={{ $('Run — Route').item.json.chat_id }}",
+            text="={{ $('Run — Route').first().json.out_text }}",
+            chat_id="={{ $('Run — Route').first().json.chat_id }}",
         )
     )
-    link(connections, "Run — Switch Action", "DB — Stop Session", src_output=cases.index("stop"))
-    link(connections, "DB — Stop Session", "Out — stop")
+    nodes.append(
+        pg(
+            "DB — Stop Intakes",
+            """
+WITH exam AS (
+  DELETE FROM psy.exam_intake_sessions
+  WHERE user_id = NULLIF($1::text, '')::uuid
+    AND ($2::boolean OR $3::boolean)
+  RETURNING id
+), lec AS (
+  DELETE FROM psy.intake_sessions
+  WHERE user_id = NULLIF($1::text, '')::uuid
+    AND $4::boolean
+  RETURNING id
+)
+SELECT (SELECT count(*) FROM exam) AS exam_n, (SELECT count(*) FROM lec) AS lec_n;
+""".strip(),
+            1640,
+            560,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.user_id || '', "
+                "$('Run — Route').first().json.cancel_exam_intake === true, "
+                "$('Run — Route').first().json.stop_exam === true, "
+                "$('Run — Route').first().json.cancel_lecture_intake === true] }}"
+            ),
+        )
+    )
+    link(connections, "Run — Switch Action", "DB — Stop Exam Session", src_output=cases.index("stop"))
+    link(connections, "DB — Stop Exam Session", "DB — Stop Session")
+    link(connections, "DB — Stop Session", "DB — Stop Intakes")
+    link(connections, "DB — Stop Intakes", "Out — stop")
 
     # ensure_user (+ optional redeem)
     nodes.append(
@@ -2473,12 +3491,619 @@ RETURNING id, status;
         nodes, connections, x=3200, y=y0 - 200, switch_from="Run — Intake Render"
     )
 
+    # exam_intake (/exam, /exam_status, exam:* intake buttons, text while the exam dialog is open) -> psy_11
+    # When psy_11 returns start_training and EXAM_TRAINING_WIRED: hand off to the training branch.
+    psy_11_id = read_psy_11_id()
+    y1 = 5600
+    nodes.append(
+        sticky(
+            "NOTE — Exam intake",
+            "## /exam adapter\nRun — Route -> `exam_intake` -> Execute psy_11_exam_core (wait) -> Bridge.\n"
+            "psy_11 id from `psy_11_exam_core.id` (`local` until first import).\n"
+            "No download: a chat file is refused by the core (list = message text or public link).\n"
+            f"Training wired={EXAM_TRAINING_WIRED}: start_training -> exam_train (exam_session + FSRS).",
+            1200,
+            y1 - 260,
+            900,
+            220,
+            4,
+        )
+    )
+    nodes.append(
+        iff(
+            "IF — Exam Has Callback",
+            "={{ String($('Run — Normalize').first().json.callback_query_id || '') }}",
+            "",
+            1280,
+            y1 - 60,
+            op="notEquals",
+        )
+    )
+    ack_exam = tg_ack("Ack — Exam", 1520, y1 - 60)
+    ack_exam["parameters"]["queryId"] = "={{ $('Run — Normalize').first().json.callback_query_id }}"
+    nodes.append(ack_exam)
+    nodes.append(code("Run — Exam Direct", EXAM_DIRECT_JS, 1280, y1))
+    nodes.append(exec_psy_09("Exec — psy_11 Exam Core", psy_11_id, 1520, y1))
+    nodes.append(code("Run — Exam Bridge", EXAM_BRIDGE_JS, 1760, y1))
+    nodes.append(
+        iff(
+            "IF — Exam Train Handoff",
+            "={{ String($json.train_handoff) }}",
+            "true",
+            2000,
+            y1,
+            op="equals",
+        )
+    )
+    link(connections, "Run — Switch Action", "IF — Exam Has Callback", src_output=cases.index("exam_intake"))
+    link(connections, "IF — Exam Has Callback", "Ack — Exam", src_output=0)
+    link(connections, "Run — Switch Action", "Run — Exam Direct", src_output=cases.index("exam_intake"))
+    link(connections, "Run — Exam Direct", "Exec — psy_11 Exam Core")
+    link(connections, "Exec — psy_11 Exam Core", "Run — Exam Bridge")
+    link(connections, "Run — Exam Bridge", "IF — Exam Train Handoff")
+    # false (no handoff) → intake keyboards. true → training load (wired below).
+    _sw_name, exam_out_names = append_exam_keyboard_outs(
+        nodes, connections, x=2240, y=y1 + 200, switch_from="IF — Exam Train Handoff"
+    )
+    # Handoff true → Load train; false → sequential loop → Exam Kb (not parallel outs).
+    insert_sequential_loop(
+        nodes, connections,
+        loop_name="Run — Loop Exam Outs",
+        producer="IF — Exam Train Handoff",
+        switch="IF — Exam Kb",
+        out_names=exam_out_names,
+        x=2120, y=y1 + 200,
+        skip_producer_link=True,
+    )
+    _rewire_exam_handoff(connections, false_target="Run — Loop Exam Outs")
+
+    # ---- exam_train branch (start from handoff OR step from Route) ----
+    y2 = 8200
+    nodes.append(
+        sticky(
+            "NOTE — Exam training",
+            "## exam_train\nLoad items/cards/session/scratch/quota → runTurn (exam_session + FSRS applyQuiz/review)\n"
+            "→ optional write exam_cards/reviews → persist session + scratch → optional check_answer LLM\n"
+            "→ render (splitText/HTML) → IF — Train Kb.\n"
+            "Scratch: exam_intake_sessions.data.train=true (no new migration). LLM path wired, not called in this STOP.",
+            1200,
+            y2 - 260,
+            1000,
+            220,
+            4,
+        )
+    )
+    nodes.append(
+        iff(
+            "IF — Train Has Callback",
+            "={{ String($('Run — Normalize').first().json.callback_query_id || '') }}",
+            "",
+            1280,
+            y2 - 80,
+            op="notEquals",
+        )
+    )
+    ack_train = tg_ack("Ack — Train", 1520, y2 - 80)
+    ack_train["parameters"]["queryId"] = "={{ $('Run — Normalize').first().json.callback_query_id }}"
+    nodes.append(ack_train)
+
+    train_load = pg(
+        "Load — Exam Train Context",
+        """
+WITH u AS (
+  SELECT NULLIF($1::text, '')::uuid AS user_id
+),
+params AS (
+  SELECT
+    u.user_id,
+    NULLIF($2::text, '')::uuid AS exam_set_id_param,
+    NULLIF($3::text, '') AS train_op
+  FROM u
+),
+sess AS (
+  SELECT s.*
+  FROM psy.exam_sessions s, params p
+  WHERE s.user_id = p.user_id
+    AND s.status IN ('active','awaiting_rating','awaiting_next')
+  ORDER BY s.started_at DESC
+  LIMIT 1
+),
+set_id AS (
+  SELECT COALESCE(
+    (SELECT exam_set_id_param FROM params WHERE exam_set_id_param IS NOT NULL),
+    (SELECT exam_set_id FROM sess)
+  ) AS exam_set_id
+),
+ensured AS (
+  INSERT INTO psy.exam_cards (user_id, exam_item_id)
+  SELECT p.user_id, i.id
+  FROM params p
+  JOIN set_id z ON TRUE
+  JOIN psy.exam_items i ON i.exam_set_id = z.exam_set_id
+  WHERE p.user_id IS NOT NULL AND z.exam_set_id IS NOT NULL
+  ON CONFLICT (user_id, exam_item_id) DO NOTHING
+  RETURNING id
+),
+items AS (
+  SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.ordinal), '[]'::jsonb) AS items_json
+  FROM (
+    SELECT
+      i.id AS item_id,
+      i.ordinal,
+      i.question_text,
+      i.etalon,
+      i.bullets,
+      i.choice_a, i.choice_b, i.choice_c, i.choice_d,
+      i.answer_key,
+      i.explanation_simple,
+      i.why_wrong,
+      c.id AS card_id,
+      c.state, c.stability, c.difficulty, c.due,
+      c.last_review_at, c.reps, c.lapses, c.elapsed_days, c.scheduled_days
+    FROM set_id z
+    JOIN psy.exam_items i ON i.exam_set_id = z.exam_set_id
+    LEFT JOIN psy.exam_cards c ON c.exam_item_id = i.id AND c.user_id = (SELECT user_id FROM params)
+    ORDER BY i.ordinal
+  ) x
+),
+scratch AS (
+  SELECT e.data AS scratch_data
+  FROM psy.exam_intake_sessions e, params p
+  WHERE e.user_id = p.user_id
+  LIMIT 1
+),
+quota AS (
+  SELECT psy.exam_check_answer_quota((SELECT user_id FROM params)) AS check_remaining
+),
+spent AS (
+  SELECT COALESCE(SUM(u.cost_usd), 0)::float8 AS spent_month_usd
+  FROM psy.llm_usage u
+  WHERE u.created_at >= (date_trunc('month', now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')
+)
+SELECT
+  (SELECT user_id FROM params) AS user_id,
+  (SELECT exam_set_id FROM set_id) AS exam_set_id,
+  (SELECT train_op FROM params) AS train_op,
+  (SELECT id FROM sess) AS training_id,
+  (SELECT mode FROM sess) AS mode,
+  (SELECT status FROM sess) AS status,
+  (SELECT cursor FROM sess) AS cursor,
+  (SELECT score_correct FROM sess) AS score_correct,
+  (SELECT score_total FROM sess) AS score_total,
+  (SELECT check_answer_used FROM sess) AS check_answer_used,
+  (SELECT last_callback_id FROM sess) AS last_callback_id,
+  (SELECT started_at FROM sess) AS started_at,
+  (SELECT items_json FROM items) AS items_json,
+  (SELECT scratch_data FROM scratch) AS scratch_data,
+  (SELECT check_remaining FROM quota) AS check_remaining,
+  (SELECT spent_month_usd FROM spent) AS spent_month_usd,
+  (SELECT count(*) FROM ensured)::int AS cards_ensured
+;
+""".strip(),
+        1280,
+        y2,
+        query_replacement=(
+            "={{ ["
+            "($json.user_id || $('Run — Route').first().json.user_id || ''), "
+            "($json.exam_set_id || $('Run — Route').first().json.exam_set_id || ''), "
+            "($json.train_op || $('Run — Route').first().json.train_op || 'step')"
+            "] }}"
+        ),
+    )
+    harden(train_load)
+    nodes.append(train_load)
+
+    # Merge handoff title/prelude into the loaded row before the Code step.
+    merge_js = r"""
+const loaded = $input.first().json || {};
+const route = $('Run — Route').first().json;
+let handoff = {};
+try {
+  const br = $('Run — Exam Bridge').first().json;
+  if (br && br.train_handoff) handoff = br;
+} catch (_e) {}
+return [{ json: {
+  ...loaded,
+  train_op: handoff.train_op || route.train_op || loaded.train_op || 'step',
+  train_handoff: !!handoff.train_handoff,
+  title: handoff.title || loaded.title || null,
+  prelude_outgoing: handoff.prelude_outgoing || [],
+  chat_id: route.chat_id || handoff.chat_id || null,
+  user_id: route.user_id || loaded.user_id || handoff.user_id || null,
+  exam_set_id: handoff.exam_set_id || loaded.exam_set_id || route.exam_set_id || null,
+}}];
+""".strip()
+    nodes.append(code("Run — Exam Train Merge", merge_js, 1520, y2))
+    nodes.append(code("Run — Exam Train Step", exam_train_step_js(), 1760, y2))
+
+    # Ensure session row on start
+    nodes.append(
+        pg(
+            "DB — Ensure Exam Session",
+            """
+WITH closed AS (
+  UPDATE psy.exam_sessions
+  SET status = 'stopped', finished_at = now(), updated_at = now()
+  WHERE $4::boolean
+    AND user_id = NULLIF($1::text, '')::uuid
+    AND status IN ('active','awaiting_rating','awaiting_next')
+  RETURNING id
+),
+ins AS (
+  INSERT INTO psy.exam_sessions (
+    user_id, exam_set_id, mode, status, cursor, channel, external_chat_id, last_callback_id
+  )
+  SELECT
+    NULLIF($1::text, '')::uuid,
+    NULLIF($2::text, '')::uuid,
+    'choose',
+    'active',
+    0,
+    'telegram',
+    NULLIF($3::text, ''),
+    NULLIF($5::text, '')
+  WHERE $4::boolean
+    AND NULLIF($1::text, '') IS NOT NULL
+    AND NULLIF($2::text, '') IS NOT NULL
+  RETURNING id
+)
+SELECT COALESCE((SELECT id FROM ins), NULLIF($6::text, '')::uuid) AS training_id;
+""".strip(),
+            2000,
+            y2,
+            query_replacement=(
+                "={{ ["
+                "$json.user_id || '', "
+                "$json.exam_set_id || '', "
+                "String($json.chat_id || ''), "
+                "$json.train_op === 'start', "
+                "$json.callback_query_id || '', "
+                "$json.training_id || ''"
+                "] }}"
+            ),
+        )
+    )
+
+    nodes.append(
+        iff(
+            "IF — Train Write Review",
+            "={{ String($('Run — Exam Train Step').first().json.write_review) }}",
+            "true",
+            2240,
+            y2 - 100,
+            op="equals",
+        )
+    )
+    nodes.append(
+        pg(
+            "DB — Write Exam Review",
+            """
+WITH card AS (
+  INSERT INTO psy.exam_cards (
+    user_id, exam_item_id, state, stability, difficulty, due,
+    last_review_at, reps, lapses, elapsed_days, scheduled_days
+  )
+  VALUES (
+    NULLIF($1::text, '')::uuid,
+    NULLIF($2::text, '')::uuid,
+    COALESCE(NULLIF($3::text, '')::smallint, 0),
+    NULLIF($4::text, '')::double precision,
+    NULLIF($5::text, '')::double precision,
+    COALESCE(NULLIF($6::text, '')::timestamptz, now()),
+    NULLIF($7::text, '')::timestamptz,
+    COALESCE(NULLIF($8::text, '')::int, 0),
+    COALESCE(NULLIF($9::text, '')::int, 0),
+    NULLIF($10::text, '')::double precision,
+    NULLIF($11::text, '')::double precision
+  )
+  ON CONFLICT (user_id, exam_item_id) DO UPDATE SET
+    state = EXCLUDED.state,
+    stability = EXCLUDED.stability,
+    difficulty = EXCLUDED.difficulty,
+    due = EXCLUDED.due,
+    last_review_at = EXCLUDED.last_review_at,
+    reps = EXCLUDED.reps,
+    lapses = EXCLUDED.lapses,
+    elapsed_days = EXCLUDED.elapsed_days,
+    scheduled_days = EXCLUDED.scheduled_days
+  RETURNING id
+)
+INSERT INTO psy.exam_reviews (
+  card_id, user_id, rating, correct, chosen_choice, channel,
+  response_ms, session_id, check_answer_used
+)
+SELECT
+  card.id,
+  NULLIF($1::text, '')::uuid,
+  $12::smallint,
+  $13::boolean,
+  NULLIF($14::text, '')::char,
+  'telegram',
+  NULLIF($15::text, '')::int,
+  NULLIF($16::text, '')::uuid,
+  false
+FROM card
+RETURNING id;
+""".strip(),
+            2480,
+            y2 - 100,
+            query_replacement=(
+                "={{ (function(){"
+                "const s=$('Run — Exam Train Step').first().json;"
+                "const p=s.card_patch||{};"
+                "const r=s.review_row||{};"
+                "return ["
+                "s.user_id||'',"
+                "r.item_id||'',"
+                "p.state==null?'':String(p.state),"
+                "p.stability==null?'':String(p.stability),"
+                "p.difficulty==null?'':String(p.difficulty),"
+                "p.due||'',"
+                "p.last_review_at||'',"
+                "p.reps==null?'':String(p.reps),"
+                "p.lapses==null?'':String(p.lapses),"
+                "p.elapsed_days==null?'':String(p.elapsed_days),"
+                "p.scheduled_days==null?'':String(p.scheduled_days),"
+                "r.rating,"
+                "!!r.correct,"
+                "r.chosen_choice||'',"
+                "r.response_ms==null?'':String(r.response_ms),"
+                "s.training_id||''"
+                "];})() }}"
+            ),
+        )
+    )
+
+    nodes.append(
+        pg(
+            "DB — Persist Exam Train",
+            """
+WITH sess AS (
+  UPDATE psy.exam_sessions s
+  SET
+    status = CASE WHEN $3::boolean THEN 'done' ELSE COALESCE(NULLIF($4::text, ''), s.status) END,
+    mode = COALESCE(NULLIF($5::text, ''), s.mode),
+    cursor = COALESCE(NULLIF($6::text, '')::int, s.cursor),
+    score_correct = COALESCE(NULLIF($7::text, '')::int, s.score_correct),
+    score_total = COALESCE(NULLIF($8::text, '')::int, s.score_total),
+    check_answer_used = COALESCE(NULLIF($9::text, '')::int, s.check_answer_used),
+    last_callback_id = COALESCE(NULLIF($10::text, ''), s.last_callback_id),
+    finished_at = CASE WHEN $3::boolean THEN now() ELSE s.finished_at END,
+    updated_at = now()
+  WHERE s.user_id = NULLIF($1::text, '')::uuid
+    AND (
+      s.id = NULLIF($2::text, '')::uuid
+      OR (
+        NULLIF($2::text, '') IS NULL
+        AND s.status IN ('active','awaiting_rating','awaiting_next')
+      )
+    )
+  RETURNING id, status
+),
+scratch_up AS (
+  INSERT INTO psy.exam_intake_sessions (user_id, step, data, expires_at)
+  SELECT
+    NULLIF($1::text, '')::uuid,
+    'pick_action',
+    COALESCE($11::jsonb, '{"train":true}'::jsonb),
+    now() + interval '120 minutes'
+  WHERE NOT $3::boolean
+    AND NULLIF($1::text, '') IS NOT NULL
+    AND $11::text IS NOT NULL AND $11::text <> ''
+  ON CONFLICT (user_id) DO UPDATE
+    SET step = 'pick_action',
+        data = EXCLUDED.data,
+        expires_at = EXCLUDED.expires_at,
+        updated_at = now()
+  RETURNING id
+),
+scratch_del AS (
+  DELETE FROM psy.exam_intake_sessions e
+  WHERE $3::boolean
+    AND e.user_id = NULLIF($1::text, '')::uuid
+    AND (e.data ? 'train')
+  RETURNING id
+),
+quiz_stop AS (
+  UPDATE psy.quiz_sessions
+  SET status = 'stopped', current_question_id = NULL, asked_at = NULL, updated_at = now()
+  WHERE $12::boolean
+    AND id = NULLIF($13::text, '')::uuid
+    AND user_id = NULLIF($1::text, '')::uuid
+    AND status IN ('picking_course','picking_lecture','active','awaiting_next')
+  RETURNING id
+)
+SELECT
+  (SELECT id FROM sess LIMIT 1) AS training_id,
+  (SELECT status FROM sess LIMIT 1) AS status,
+  (SELECT id FROM scratch_up LIMIT 1) AS scratch_id,
+  (SELECT id FROM quiz_stop LIMIT 1) AS quiz_stopped;
+""".strip(),
+            2480,
+            y2 + 80,
+            query_replacement=(
+                "={{ (function(){"
+                "const s=$('Run — Exam Train Step').first().json;"
+                "const p=s.persist||{};"
+                "const ens=$('DB — Ensure Exam Session').first().json||{};"
+                "const tid=ens.training_id||s.training_id||'';"
+                "return ["
+                "s.user_id||'',"
+                "tid,"
+                "!!s.finished,"
+                "p.status||'',"
+                "p.mode||'',"
+                "p.cursor==null?'':String(p.cursor),"
+                "p.score_correct==null?'':String(p.score_correct),"
+                "p.score_total==null?'':String(p.score_total),"
+                "p.check_answer_used==null?'':String(p.check_answer_used),"
+                "s.callback_query_id||'',"
+                "s.scratch?JSON.stringify(s.scratch):'',"
+                "!!s.also_stop_quiz,"
+                "s.stop_session_id||''"
+                "];})() }}"
+            ),
+        )
+    )
+
+    # check_answer LLM path (wired; not invoked in this STOP — budget/consume nodes ready)
+    nodes.append(
+        iff(
+            "IF — Train Check LLM",
+            "={{ String(!!$('Run — Exam Train Step').first().json.check_llm) }}",
+            "true",
+            2720,
+            y2 - 200,
+            op="equals",
+        )
+    )
+    nodes.append(
+        pg(
+            "DB — Consume Check Quota",
+            """
+SELECT ok, remaining
+FROM psy.consume_exam_check_answer(NULLIF($1::text, '')::uuid);
+""".strip(),
+            2960,
+            y2 - 260,
+            query_replacement="={{ [$('Run — Exam Train Step').first().json.user_id || ''] }}",
+        )
+    )
+    check_prep = r"""
+const st = $('Run — Exam Train Step').first().json;
+const cons = $input.first().json || {};
+const llm = st.check_llm || null;
+if (!llm || cons.ok === false || cons.ok === 'f') {
+  return [{ json: { ...st, check_skip: true, parse_skip: true } }];
+}
+return [{ json: {
+  ...st,
+  check_skip: false,
+  request_body: llm.request_body,
+  check_effect: llm.effect,
+}}];
+""".strip()
+    nodes.append(code("Run — Train Check Prep", check_prep, 3200, y2 - 260))
+    nodes.append(
+        iff(
+            "IF — Train Check Skip",
+            "={{ String($json.check_skip) }}",
+            "true",
+            3440,
+            y2 - 260,
+            op="equals",
+        )
+    )
+    nodes.append(deepseek("HTTP — Train Check LLM", 3680, y2 - 320))
+    check_map = f"""
+{load_exam_train_embed()}
+const st = $('Run — Exam Train Step').first().json;
+const resp = $input.first().json || {{}};
+const effect = (st.check_llm && st.check_llm.effect) || {{}};
+const httpOk = resp.error === undefined && Array.isArray(resp.choices);
+const verdict = httpOk
+  ? parseCheckVerdict(resp, effect)
+  : {{ type: 'check_answer', ok: false, item_id: effect.item_id || null }};
+const usage = httpOk ? estimateCheckUsage(resp) : null;
+const usage_row = usage ? {{
+  exam_set_id: st.exam_set_id || '',
+  workflow_name: 'psy_08_telegram_quiz',
+  workflow_version: '{WF_VER}',
+  prompt_version: 'exam_check_v2',
+  step: 'exam_check_answer',
+  ...usage,
+}} : null;
+const lines = [];
+if (!verdict.ok) {{
+  lines.push('Не удалось проверить ответ. Оцените его сами кнопками 1–4.');
+}} else {{
+  const map = {{ full: 'Ответ полный: основное совпадает с эталоном.', partial: 'Ответ частично совпадает с эталоном.', miss: 'Пока почти ничего не совпало с эталоном.' }};
+  lines.push(map[verdict.verdict] || map.partial);
+  if (verdict.comment) lines.push('', String(verdict.comment));
+  if (Array.isArray(verdict.missing) && verdict.missing.length) {{
+    lines.push('', 'Чего не хватает:');
+    for (const m of verdict.missing) lines.push('• ' + m);
+  }}
+  lines.push('', 'Оцените, насколько удалось вспомнить: 1 — не вспомнилось, 2 — с трудом, 3 — хорошо, 4 — легко.');
+}}
+const idx = (st.persist && st.persist.cursor != null) ? Number(st.persist.cursor) : 0;
+const buttons = [
+  [{{ id: 'exam:rate:1:' + idx, label: '1 · Не вспомнилось' }}, {{ id: 'exam:rate:2:' + idx, label: '2 · С трудом' }}],
+  [{{ id: 'exam:rate:3:' + idx, label: '3 · Хорошо' }}, {{ id: 'exam:rate:4:' + idx, label: '4 · Легко' }}],
+];
+const msg = {{ to: {{ channel: 'telegram', external_chat_id: String(st.chat_id || '') }}, text: lines.join('\\n'), buttons }};
+return [{{ json: {{
+  ...st,
+  outgoing: [...(st.outgoing || []).filter((m) => !/Проверяю/.test(m.text || '')), msg],
+  usage_row,
+  has_usage: !!usage_row,
+}} }}];
+""".strip()
+    nodes.append(code("Run — Train Check Map", check_map, 3920, y2 - 320))
+    nodes.append(
+        pg(
+            "DB — Log Train Check Usage",
+            LLM_USAGE_INSERT_SQL.strip(),
+            4160,
+            y2 - 320,
+            query_replacement=(
+                "={{ ["
+                "($json.usage_row && $json.usage_row.exam_set_id) || '', "
+                "($json.usage_row && $json.usage_row.workflow_name) || '', "
+                "($json.usage_row && $json.usage_row.model) || '', "
+                "($json.usage_row && $json.usage_row.prompt_tokens) || 0, "
+                "($json.usage_row && $json.usage_row.completion_tokens) || 0, "
+                "($json.usage_row && $json.usage_row.cost_usd) || 0, "
+                "($json.usage_row && $json.usage_row.prompt_version) || '', "
+                "($json.usage_row && $json.usage_row.workflow_version) || '', "
+                "($json.usage_row && $json.usage_row.prompt_cache_hit_tokens) || 0, "
+                "($json.usage_row && $json.usage_row.step) || '', "
+                "!!$json.has_usage"
+                "] }}"
+            ),
+        )
+    )
+
+    nodes.append(code("Run — Train Render", exam_train_render_js(), 2720, y2 + 120))
+
+    # Wire exam_train from Switch Action
+    link(connections, "Run — Switch Action", "IF — Train Has Callback", src_output=cases.index("exam_train"))
+    link(connections, "IF — Train Has Callback", "Ack — Train", src_output=0)
+    link(connections, "Run — Switch Action", "Load — Exam Train Context", src_output=cases.index("exam_train"))
+    # Handoff true → same load
+    # Fix Exam Kb link: append linked handoff→kb on output 0 (true). Override connections.
+    # Disconnect handoff→Exam Kb from true; true→Load; false→Exam Kb.
+    # We'll patch connections dict after append_exam_keyboard_outs.
+
+    link(connections, "Load — Exam Train Context", "Run — Exam Train Merge")
+    link(connections, "Run — Exam Train Merge", "Run — Exam Train Step")
+    link(connections, "Run — Exam Train Step", "DB — Ensure Exam Session")
+    link(connections, "DB — Ensure Exam Session", "IF — Train Write Review")
+    link(connections, "IF — Train Write Review", "DB — Write Exam Review", src_output=0)
+    link(connections, "IF — Train Write Review", "DB — Persist Exam Train", src_output=1)
+    link(connections, "DB — Write Exam Review", "DB — Persist Exam Train")
+    link(connections, "DB — Persist Exam Train", "IF — Train Check LLM")
+    link(connections, "IF — Train Check LLM", "DB — Consume Check Quota", src_output=0)
+    link(connections, "IF — Train Check LLM", "Run — Train Render", src_output=1)
+    link(connections, "DB — Consume Check Quota", "Run — Train Check Prep")
+    link(connections, "Run — Train Check Prep", "IF — Train Check Skip")
+    link(connections, "IF — Train Check Skip", "Run — Train Render", src_output=0)
+    link(connections, "IF — Train Check Skip", "HTTP — Train Check LLM", src_output=1)
+    link(connections, "HTTP — Train Check LLM", "Run — Train Check Map")
+    link(connections, "Run — Train Check Map", "DB — Log Train Check Usage")
+    link(connections, "DB — Log Train Check Usage", "Run — Train Render")
+    append_train_keyboard_outs(
+        nodes, connections, x=2960, y=y2 + 40, switch_from="Run — Train Render"
+    )
+
     # Wire head
     link(connections, "In — Telegram", "Run — Normalize")
     link(connections, "Run — Normalize", "Load — User Session")
     link(connections, "Load — User Session", "Load — Intake Session")
-    link(connections, "Load — Intake Session", "Run — Route")
+    link(connections, "Load — Intake Session", "Load — Exam Session")
+    link(connections, "Load — Exam Session", "Run — Route")
     link(connections, "Run — Route", "Run — Switch Action")
+    insert_menu_preempt(nodes, connections, cases)
 
     for n in nodes:
         if n["name"] in (
@@ -2489,12 +4114,34 @@ RETURNING id, status;
             "Load — Current Question",
             "Load — Owned Courses",
             "Load — Invites",
+            "Load — Exam Train Context",
             "DB — Create Invite",
             "DB — Revoke Invite",
             "DB — Redeem Invite",
             "DB — Ensure User",
+            "DB — Stop Exam Session",
+            "DB — Stop Session",
+            "DB — Stop Intakes",
+            "DB — Preempt Exam Session",
+            "DB — Preempt Quiz Session",
+            "DB — Preempt Intakes",
+            "DB — Ensure Exam Session",
+            "DB — Write Exam Review",
+            "DB — Persist Exam Train",
+            "DB — Consume Check Quota",
+            "DB — Log Train Check Usage",
         ):
             n["alwaysOutputData"] = True
+        if n["name"] in (
+            "DB — Stop Exam Session",
+            "Load — Exam Train Context",
+            "DB — Ensure Exam Session",
+            "DB — Write Exam Review",
+            "DB — Persist Exam Train",
+            "DB — Consume Check Quota",
+            "DB — Log Train Check Usage",
+        ):
+            n["onError"] = "continueRegularOutput"  # psy.exam_* absent must not break quiz
 
     local_only = "--local" in sys.argv
     # Strip instance-local trigger path ids before writing JSON to git.
