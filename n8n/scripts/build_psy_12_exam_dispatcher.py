@@ -105,7 +105,7 @@ __LLM__
   // Coverage: cosine score (embedding path) or ts_rank (keyword path) that counts as "strong".
   strong_cosine: 0.55,
   strong_ts_rank: 0.05,
-  prompt_versions: { generate: 'exam_gen_v1' },
+  prompt_versions: { generate: 'exam_gen_v2' },
 };
 return [{ json: { constants } }];
 """.strip()
@@ -503,16 +503,31 @@ GEN_SYSTEM = (
     "ссылок на курс, не вводи терминов, которых нет в вопросе, и поставь \"grounded\": false. "
     "Если фрагменты отвечают — \"grounded\": true.\n"
     "3. etalon — 2–5 предложений понятным языком. bullets — 2–6 коротких опорных пунктов эталона.\n"
-    "4. Вопрос с выбором ответа (mcq): один верный вариант (\"correct\") и ровно три правдоподобных неверных "
-    "(\"wrong\"), примерно одной длины. Неверные — типичные ошибки или путаница с соседними понятиями из тех же "
-    "фрагментов, не абсурд. why_wrong — по одному короткому пояснению на каждый неверный вариант, в том же "
+    "4. Вопрос с выбором ответа (mcq): один верный вариант (\"correct\") и ровно три неверных (\"wrong\"), "
+    "примерно одной длины и одной формы. Неверные — типичная путаница с соседними понятиями из тех же "
+    "фрагментов, не абсурд, но по фрагментам они точно НЕ верны для этого вопроса (ни один неверный вариант "
+    "не должен быть правдой). why_wrong — по одному короткому пояснению на каждый неверный вариант, в том же "
     "порядке, что и wrong.\n"
+    "4a. Вопрос часто задан как заголовок темы. Прочти его как вопрос и проверь: верный вариант отвечает "
+    "именно на то, о чём спрашивается, с той же полярностью. Если вопрос про нарушения, ошибки, негативные "
+    "или неблагоприятные явления, верный вариант должен описывать именно их, а не нормальный или "
+    "положительный случай. Не делай верным вариантом противоположное тому, о чём спрашивают.\n"
+    "4b. Варианты вида «X — Y» собирай только из пар, которые прямо есть во фрагментах. Не придумывай "
+    "ложные пары и не склеивай термин с чужим определением в верном варианте. Если вопрос допускает "
+    "несколько верных вариантов или фрагменты не дают однозначного ответа, верни \"mcq\": null.\n"
+    "4c. Не используй слова-подсказки («только», «исключительно», «всегда», «никогда», «единственный», "
+    "«полностью») в неверных вариантах, если их нет в верном. Не пиши «все перечисленные» и «ничего из "
+    "перечисленного».\n"
+    "4d. Перед ответом проверь себя и заполни \"check\": key_matches_question (верный вариант отвечает на "
+    "вопрос с той же полярностью), one_correct (верный вариант ровно один), pairs_supported (все пары и "
+    "утверждения верного варианта есть во фрагментах). Если хоть одно false — верни \"mcq\": null.\n"
     "5. explanation_simple — простое объяснение верного ответа на бытовом примере, 1–3 предложения.\n"
     "6. Если вопрос нельзя честно превратить в вопрос с выбором ответа (например, «перечислите», «сравните»), "
     "верни \"mcq\": null — вопрос пойдёт в режиме «своими словами». etalon и bullets обязательны всегда.\n"
     "Ответ — только JSON без пояснений:\n"
     '{"grounded": true, "etalon": "...", "bullets": ["..."], '
-    '"mcq": {"correct": "...", "wrong": ["...", "...", "..."], "why_wrong": ["...", "...", "..."]}, '
+    '"mcq": {"correct": "...", "wrong": ["...", "...", "..."], "why_wrong": ["...", "...", "..."], '
+    '"check": {"key_matches_question": true, "one_correct": true, "pairs_supported": true}}, '
     '"explanation_simple": "..."}'
 )
 
@@ -615,7 +630,14 @@ return plan.map((p, idx) => {
     const wrong = (Array.isArray(m.wrong) ? m.wrong : []).map((w) => clean(w, 400));
     const why = Array.isArray(m.why_wrong) ? m.why_wrong.map((w) => clean(w, 300)) : [];
     const distinct = new Set([correct.toLowerCase(), ...wrong.map((w) => w.toLowerCase())]).size === 4;
-    if (correct && wrong.length === 3 && wrong.every(Boolean) && distinct) {
+    // Self-check from the model: an explicit false drops the MCQ (the item is trained in own-words mode).
+    const chk = m.check && typeof m.check === 'object' ? m.check : null;
+    const selfCheckFailed = !!chk && [chk.key_matches_question, chk.one_correct, chk.pairs_supported].some((v) => v === false);
+    // Tell-tale absolutes only in the wrong options give the answer away.
+    const ABS = /(^|[^а-яё])(только|исключительно|всегда|никогда|единственн\S*|полностью)([^а-яё]|$)/i;
+    const absGiveaway = !ABS.test(correct) && wrong.filter((w) => ABS.test(w)).length >= 2;
+    const vague = [correct, ...wrong].some((o) => /^(все|ничего)\s+(из\s+)?перечисленн/i.test(o));
+    if (correct && wrong.length === 3 && wrong.every(Boolean) && distinct && !selfCheckFailed && !absGiveaway && !vague) {
       // deterministic position of the right answer (the model tends to favour B/C)
       const pos = hash(String(p.item_id)) % 4;
       const slots = {};

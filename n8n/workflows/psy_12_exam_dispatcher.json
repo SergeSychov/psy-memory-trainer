@@ -2,7 +2,7 @@
   "name": "psy_12_exam_dispatcher",
   "nodes": [
     {
-      "id": "2f3b7276-8390-4967-84fb-ef73104aa353",
+      "id": "5981ba8e-5eba-4739-96a3-dcf0288f1785",
       "name": "NOTE — In",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "2ef7141c-4dc9-4dfe-adc3-b11793434f03",
+      "id": "51bfbb6b-9bae-4590-9a5c-a8c4bda20107",
       "name": "NOTE — Claim",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -34,7 +34,7 @@
       }
     },
     {
-      "id": "fee49dee-5c6d-45f3-9721-1dad011eb30d",
+      "id": "49a9bd8f-8cbc-4366-9f20-fa433dfe23a1",
       "name": "NOTE — Steps",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -50,7 +50,7 @@
       }
     },
     {
-      "id": "25ae2429-0d14-4694-a57a-2148feb5c03c",
+      "id": "3c735173-e94f-4514-97d2-2a17dc3cd756",
       "name": "NOTE — Finalize / Outbox",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -66,7 +66,7 @@
       }
     },
     {
-      "id": "dfc2fe97-8f89-4f9a-aecd-7d37875c8813",
+      "id": "c90b8785-1db9-4b98-80cb-75a17f36b1d9",
       "name": "In — Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -86,7 +86,7 @@
       }
     },
     {
-      "id": "d12105bb-9022-49d7-8117-e87510fba992",
+      "id": "c6197a26-e8b6-4005-8a7a-7c3580082740",
       "name": "Run — Init",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -95,11 +95,11 @@
         300
       ],
       "parameters": {
-        "jsCode": "// Optional env (names only in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL.\n// Defaults: docker-network host `ollama` (not a secret) + bge-m3 / 1024.\n// $env may be blocked by the instance (n8n 2.x Code nodes): then the defaults below still apply.\nlet ollamaBase = 'http://ollama:11434';\nlet ollamaModel = 'bge-m3';\ntry {\n  const envBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\\/+$/, '');\n  if (envBase) ollamaBase = envBase;\n  const envModel = String($env.OLLAMA_EMBED_MODEL || '').trim();\n  if (envModel) ollamaModel = envModel;\n} catch (_e) {}\nconst constants = {\n  workflow_version: 'psy_12_exam_dispatcher_v1',\n  workflow_name: 'psy_12_exam_dispatcher',\n  whisper_base: 'http://psy-whisper:8080',\n  llm_model: 'deepseek-flash',\n  thinking: { type: 'disabled' },\n  prices_usd_per_1m: { tier: 'peak', miss: 0.3, hit: 0.006, out: 1.2 },\n  chars_per_token: 2,\n  monthly_budget_usd: 5,\n  stop_ratio: 0.8,\n  // Per exam set: hard cap on LLM spend (also passed to confirm_exam_set by psy_11).\n  set_cap_usd: 0.2,\n  max_output_tokens_item: 900,\n  est_output_tokens_item: 450,\n  temperature: 0.2,\n  top_k: 3,\n  // Knowledge base chunking / embeddings (bge-m3 = 1024 dims, migration 0010).\n  chunk_chars: 800,\n  chunk_overlap_chars: 100,\n  max_chunks: 1500,\n  embed_dim: 1024,\n  ollama_base: ollamaBase,\n  ollama_embed_model: ollamaModel,\n  // Coverage: cosine score (embedding path) or ts_rank (keyword path) that counts as \"strong\".\n  strong_cosine: 0.55,\n  strong_ts_rank: 0.05,\n  prompt_versions: { generate: 'exam_gen_v1' },\n};\nreturn [{ json: { constants } }];"
+        "jsCode": "// Optional env (names only in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL.\n// Defaults: docker-network host `ollama` (not a secret) + bge-m3 / 1024.\n// $env may be blocked by the instance (n8n 2.x Code nodes): then the defaults below still apply.\nlet ollamaBase = 'http://ollama:11434';\nlet ollamaModel = 'bge-m3';\ntry {\n  const envBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\\/+$/, '');\n  if (envBase) ollamaBase = envBase;\n  const envModel = String($env.OLLAMA_EMBED_MODEL || '').trim();\n  if (envModel) ollamaModel = envModel;\n} catch (_e) {}\nconst constants = {\n  workflow_version: 'psy_12_exam_dispatcher_v1',\n  workflow_name: 'psy_12_exam_dispatcher',\n  whisper_base: 'http://psy-whisper:8080',\n  llm_model: 'deepseek-flash',\n  thinking: { type: 'disabled' },\n  prices_usd_per_1m: { tier: 'peak', miss: 0.3, hit: 0.006, out: 1.2 },\n  chars_per_token: 2,\n  monthly_budget_usd: 5,\n  stop_ratio: 0.8,\n  // Per exam set: hard cap on LLM spend (also passed to confirm_exam_set by psy_11).\n  set_cap_usd: 0.2,\n  max_output_tokens_item: 900,\n  est_output_tokens_item: 450,\n  temperature: 0.2,\n  top_k: 3,\n  // Knowledge base chunking / embeddings (bge-m3 = 1024 dims, migration 0010).\n  chunk_chars: 800,\n  chunk_overlap_chars: 100,\n  max_chunks: 1500,\n  embed_dim: 1024,\n  ollama_base: ollamaBase,\n  ollama_embed_model: ollamaModel,\n  // Coverage: cosine score (embedding path) or ts_rank (keyword path) that counts as \"strong\".\n  strong_cosine: 0.55,\n  strong_ts_rank: 0.05,\n  prompt_versions: { generate: 'exam_gen_v2' },\n};\nreturn [{ json: { constants } }];"
       }
     },
     {
-      "id": "232c9aea-70df-4c06-8953-a7534b003424",
+      "id": "bc142642-32e1-4fec-a1c1-800798801df2",
       "name": "DB — Has Exam Work",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -122,7 +122,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "5c66a0aa-1eb4-459b-82dc-25ebefbc0845",
+      "id": "57799fd9-8872-4df4-95c6-c5e50a3637bc",
       "name": "IF — Has Work",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -139,7 +139,7 @@
           },
           "conditions": [
             {
-              "id": "e58c0d0f-f5ad-4592-9129-d609a8caa053",
+              "id": "1919c8c3-fcff-46e8-a84b-5fd3dbb0aa0a",
               "leftValue": "={{ $json.has_work === true || $json.has_work === 'true' }}",
               "rightValue": "",
               "operator": {
@@ -154,7 +154,7 @@
       }
     },
     {
-      "id": "00bee397-8e3d-4b20-8393-81530db7817c",
+      "id": "27ca5127-51fe-4d70-87e8-e8c81281701d",
       "name": "HTTP — Whisper Health",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -175,7 +175,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "07a7b6df-36a8-455a-b404-00db0681051b",
+      "id": "4a140170-0879-4590-afca-cc3711fa4a6d",
       "name": "Run — Health Flags",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -188,7 +188,7 @@
       }
     },
     {
-      "id": "74d1f7da-bef3-4c8c-a931-5b2ca8e9986a",
+      "id": "e3369703-c182-4e64-b643-6a082e6b445b",
       "name": "DB — Claim Job",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -213,7 +213,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "bafe5b85-cbd9-4ee7-8cfb-d96d345e493d",
+      "id": "e99c9e16-4b9e-487f-880c-fb58584ad55a",
       "name": "IF — Has Job",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -230,7 +230,7 @@
           },
           "conditions": [
             {
-              "id": "2a313883-bcfc-43c0-a87c-99bee7339a1b",
+              "id": "14ed9de3-9f6c-4223-9151-d8b65b08c436",
               "leftValue": "={{ !!$json.job_id }}",
               "rightValue": "",
               "operator": {
@@ -245,7 +245,7 @@
       }
     },
     {
-      "id": "30f62cda-5d98-41cf-ba46-087e1b7bc9d7",
+      "id": "8e8b1856-9db2-41bc-af69-b597bae6f45d",
       "name": "Run — Switch Step",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -265,7 +265,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "4ef0571e-965f-40f9-9660-24b7a43d62c2",
+                    "id": "e87aea87-9aa9-48cc-87ae-b9e1b5ccb463",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "parse",
                     "operator": {
@@ -288,7 +288,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "a177baf0-9830-4781-8c5c-d654feeb5d47",
+                    "id": "d389058e-a386-4032-b1bd-a6b9d0585fe5",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "embed",
                     "operator": {
@@ -311,7 +311,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7be1b92a-638c-4232-bddf-1f00bef3c848",
+                    "id": "98a25afa-3c83-4ab0-a808-1cc48bdb6799",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "generate",
                     "operator": {
@@ -333,7 +333,7 @@
       }
     },
     {
-      "id": "76230fd9-ff84-4627-896f-2d8302145a7e",
+      "id": "840730fd-e9c9-45a6-8711-36b835389cc1",
       "name": "DB — Parse Seed Sources",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -358,7 +358,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7fb1d69b-f953-4e83-8ebf-72f42e89cb0f",
+      "id": "ab4f21df-c870-4f63-982c-993c1ae222e8",
       "name": "DB — Parse Load Sources",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -383,7 +383,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "3af807d7-e61a-43c1-8120-7aae95a7a34f",
+      "id": "128ddebf-f06f-47b0-a64e-eaf5e10f2821",
       "name": "Run — Parse Split",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -396,7 +396,7 @@
       }
     },
     {
-      "id": "6245dbc9-8337-4e46-a886-0506bf41da08",
+      "id": "d235b50a-f8e7-4b35-832e-91d97445c0c7",
       "name": "IF — Parse Needs Fetch",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -413,7 +413,7 @@
           },
           "conditions": [
             {
-              "id": "8beb1e4c-fbad-491c-97de-940289328c62",
+              "id": "045eb809-2777-450c-b1fa-966895dc8c32",
               "leftValue": "={{ $json.no_fetch === false }}",
               "rightValue": "",
               "operator": {
@@ -428,7 +428,7 @@
       }
     },
     {
-      "id": "50ce63a8-a0d3-44cd-8732-95d62157463f",
+      "id": "be529da2-587e-4d0e-82fd-705101b4eb1c",
       "name": "HTTP — Extract Extra Text",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -458,7 +458,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "086979cf-e6e4-4edd-837e-06299fb07dcb",
+      "id": "cf7e2eea-2670-4f12-9313-52573cef329e",
       "name": "Run — Loop Extra Files",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -472,7 +472,7 @@
       }
     },
     {
-      "id": "0e1333f0-06e2-49fe-9c9d-487b3824f5ce",
+      "id": "d4af3780-9cd9-4121-b8f0-e01101ee30ba",
       "name": "Run — Parse Chunk",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -485,7 +485,7 @@
       }
     },
     {
-      "id": "92978aea-f930-45d0-bdbd-42934e58ed67",
+      "id": "767cf8f7-a0a6-4ca6-8208-9e6d4ba5f3e5",
       "name": "DB — Insert Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -510,7 +510,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7b18ae4a-bbca-4da5-b029-2e84c1f78302",
+      "id": "cb74d598-6c7e-4481-99be-b05d0532a201",
       "name": "Run — Parse Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -523,7 +523,7 @@
       }
     },
     {
-      "id": "4e9752bd-55f0-47b9-95fb-fac6b8e0a874",
+      "id": "47d12e00-ff8c-4fd6-ae41-039f1a55b36c",
       "name": "DB — Embed Load Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -548,7 +548,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7781e25e-6f52-4918-b78a-0628e3868e10",
+      "id": "7a4a5bec-7a6e-4d16-abac-2835b60262b2",
       "name": "Run — Embed Prepare",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -561,7 +561,7 @@
       }
     },
     {
-      "id": "56ce4579-0564-40d6-9ad0-2cad777602f7",
+      "id": "2f104a7c-dda9-4ebc-bcdb-26a368965a40",
       "name": "IF — Embed Can Call",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -578,7 +578,7 @@
           },
           "conditions": [
             {
-              "id": "f3804676-0014-4a76-a26b-4bf990321531",
+              "id": "72558945-0f88-42a2-b694-be132f437995",
               "leftValue": "={{ $json.embed_skip === false }}",
               "rightValue": "",
               "operator": {
@@ -593,7 +593,7 @@
       }
     },
     {
-      "id": "af6b64ca-bcc3-4c62-9d32-0c7394423563",
+      "id": "f3d149c1-3f14-4155-bec8-08424db23eb2",
       "name": "HTTP — Ollama Embeddings",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -616,7 +616,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "3f9aa56a-f322-4313-a3fd-72a786d93b6d",
+      "id": "b69c65fe-240e-4776-a9d8-7cb9ed449578",
       "name": "Run — Loop Chunk Embeddings",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -630,7 +630,7 @@
       }
     },
     {
-      "id": "8cc352d0-b846-4ac6-b475-5d36698f5f46",
+      "id": "f0125831-bbf6-498a-8f5f-fd84f43e6a80",
       "name": "Run — Embed Collect",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -643,7 +643,7 @@
       }
     },
     {
-      "id": "ea2ce545-4d6f-4b70-af1a-5d6c23aaa93d",
+      "id": "4a30c910-49d9-4136-afe4-506a254b1a82",
       "name": "DB — Save Embeddings",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -668,7 +668,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7bf77555-28fc-437a-bccf-81155729342b",
+      "id": "2d4dd214-a50c-4c77-8d87-d75657d58e7f",
       "name": "Run — Embed Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -681,7 +681,7 @@
       }
     },
     {
-      "id": "d96f5ec4-6549-475b-8eed-b95526aa03d6",
+      "id": "af00c708-f895-4e6a-8094-96fe9abcc2e9",
       "name": "DB — Gen Load Items",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -706,7 +706,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "48cf1515-f3ea-4a67-8916-16dda0d3187e",
+      "id": "108a4403-b374-4099-9d1e-65178a74787d",
       "name": "Run — Gen Plan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -719,7 +719,7 @@
       }
     },
     {
-      "id": "4e813074-88d2-4e40-818e-68468afdd4ed",
+      "id": "b066170d-5f74-4927-8a11-c69f1a9c5e74",
       "name": "IF — Gen Has Items",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -736,7 +736,7 @@
           },
           "conditions": [
             {
-              "id": "93a5c868-269a-4965-b62c-feb661c3798f",
+              "id": "507dd097-d586-44d2-86b7-7a7cf2c60f24",
               "leftValue": "={{ !!$json.item_id }}",
               "rightValue": "",
               "operator": {
@@ -751,7 +751,7 @@
       }
     },
     {
-      "id": "4d5eb359-bd39-44d4-9cd4-8207d1eb9b06",
+      "id": "16bf76db-d498-4726-926f-71347645ac9a",
       "name": "IF — Gen Use Embed",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -768,7 +768,7 @@
           },
           "conditions": [
             {
-              "id": "b38963c3-4ea0-4ad2-8e38-89ef3d774c80",
+              "id": "513bb69e-47c5-47a5-baeb-b9c23ad93b4c",
               "leftValue": "={{ $json.use_embed === true }}",
               "rightValue": "",
               "operator": {
@@ -783,7 +783,7 @@
       }
     },
     {
-      "id": "e91fb85e-fcdc-413b-a229-c181c279e839",
+      "id": "475fca46-90d3-4c9d-b0af-1564f8bac465",
       "name": "HTTP — Ollama Query Embedding",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -806,7 +806,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "3a442fb3-e010-4844-87ad-09877b500a80",
+      "id": "f4aae231-7de1-44bf-bcf3-85f1074d4491",
       "name": "Run — Loop Query Embeddings",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -820,7 +820,7 @@
       }
     },
     {
-      "id": "c1aa6d98-a3b9-4a9d-8c82-ee1da6cfc50c",
+      "id": "1565e16e-a476-4c99-b3af-53323dd92f7c",
       "name": "Run — Gen Attach Embedding",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -833,7 +833,7 @@
       }
     },
     {
-      "id": "ca9c6723-88be-4608-9ec6-572527efe5d7",
+      "id": "016ff6aa-e111-47af-926c-844f1b5861f9",
       "name": "DB — Gen Match Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -858,7 +858,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "e9e10901-2d30-4cf9-af2a-cca77a780774",
+      "id": "115c2a79-883b-4f78-bd5a-65c51bf1d1dd",
       "name": "Run — Gen Build Request",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -867,11 +867,11 @@
         660
       ],
       "parameters": {
-        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst plan = $('Run — Gen Attach Embedding').all().map((i) => i.json);\nconst SYSTEM = \"Ты помогаешь студентке готовиться к экзамену по психологии. Тебе дан один экзаменационный вопрос и фрагменты материалов курса (конспект лекций, глоссарий, дополнительные файлы).\\nПравила:\\n1. Эталон ответа строй ТОЛЬКО на фрагментах. Термины, определения, фамилии, даты и детали случаев бери только из них. Ничего не выдумывай и не дополняй от себя.\\n2. Если фрагментов нет или они не отвечают на вопрос, дай короткий общий ответ по психологии без ссылок на курс, не вводи терминов, которых нет в вопросе, и поставь \\\"grounded\\\": false. Если фрагменты отвечают — \\\"grounded\\\": true.\\n3. etalon — 2–5 предложений понятным языком. bullets — 2–6 коротких опорных пунктов эталона.\\n4. Вопрос с выбором ответа (mcq): один верный вариант (\\\"correct\\\") и ровно три правдоподобных неверных (\\\"wrong\\\"), примерно одной длины. Неверные — типичные ошибки или путаница с соседними понятиями из тех же фрагментов, не абсурд. why_wrong — по одному короткому пояснению на каждый неверный вариант, в том же порядке, что и wrong.\\n5. explanation_simple — простое объяснение верного ответа на бытовом примере, 1–3 предложения.\\n6. Если вопрос нельзя честно превратить в вопрос с выбором ответа (например, «перечислите», «сравните»), верни \\\"mcq\\\": null — вопрос пойдёт в режиме «своими словами». etalon и bullets обязательны всегда.\\nОтвет — только JSON без пояснений:\\n{\\\"grounded\\\": true, \\\"etalon\\\": \\\"...\\\", \\\"bullets\\\": [\\\"...\\\"], \\\"mcq\\\": {\\\"correct\\\": \\\"...\\\", \\\"wrong\\\": [\\\"...\\\", \\\"...\\\", \\\"...\\\"], \\\"why_wrong\\\": [\\\"...\\\", \\\"...\\\", \\\"...\\\"]}, \\\"explanation_simple\\\": \\\"...\\\"}\";\nconst parseJ = (v) => {\n  if (typeof v === 'string') {\n    try { return JSON.parse(v); } catch (_e) { return null; }\n  }\n  return v || null;\n};\nconst P = C.prices_usd_per_1m;\nconst cpt = C.chars_per_token || 2;\nlet projected = 0;\nconst out = plan.map((p, idx) => {\n  const m = (items[idx] && items[idx].json) || {};\n  const chunks = (m.error === undefined ? parseJ(m.chunks) || [] : []).slice(0, C.top_k);\n  const top = chunks.length ? Number(chunks[0].score) : 0;\n  const thr = p.query_embedded ? C.strong_cosine : C.strong_ts_rank;\n  const coverage = chunks.length && top >= thr ? 'strong' : 'weak';\n  const user =\n    'ВОПРОС\\n' + String(p.question_text) + '\\n\\nФРАГМЕНТЫ МАТЕРИАЛОВ\\n' +\n    (chunks.length ? chunks.map((c, i) => '[' + (i + 1) + '] ' + c.text).join('\\n\\n') : 'Фрагментов нет.');\n  const estIn = Math.ceil((SYSTEM.length + user.length) / cpt);\n  projected += (estIn * P.miss + C.est_output_tokens_item * P.out) / 1e6;\n  return {\n    item_id: p.item_id,\n    ordinal: p.ordinal,\n    coverage,\n    spent_set_usd: p.spent_set_usd,\n    spent_month_usd: p.spent_month_usd,\n    request_body: {\n      model: C.llm_model,\n      messages: [\n        { role: 'system', content: SYSTEM },\n        { role: 'user', content: user },\n      ],\n      thinking: C.thinking,\n      max_tokens: C.max_output_tokens_item,\n      temperature: C.temperature,\n      response_format: { type: 'json_object' },\n      stream: false,\n    },\n  };\n});\n// Pre-flight gate (nothing is spent when it fails): per-set cap and the monthly stop.\nconst spentSet = out.length ? out[0].spent_set_usd : 0;\nconst spentMonth = out.length ? out[0].spent_month_usd : 0;\nif (spentSet + projected > C.set_cap_usd) {\n  return [{ json: { gate_fail: 'set_cap', projected_usd: Number(projected.toFixed(5)) } }];\n}\nif (spentMonth + projected >= C.monthly_budget_usd * C.stop_ratio) {\n  return [{ json: { gate_fail: 'budget_stop', projected_usd: Number(projected.toFixed(5)) } }];\n}\nreturn out.map((o) => ({ json: { ...o, projected_total_usd: Number(projected.toFixed(5)) } }));"
+        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst plan = $('Run — Gen Attach Embedding').all().map((i) => i.json);\nconst SYSTEM = \"Ты помогаешь студентке готовиться к экзамену по психологии. Тебе дан один экзаменационный вопрос и фрагменты материалов курса (конспект лекций, глоссарий, дополнительные файлы).\\nПравила:\\n1. Эталон ответа строй ТОЛЬКО на фрагментах. Термины, определения, фамилии, даты и детали случаев бери только из них. Ничего не выдумывай и не дополняй от себя.\\n2. Если фрагментов нет или они не отвечают на вопрос, дай короткий общий ответ по психологии без ссылок на курс, не вводи терминов, которых нет в вопросе, и поставь \\\"grounded\\\": false. Если фрагменты отвечают — \\\"grounded\\\": true.\\n3. etalon — 2–5 предложений понятным языком. bullets — 2–6 коротких опорных пунктов эталона.\\n4. Вопрос с выбором ответа (mcq): один верный вариант (\\\"correct\\\") и ровно три неверных (\\\"wrong\\\"), примерно одной длины и одной формы. Неверные — типичная путаница с соседними понятиями из тех же фрагментов, не абсурд, но по фрагментам они точно НЕ верны для этого вопроса (ни один неверный вариант не должен быть правдой). why_wrong — по одному короткому пояснению на каждый неверный вариант, в том же порядке, что и wrong.\\n4a. Вопрос часто задан как заголовок темы. Прочти его как вопрос и проверь: верный вариант отвечает именно на то, о чём спрашивается, с той же полярностью. Если вопрос про нарушения, ошибки, негативные или неблагоприятные явления, верный вариант должен описывать именно их, а не нормальный или положительный случай. Не делай верным вариантом противоположное тому, о чём спрашивают.\\n4b. Варианты вида «X — Y» собирай только из пар, которые прямо есть во фрагментах. Не придумывай ложные пары и не склеивай термин с чужим определением в верном варианте. Если вопрос допускает несколько верных вариантов или фрагменты не дают однозначного ответа, верни \\\"mcq\\\": null.\\n4c. Не используй слова-подсказки («только», «исключительно», «всегда», «никогда», «единственный», «полностью») в неверных вариантах, если их нет в верном. Не пиши «все перечисленные» и «ничего из перечисленного».\\n4d. Перед ответом проверь себя и заполни \\\"check\\\": key_matches_question (верный вариант отвечает на вопрос с той же полярностью), one_correct (верный вариант ровно один), pairs_supported (все пары и утверждения верного варианта есть во фрагментах). Если хоть одно false — верни \\\"mcq\\\": null.\\n5. explanation_simple — простое объяснение верного ответа на бытовом примере, 1–3 предложения.\\n6. Если вопрос нельзя честно превратить в вопрос с выбором ответа (например, «перечислите», «сравните»), верни \\\"mcq\\\": null — вопрос пойдёт в режиме «своими словами». etalon и bullets обязательны всегда.\\nОтвет — только JSON без пояснений:\\n{\\\"grounded\\\": true, \\\"etalon\\\": \\\"...\\\", \\\"bullets\\\": [\\\"...\\\"], \\\"mcq\\\": {\\\"correct\\\": \\\"...\\\", \\\"wrong\\\": [\\\"...\\\", \\\"...\\\", \\\"...\\\"], \\\"why_wrong\\\": [\\\"...\\\", \\\"...\\\", \\\"...\\\"], \\\"check\\\": {\\\"key_matches_question\\\": true, \\\"one_correct\\\": true, \\\"pairs_supported\\\": true}}, \\\"explanation_simple\\\": \\\"...\\\"}\";\nconst parseJ = (v) => {\n  if (typeof v === 'string') {\n    try { return JSON.parse(v); } catch (_e) { return null; }\n  }\n  return v || null;\n};\nconst P = C.prices_usd_per_1m;\nconst cpt = C.chars_per_token || 2;\nlet projected = 0;\nconst out = plan.map((p, idx) => {\n  const m = (items[idx] && items[idx].json) || {};\n  const chunks = (m.error === undefined ? parseJ(m.chunks) || [] : []).slice(0, C.top_k);\n  const top = chunks.length ? Number(chunks[0].score) : 0;\n  const thr = p.query_embedded ? C.strong_cosine : C.strong_ts_rank;\n  const coverage = chunks.length && top >= thr ? 'strong' : 'weak';\n  const user =\n    'ВОПРОС\\n' + String(p.question_text) + '\\n\\nФРАГМЕНТЫ МАТЕРИАЛОВ\\n' +\n    (chunks.length ? chunks.map((c, i) => '[' + (i + 1) + '] ' + c.text).join('\\n\\n') : 'Фрагментов нет.');\n  const estIn = Math.ceil((SYSTEM.length + user.length) / cpt);\n  projected += (estIn * P.miss + C.est_output_tokens_item * P.out) / 1e6;\n  return {\n    item_id: p.item_id,\n    ordinal: p.ordinal,\n    coverage,\n    spent_set_usd: p.spent_set_usd,\n    spent_month_usd: p.spent_month_usd,\n    request_body: {\n      model: C.llm_model,\n      messages: [\n        { role: 'system', content: SYSTEM },\n        { role: 'user', content: user },\n      ],\n      thinking: C.thinking,\n      max_tokens: C.max_output_tokens_item,\n      temperature: C.temperature,\n      response_format: { type: 'json_object' },\n      stream: false,\n    },\n  };\n});\n// Pre-flight gate (nothing is spent when it fails): per-set cap and the monthly stop.\nconst spentSet = out.length ? out[0].spent_set_usd : 0;\nconst spentMonth = out.length ? out[0].spent_month_usd : 0;\nif (spentSet + projected > C.set_cap_usd) {\n  return [{ json: { gate_fail: 'set_cap', projected_usd: Number(projected.toFixed(5)) } }];\n}\nif (spentMonth + projected >= C.monthly_budget_usd * C.stop_ratio) {\n  return [{ json: { gate_fail: 'budget_stop', projected_usd: Number(projected.toFixed(5)) } }];\n}\nreturn out.map((o) => ({ json: { ...o, projected_total_usd: Number(projected.toFixed(5)) } }));"
       }
     },
     {
-      "id": "3d2656f0-cddf-4c2f-bc5a-95add8025d31",
+      "id": "e1daf813-6ca7-475c-892a-d33f1854752a",
       "name": "IF — Gen Gate OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -888,7 +888,7 @@
           },
           "conditions": [
             {
-              "id": "ffc4c9c2-559c-4ac0-bc4f-8976abc9d185",
+              "id": "8ade3e90-e991-4db7-b008-51925d390739",
               "leftValue": "={{ !$json.gate_fail }}",
               "rightValue": "",
               "operator": {
@@ -903,7 +903,7 @@
       }
     },
     {
-      "id": "20d909a2-7a18-45b5-9cc2-a373c129332e",
+      "id": "70c1565e-68d3-4009-965e-3ca4eace5b5b",
       "name": "HTTP — DeepSeek Generate",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -933,7 +933,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "f9854fbe-5bf2-4dcf-ad13-ed039e414b28",
+      "id": "c85c570c-3f55-4ccf-b641-c8654745e059",
       "name": "Run — Gen Parse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -942,11 +942,11 @@
         600
       ],
       "parameters": {
-        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst job = $('DB — Claim Job').first().json;\nconst plan = $('Run — Gen Build Request').all().map((i) => i.json);\nfunction parseDeepSeek(resp, C) {\n  const r = resp || {};\n  const choice = (r.choices && r.choices[0]) || {};\n  const content = String((choice.message && choice.message.content) || '');\n  const u = r.usage || {};\n  const hit = Number(u.prompt_cache_hit_tokens != null\n    ? u.prompt_cache_hit_tokens\n    : ((u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0)) || 0;\n  let miss = u.prompt_cache_miss_tokens != null ? Number(u.prompt_cache_miss_tokens) : null;\n  const promptTokens = Number(u.prompt_tokens != null ? u.prompt_tokens : ((miss || 0) + hit)) || 0;\n  if (miss == null || !Number.isFinite(miss)) miss = Math.max(promptTokens - hit, 0);\n  const completion = Number(u.completion_tokens) || 0;\n  const P = C.prices_usd_per_1m;\n  const cost = (miss * P.miss + hit * P.hit + completion * P.out) / 1e6;\n  return {\n    content,\n    finish_reason: choice.finish_reason || null,\n    usage: {\n      model: r.model || C.llm_model,\n      prompt_tokens: promptTokens,\n      completion_tokens: completion,\n      prompt_cache_hit_tokens: hit,\n      cost_usd: Number(cost.toFixed(6)),\n    },\n  };\n}\nfunction parseJsonLoose(text) {\n  let s = String(text || '').trim();\n  const fence = /^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i.exec(s);\n  if (fence) s = fence[1];\n  try {\n    return JSON.parse(s);\n  } catch (_e) {\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) {\n      try {\n        return JSON.parse(s.slice(a, b + 1));\n      } catch (_e2) {\n        return null;\n      }\n    }\n    return null;\n  }\n}\nconst clean = (v, max) => String(v == null ? '' : v).replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+/g, ' ').replace(/[ \\t]+/g, ' ').trim().slice(0, max);\nconst hash = (s) => {\n  let h = 5381;\n  for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;\n  return h;\n};\nconst LETTERS = ['A', 'B', 'C', 'D'];\nreturn plan.map((p, idx) => {\n  const j = (items[idx] && items[idx].json) || {};\n  const res = { item_id: p.item_id, exam_set_id: job.exam_set_id, ok: false, fields_json: '{}', has_usage: false };\n  if (j.error !== undefined || !Array.isArray(j.choices)) return { json: { ...res, err: 'llm_call_failed' } };\n  const parsed = parseDeepSeek(j, C);\n  const u = parsed.usage;\n  const usage = {\n    exam_set_id: job.exam_set_id,\n    workflow_name: C.workflow_name,\n    workflow_version: C.workflow_version,\n    prompt_version: C.prompt_versions.generate,\n    step: 'exam_generate',\n    ...u,\n  };\n  const obj = parseJsonLoose(parsed.content);\n  const etalon = obj ? clean(obj.etalon, 1500) : '';\n  if (!obj || etalon.length < 10) return { json: { ...res, usage_row: usage, has_usage: true, err: 'llm_bad_output' } };\n  const bullets = (Array.isArray(obj.bullets) ? obj.bullets : []).map((b) => clean(b, 300)).filter(Boolean).slice(0, 8);\n  const fields = {\n    etalon,\n    bullets,\n    explanation_simple: clean(obj.explanation_simple, 800) || null,\n    coverage: obj.grounded === false ? 'weak' : p.coverage,\n    choice_a: null, choice_b: null, choice_c: null, choice_d: null, answer_key: null, why_wrong: null,\n  };\n  const m = obj.mcq;\n  if (m && typeof m === 'object') {\n    const correct = clean(m.correct, 400);\n    const wrong = (Array.isArray(m.wrong) ? m.wrong : []).map((w) => clean(w, 400));\n    const why = Array.isArray(m.why_wrong) ? m.why_wrong.map((w) => clean(w, 300)) : [];\n    const distinct = new Set([correct.toLowerCase(), ...wrong.map((w) => w.toLowerCase())]).size === 4;\n    if (correct && wrong.length === 3 && wrong.every(Boolean) && distinct) {\n      // deterministic position of the right answer (the model tends to favour B/C)\n      const pos = hash(String(p.item_id)) % 4;\n      const slots = {};\n      const wrongWhy = {};\n      let w = 0;\n      LETTERS.forEach((L, i) => {\n        if (i === pos) slots[L] = correct;\n        else {\n          slots[L] = wrong[w];\n          if (why[w]) wrongWhy[L] = why[w];\n          w += 1;\n        }\n      });\n      fields.choice_a = slots.A; fields.choice_b = slots.B; fields.choice_c = slots.C; fields.choice_d = slots.D;\n      fields.answer_key = LETTERS[pos];\n      fields.why_wrong = Object.keys(wrongWhy).length ? wrongWhy : null;\n    }\n  }\n  return { json: { ...res, ok: true, fields_json: JSON.stringify(fields), usage_row: usage, has_usage: true } };\n});"
+        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst job = $('DB — Claim Job').first().json;\nconst plan = $('Run — Gen Build Request').all().map((i) => i.json);\nfunction parseDeepSeek(resp, C) {\n  const r = resp || {};\n  const choice = (r.choices && r.choices[0]) || {};\n  const content = String((choice.message && choice.message.content) || '');\n  const u = r.usage || {};\n  const hit = Number(u.prompt_cache_hit_tokens != null\n    ? u.prompt_cache_hit_tokens\n    : ((u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0)) || 0;\n  let miss = u.prompt_cache_miss_tokens != null ? Number(u.prompt_cache_miss_tokens) : null;\n  const promptTokens = Number(u.prompt_tokens != null ? u.prompt_tokens : ((miss || 0) + hit)) || 0;\n  if (miss == null || !Number.isFinite(miss)) miss = Math.max(promptTokens - hit, 0);\n  const completion = Number(u.completion_tokens) || 0;\n  const P = C.prices_usd_per_1m;\n  const cost = (miss * P.miss + hit * P.hit + completion * P.out) / 1e6;\n  return {\n    content,\n    finish_reason: choice.finish_reason || null,\n    usage: {\n      model: r.model || C.llm_model,\n      prompt_tokens: promptTokens,\n      completion_tokens: completion,\n      prompt_cache_hit_tokens: hit,\n      cost_usd: Number(cost.toFixed(6)),\n    },\n  };\n}\nfunction parseJsonLoose(text) {\n  let s = String(text || '').trim();\n  const fence = /^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i.exec(s);\n  if (fence) s = fence[1];\n  try {\n    return JSON.parse(s);\n  } catch (_e) {\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) {\n      try {\n        return JSON.parse(s.slice(a, b + 1));\n      } catch (_e2) {\n        return null;\n      }\n    }\n    return null;\n  }\n}\nconst clean = (v, max) => String(v == null ? '' : v).replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+/g, ' ').replace(/[ \\t]+/g, ' ').trim().slice(0, max);\nconst hash = (s) => {\n  let h = 5381;\n  for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;\n  return h;\n};\nconst LETTERS = ['A', 'B', 'C', 'D'];\nreturn plan.map((p, idx) => {\n  const j = (items[idx] && items[idx].json) || {};\n  const res = { item_id: p.item_id, exam_set_id: job.exam_set_id, ok: false, fields_json: '{}', has_usage: false };\n  if (j.error !== undefined || !Array.isArray(j.choices)) return { json: { ...res, err: 'llm_call_failed' } };\n  const parsed = parseDeepSeek(j, C);\n  const u = parsed.usage;\n  const usage = {\n    exam_set_id: job.exam_set_id,\n    workflow_name: C.workflow_name,\n    workflow_version: C.workflow_version,\n    prompt_version: C.prompt_versions.generate,\n    step: 'exam_generate',\n    ...u,\n  };\n  const obj = parseJsonLoose(parsed.content);\n  const etalon = obj ? clean(obj.etalon, 1500) : '';\n  if (!obj || etalon.length < 10) return { json: { ...res, usage_row: usage, has_usage: true, err: 'llm_bad_output' } };\n  const bullets = (Array.isArray(obj.bullets) ? obj.bullets : []).map((b) => clean(b, 300)).filter(Boolean).slice(0, 8);\n  const fields = {\n    etalon,\n    bullets,\n    explanation_simple: clean(obj.explanation_simple, 800) || null,\n    coverage: obj.grounded === false ? 'weak' : p.coverage,\n    choice_a: null, choice_b: null, choice_c: null, choice_d: null, answer_key: null, why_wrong: null,\n  };\n  const m = obj.mcq;\n  if (m && typeof m === 'object') {\n    const correct = clean(m.correct, 400);\n    const wrong = (Array.isArray(m.wrong) ? m.wrong : []).map((w) => clean(w, 400));\n    const why = Array.isArray(m.why_wrong) ? m.why_wrong.map((w) => clean(w, 300)) : [];\n    const distinct = new Set([correct.toLowerCase(), ...wrong.map((w) => w.toLowerCase())]).size === 4;\n    // Self-check from the model: an explicit false drops the MCQ (the item is trained in own-words mode).\n    const chk = m.check && typeof m.check === 'object' ? m.check : null;\n    const selfCheckFailed = !!chk && [chk.key_matches_question, chk.one_correct, chk.pairs_supported].some((v) => v === false);\n    // Tell-tale absolutes only in the wrong options give the answer away.\n    const ABS = /(^|[^а-яё])(только|исключительно|всегда|никогда|единственн\\S*|полностью)([^а-яё]|$)/i;\n    const absGiveaway = !ABS.test(correct) && wrong.filter((w) => ABS.test(w)).length >= 2;\n    const vague = [correct, ...wrong].some((o) => /^(все|ничего)\\s+(из\\s+)?перечисленн/i.test(o));\n    if (correct && wrong.length === 3 && wrong.every(Boolean) && distinct && !selfCheckFailed && !absGiveaway && !vague) {\n      // deterministic position of the right answer (the model tends to favour B/C)\n      const pos = hash(String(p.item_id)) % 4;\n      const slots = {};\n      const wrongWhy = {};\n      let w = 0;\n      LETTERS.forEach((L, i) => {\n        if (i === pos) slots[L] = correct;\n        else {\n          slots[L] = wrong[w];\n          if (why[w]) wrongWhy[L] = why[w];\n          w += 1;\n        }\n      });\n      fields.choice_a = slots.A; fields.choice_b = slots.B; fields.choice_c = slots.C; fields.choice_d = slots.D;\n      fields.answer_key = LETTERS[pos];\n      fields.why_wrong = Object.keys(wrongWhy).length ? wrongWhy : null;\n    }\n  }\n  return { json: { ...res, ok: true, fields_json: JSON.stringify(fields), usage_row: usage, has_usage: true } };\n});"
       }
     },
     {
-      "id": "421ccd87-2c32-4af1-b36a-298a163fda8d",
+      "id": "be6acc0d-4fe2-469f-b124-1500c1bc455e",
       "name": "DB — Gen Save Item",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -971,7 +971,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "8c3e57fd-2a66-425a-b80b-55a64ad9558b",
+      "id": "539dcb6e-f9b0-4cbc-9deb-6935bba2341f",
       "name": "Run — Gen Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -984,7 +984,7 @@
       }
     },
     {
-      "id": "158b6d7d-5d77-441a-bec8-bb371ef9a691",
+      "id": "bb6bb05b-e3d1-42d2-8ea2-f5d1f8c74cc8",
       "name": "Run — Unknown Step",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -997,7 +997,7 @@
       }
     },
     {
-      "id": "1cf35587-111f-4d5c-805c-975ee7f62749",
+      "id": "8a9158bc-da6a-4943-a599-16ee5c0d387d",
       "name": "IF — Job OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1014,7 +1014,7 @@
           },
           "conditions": [
             {
-              "id": "19736c2f-952b-4db4-ab1c-1cb81b04597e",
+              "id": "5ccbf84f-15ac-4b55-85e2-47ecb69cc412",
               "leftValue": "={{ $json.ok === true }}",
               "rightValue": "",
               "operator": {
@@ -1029,7 +1029,7 @@
       }
     },
     {
-      "id": "2317e25f-6d02-4769-8b0f-cf020195e431",
+      "id": "4b7dfd20-ae7e-4ee1-8cb9-636a3f9486cf",
       "name": "DB — Job Done",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1054,7 +1054,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "8f14b4fe-fac0-4640-9e37-bebc375994f0",
+      "id": "a099321f-9b1c-4082-b185-9528a4ef1685",
       "name": "DB — Job Fail",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1079,7 +1079,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "5beb14bf-466a-4a2b-8a1d-99b4ce687c54",
+      "id": "8720d1e1-492c-4720-afd8-dd631c1a6a4a",
       "name": "DB — Expire Stale Jobs",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1102,7 +1102,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "504f3a53-80e7-4c32-bbb8-1d963a39f56f",
+      "id": "b89ee0d0-f465-4562-8891-041581733e77",
       "name": "DB — Finalize Sets",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1125,7 +1125,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7796dda2-d908-4df6-839e-90aae752b6c9",
+      "id": "d45ad15d-c115-45ae-8feb-7b3d574fef4f",
       "name": "DB — Fail Sets",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1148,7 +1148,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7dff9895-6b4b-4cf6-b402-3671f1654ce6",
+      "id": "4dde27ab-5524-4002-9939-f6699982c0aa",
       "name": "Load — Exam Outbox Queued",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1170,7 +1170,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "cc0b1270-4f44-4334-a879-906d37efa629",
+      "id": "bbaa1b88-7e8d-4033-9267-d3fa9b7c5fd8",
       "name": "Run — Render Notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1183,7 +1183,7 @@
       }
     },
     {
-      "id": "c20f6253-f0ac-4293-a93e-5825f0fb7d7b",
+      "id": "c6fa6ab8-7d0c-4232-ab0e-024e823890d8",
       "name": "IF — Is Skip",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1200,7 +1200,7 @@
           },
           "conditions": [
             {
-              "id": "f69b213f-67b4-4763-8d5b-5ba1cc280f73",
+              "id": "61416eff-4f0f-4126-ab65-9c247783e991",
               "leftValue": "={{ $json.skip === true }}",
               "rightValue": "",
               "operator": {
@@ -1215,7 +1215,7 @@
       }
     },
     {
-      "id": "92fac681-35cc-41b5-9a77-b30b955b54f4",
+      "id": "36472f47-72ea-4433-9eb9-e4799b66ee40",
       "name": "IF — Render OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1232,7 +1232,7 @@
           },
           "conditions": [
             {
-              "id": "6e9117ed-daf1-4e2b-9a6b-80079fab419e",
+              "id": "573ea13c-4859-48db-9211-6411b1dddb4e",
               "leftValue": "={{ !$json.render_error }}",
               "rightValue": "",
               "operator": {
@@ -1247,7 +1247,7 @@
       }
     },
     {
-      "id": "83a6e3ce-a60d-44b2-9696-54e51b86018f",
+      "id": "cb4d4a53-cb18-4b74-80f6-feb00b763e17",
       "name": "Out — Telegram Send",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1275,7 +1275,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "375f611f-7a53-482c-b6ae-d1a60102c70e",
+      "id": "9e3083c2-41ca-4690-bcfa-b6a3e2a2ede9",
       "name": "IF — Sent OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1292,7 +1292,7 @@
           },
           "conditions": [
             {
-              "id": "5b3a7ee7-5e9d-4134-9f39-d1d34daad93c",
+              "id": "6dc01981-187a-407a-9760-f20865a198ac",
               "leftValue": "={{ !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -1307,7 +1307,7 @@
       }
     },
     {
-      "id": "79512911-040c-4666-92f1-4b13e62234bf",
+      "id": "b99dc9a7-e819-45da-84f7-ebfaee9c4d1a",
       "name": "DB — Mark Sent",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1331,7 +1331,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b6d51a7a-75dd-472e-911e-467ca9695339",
+      "id": "86c83e4f-75e2-40b4-816d-83f45f90852f",
       "name": "DB — Mark Skipped",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1355,7 +1355,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "6846c67d-64db-4117-9e84-6b89e9ff2250",
+      "id": "d59e8607-6412-49e3-b455-f293aa77456f",
       "name": "DB — Mark Failed",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,

@@ -71,3 +71,88 @@ test('psy_12: busy whisper holds parse as well as embed', () => {
   const flags = nodeByName(wf, 'Run — Health Flags');
   assert.match(flags.parameters.jsCode, /skip_embed: busy/);
 });
+
+// ---- exam generation: prompt rules and the MCQ guards (synthetic data only) ----
+
+function runGenParse(llmContent, plan) {
+  const wf = loadWf();
+  const code = nodeByName(wf, 'Run — Gen Parse').parameters.jsCode;
+  const C = {
+    workflow_name: 't', workflow_version: 'v', llm_model: 'm',
+    prices_usd_per_1m: { miss: 0.3, hit: 0.006, out: 1.2 },
+    prompt_versions: { generate: 'exam_gen_v2' },
+  };
+  const item = { item_id: 'it-1', coverage: 'strong', ...plan };
+  const resp = { model: 'm', choices: [{ message: { content: JSON.stringify(llmContent) } }], usage: { prompt_tokens: 100, completion_tokens: 50 } };
+  const nodes = {
+    'Run — Init': { constants: C },
+    'DB — Claim Job': { exam_set_id: 'set-1' },
+  };
+  const dollar = (name) => {
+    if (name === 'Run — Gen Build Request') return { all: () => [{ json: item }] };
+    if (name in nodes) return { first: () => ({ json: nodes[name] }) };
+    throw new Error(`no data for ${name}`);
+  };
+  const fn = new Function('$', 'items', code);
+  const out = fn(dollar, [{ json: resp }]).map((x) => x.json);
+  return JSON.parse(out[0].fields_json);
+}
+
+const BASE = {
+  grounded: true,
+  etalon: 'Фоо — условное понятие для проверки разбора.',
+  bullets: ['пункт'],
+  explanation_simple: 'Пример.',
+};
+const mcq = (extra) => ({
+  correct: 'Фоо — это условное понятие',
+  wrong: ['Бар — это условное понятие', 'Баз — это условное понятие', 'Квукс — это условное понятие'],
+  why_wrong: ['а', 'б', 'в'],
+  ...extra,
+});
+
+test('psy_12 generation prompt: polarity, supported pairs, no tell-tale words, self-check; version bumped', () => {
+  const wf = loadWf();
+  const code = nodeByName(wf, 'Run — Gen Build Request').parameters.jsCode;
+  assert.match(code, /полярностью/);
+  assert.match(code, /нормальный или положительный случай/);
+  assert.match(code, /пар, которые прямо есть во фрагментах/);
+  assert.match(code, /«только», «исключительно»/);
+  assert.match(code, /key_matches_question/);
+  assert.match(code, /one_correct/);
+  assert.match(code, /pairs_supported/);
+  assert.match(nodeByName(wf, 'Run — Init').parameters.jsCode, /generate: 'exam_gen_v2'/);
+});
+
+test('psy_12 Gen Parse: a clean MCQ is kept, answer slot is deterministic', () => {
+  const f = runGenParse({ ...BASE, mcq: mcq({ check: { key_matches_question: true, one_correct: true, pairs_supported: true } }) });
+  assert.ok(f.answer_key);
+  assert.equal(f['choice_' + f.answer_key.toLowerCase()], 'Фоо — это условное понятие');
+});
+
+test('psy_12 Gen Parse: self-check false → no MCQ (own-words mode), etalon kept', () => {
+  for (const k of ['key_matches_question', 'one_correct', 'pairs_supported']) {
+    const f = runGenParse({ ...BASE, mcq: mcq({ check: { key_matches_question: true, one_correct: true, pairs_supported: true, [k]: false } }) });
+    assert.equal(f.answer_key, null, k);
+    assert.equal(f.choice_a, null, k);
+    assert.match(f.etalon, /Фоо/);
+  }
+});
+
+test('psy_12 Gen Parse: absolutes only in wrong options, or «все перечисленные», drop the MCQ', () => {
+  const abs = runGenParse({
+    ...BASE,
+    mcq: mcq({ wrong: ['Бар — только условное понятие', 'Баз — исключительно условное понятие', 'Квукс — условное понятие'] }),
+  });
+  assert.equal(abs.answer_key, null);
+  const all = runGenParse({ ...BASE, mcq: mcq({ wrong: ['Бар', 'Баз', 'Все перечисленное верно'] }) });
+  assert.equal(all.answer_key, null);
+  // the word is fine when the correct option has it too
+  const both = runGenParse({
+    ...BASE,
+    mcq: mcq({ correct: 'Фоо — только условное понятие', wrong: ['Бар — только условное понятие', 'Баз — исключительно условное понятие', 'Квукс'] }),
+  });
+  assert.ok(both.answer_key);
+  // a missing check is accepted (older outputs)
+  assert.ok(runGenParse({ ...BASE, mcq: mcq() }).answer_key);
+});
