@@ -18,7 +18,11 @@
  * `state === null` means "delete the session row" (finished / stopped).
  *
  * Modes: `choose` (A-D) and `own_words` (free recall -> etalon -> self rating 1-4). A question
- * without a valid A-D block is shown as own_words even in `choose` mode.
+ * without a valid A-D block is shown as own_words even in `choose` mode. Any free text while a
+ * question is on screen (including in `choose` mode, even a single letter A–D / А–Г) is accepted
+ * as an own-words answer; A–D choices stay on the inline buttons. Session mode is unchanged,
+ * so the next MCQ still shows A–D unless the user switched mode. Own-words questions have no
+ * inline keyboard (old `exam:mode:choose` taps still switch back).
  *
  * FSRS: no require() of fsrs/fsrs.js (n8n embeds it as the global `fsrs`). The reducer produces
  * `reviewRow` (matches psy.reviews: rating, correct, chosen_choice, channel) and, when the caller
@@ -96,7 +100,7 @@ const T = Object.freeze({
   staleButton: 'Эта кнопка устарела — отвечайте на последний вопрос.',
   sessionExpired: 'Время тренировки вышло. Чтобы начать заново, нажмите «Экзамен» внизу.',
   unknownCommand: 'Во время тренировки остановить её можно кнопкой «Стоп» внизу.',
-  useButtons: 'Выберите вариант кнопками A–D под вопросом или переключитесь на ответ своими словами.',
+  useButtons: 'Выберите вариант кнопками A–D под вопросом или напишите ответ своими словами.',
   rateFirst: 'Оцените, как удалось вспомнить, кнопками 1–4 под эталоном.',
   nextFirst: 'Нажмите «Дальше», чтобы перейти к следующему вопросу.',
   needOwnMode: 'Этот вопрос в режиме «своими словами»: напишите ответ сообщением.',
@@ -253,7 +257,9 @@ function bump(state, patch, ctx, eventId) {
 
 function modeButton(state, item) {
   if (effectiveMode(state, item) === MODES.CHOOSE) return { id: BTN.MODE_OWN, label: 'Ответить своими словами' };
-  return hasMcq(item) ? { id: BTN.MODE_CHOOSE, label: 'Выбрать ответ' } : null;
+  // Own-words questions have no inline keyboard. `exam:mode:choose` stays in parseSessionButton
+  // so a tap on an old «Выбрать ответ» message still switches back.
+  return null;
 }
 
 function questionMessage(state) {
@@ -284,7 +290,7 @@ function questionMessage(state) {
   const lines = [head, '', item.question, ''];
   if (state.mode === MODES.CHOOSE) lines.push(T.noMcq);
   lines.push('Ответьте своими словами сообщением (можно коротко). Любой текст откроет эталон — например, «не помню».');
-  return mk(to, lines.join('\n'), { buttons: mb ? [[mb]] : [], expect: 'text' });
+  return mk(to, lines.join('\n'), { buttons: [], expect: 'text' });
 }
 
 function ratingRows(index) {
@@ -548,7 +554,9 @@ function applyChoice(state, choice, ctx = {}) {
 }
 
 /**
- * own_words: any text opens the etalon; the card is rated afterwards (applySelfRating).
+ * Any free text while a question is shown opens the etalon (same path as own_words,
+ * including when the item is currently an A–D question). The card is rated afterwards
+ * (applySelfRating). Session `mode` is not changed. A single letter is not treated as a choice.
  * @param {object} state
  * @param {string} text
  * @param {{now?: *, event_id?: string}} [ctx]
@@ -557,7 +565,6 @@ function submitOwnWords(state, text, ctx = {}) {
   if (!state) return out(null, []);
   if (state.phase !== 'question') return noop(state);
   const item = currentItem(state);
-  if (effectiveMode(state, item) !== MODES.OWN) return out(state, [mk(state.to, T.useButtons)]);
   const answer = clean(text, 1500);
   if (!answer) return out(state, [mk(state.to, T.emptyAnswer)]);
   const next = bump(state, { phase: 'etalon', own_answer: answer, check_requested: false }, ctx, ctx.event_id);

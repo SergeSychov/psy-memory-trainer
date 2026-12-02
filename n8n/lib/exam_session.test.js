@@ -125,13 +125,15 @@ test('startSession without usable items / without `to`', () => {
   assert.throws(() => startSession({ items: ITEMS }), TypeError);
 });
 
-test('startSession (own_words): prompt with free-text hint, expect text', () => {
+test('startSession (own_words): prompt with free-text hint, expect text, no inline keyboard', () => {
   const r = start(MODES.OWN);
   const q = r.outgoing[1];
   assert.equal(q.expect, 'text');
   assert.match(q.text, /своими словами/);
   assert.match(q.text, /не помню/);
-  assert.deepEqual(allButtons({ outgoing: [q] }).map((b) => b.id), ['exam:mode:choose']);
+  assert.deepEqual(allButtons({ outgoing: [q] }).map((b) => b.id), []);
+  assert.ok(!(q.buttons && q.buttons.some((row) => row && row.length)));
+  assert.ok(!allButtons(r).some((b) => b.label === 'Выбрать ответ' || b.id === 'exam:mode:choose'));
   assertExamIds(r);
 });
 
@@ -251,6 +253,44 @@ test('goNext before answering is refused', () => {
   const r = goNext(s, c0);
   assert.equal(r.state.index, 0);
   assert.match(r.outgoing[0].text, /кнопками A–D/);
+  assert.match(r.outgoing[0].text, /напишите ответ своими словами/);
+});
+
+test('submitOwnWords on a choose-mode MCQ opens the etalon; next question stays A–D', () => {
+  const s = start(MODES.CHOOSE).state;
+  const empty = submitOwnWords(s, '  \u0007 ', c0);
+  assert.match(empty.outgoing[0].text, /Напишите ответ сообщением/);
+  assert.equal(empty.state.phase, 'question');
+  assert.equal(empty.reviewRow, null);
+
+  const r = submitOwnWords(s, 'Мой свободный ответ', c0);
+  assert.equal(r.state.phase, 'etalon');
+  assert.equal(r.state.mode, 'choose');
+  assert.equal(r.state.own_answer, 'Мой свободный ответ');
+  assert.match(r.outgoing[0].text, /Эталон:/);
+  assert.match(r.outgoing[0].text, /Ключевое:/);
+  assert.doesNotMatch(r.outgoing[0].text, /Верно|Неверно/);
+  assert.deepEqual(allButtons(r).map((b) => b.id), [
+    'exam:rate:1:0',
+    'exam:rate:2:0',
+    'exam:rate:3:0',
+    'exam:rate:4:0',
+    'exam:check:0',
+  ]);
+  assertExamIds(r);
+
+  const rated = applySelfRating(r.state, 3, c0);
+  assert.equal(rated.reviewRow.mode, 'own_words');
+  assert.equal(rated.reviewRow.rating, 3);
+  assert.equal(rated.reviewRow.chosen_choice, null);
+  assert.equal(rated.state.mode, 'choose');
+  assert.equal(rated.state.index, 1);
+  assert.equal(rated.state.stats.own_total, 1);
+  assert.equal(rated.state.stats.choose_total, 0);
+  assert.match(rated.outgoing[0].text, /Записано/);
+  assert.match(rated.outgoing[1].text, /Вопрос 2 из 3/);
+  assert.match(rated.outgoing[1].text, /A\. /);
+  assert.ok(allButtons(rated).some((b) => b.id === 'exam:ans:A:1'));
 });
 
 // ------------------------------------------------------------ own words
@@ -420,6 +460,8 @@ test('setMode: unanswered question is re-shown in the new mode; mid-feedback it 
   const own = setMode(s, MODES.OWN, c0);
   assert.equal(own.state.mode, 'own_words');
   assert.match(own.outgoing[0].text, /своими словами/);
+  assert.deepEqual(allButtons(own).map((b) => b.id), []);
+  assert.ok(!allButtons(own).some((b) => b.label === 'Выбрать ответ'));
   const back = setMode(own.state, MODES.CHOOSE, c0);
   assert.match(back.outgoing[0].text, /A\. /);
   assert.deepEqual(setMode(s, MODES.CHOOSE, c0).outgoing, []); // same mode
@@ -431,6 +473,7 @@ test('setMode: unanswered question is re-shown in the new mode; mid-feedback it 
   assert.match(mid.outgoing[0].text, /со следующего вопроса|Начиная со следующего/);
   const next = goNext(mid.state, c0);
   assert.match(next.outgoing[0].text, /Ответьте своими словами/);
+  assert.deepEqual(allButtons(next).map((b) => b.id), []);
 });
 
 test('stopSession: summary, state deleted, finish effect; nothing answered is said plainly', () => {
@@ -566,15 +609,36 @@ test('step: own_words via text + rating + check buttons, /stop command', () => {
   assert.equal(unk.state, r.state);
 });
 
-test('step: text in choose mode points at the buttons; mode buttons switch', () => {
+test('step: typed text in choose mode is an own-words answer; mode buttons still switch', () => {
   const s = start(MODES.CHOOSE).state;
   const t = step(s, text('B'), c0);
-  assert.match(t.outgoing[0].text, /кнопками A–D/);
+  assert.equal(t.state.phase, 'etalon');
+  assert.equal(t.state.own_answer, 'B');
+  assert.equal(t.state.mode, 'choose');
+  assert.match(t.outgoing[0].text, /Эталон:/);
+  assert.doesNotMatch(t.outgoing[0].text, /Верно|Неверно/);
   assert.equal(t.reviewRow, null);
+  assert.ok(allButtons(t).some((b) => b.id === 'exam:check:0'));
+  assert.ok(allButtons(t).some((b) => b.id === 'exam:rate:3:0'));
+
+  const cyr = step(s, text('Б'), c0);
+  assert.equal(cyr.state.phase, 'etalon');
+  assert.equal(cyr.state.own_answer, 'Б');
+  assert.doesNotMatch(cyr.outgoing[0].text, /Верно|Неверно/);
+
+  const copied = step(s, text('Верный вариант'), c0);
+  assert.equal(copied.state.phase, 'etalon');
+  assert.equal(copied.state.own_answer, 'Верный вариант');
+  assert.match(copied.outgoing[0].text, /Эталон:/);
+  assert.doesNotMatch(copied.outgoing[0].text, /Верно|Неверно/);
+
   const m = step(s, btn('exam:mode:own'), c0);
   assert.equal(m.state.mode, 'own_words');
+  assert.deepEqual(allButtons(m).map((b) => b.id), []);
+  // Old «Выбрать ответ» callback stays harmless and still switches back.
   const m2 = step(m.state, btn('exam:mode:choose'), c0);
   assert.equal(m2.state.mode, 'choose');
+  assert.match(m2.outgoing[0].text, /A\. /);
 });
 
 test('step: no session / expired / foreign button ids', () => {
@@ -610,7 +674,9 @@ test('state is JSON-serialisable (stored in the session row) and reducers do not
 test('inline keyboards have no «Стоп»; exam:stop callback still stops (old messages)', () => {
   const started = start(MODES.CHOOSE);
   assert.ok(!allButtons(started).some((b) => b.id === 'exam:stop' || b.label === 'Стоп'));
-  const typed = step(start(MODES.OWN).state, text('не помню'), c0);
+  const ownQ = start(MODES.OWN);
+  assert.ok(!allButtons(ownQ).some((b) => b.id === 'exam:mode:choose' || b.label === 'Выбрать ответ'));
+  const typed = step(ownQ.state, text('не помню'), c0);
   assert.ok(!allButtons(typed).some((b) => b.id === 'exam:stop' || b.label === 'Стоп'));
   const stopped = step(typed.state, btn('exam:stop'), c0);
   assert.equal(stopped.state, null);
