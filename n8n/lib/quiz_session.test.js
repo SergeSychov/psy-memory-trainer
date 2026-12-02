@@ -421,6 +421,16 @@ test('welcome/help have no slash-command list; mention buttons instead', () => {
   assert.match(welcomeText({ isNew: true }), /кнопк/i);
   assert.match(helpText({ ownsCourses: false }), /кнопк/i);
   assert.match(helpText({ ownsCourses: false }), /Старые команды тоже работают/);
+  for (const t of [
+    welcomeText({ isNew: true }),
+    welcomeText({ isNew: false, ownsCourses: false }),
+    welcomeText({ isNew: false, ownsCourses: true }),
+    welcomeText({ joinedCourse: true, courseTitle: 'Тест' }),
+    helpText({ ownsCourses: false }),
+    helpText({ ownsCourses: true }),
+  ]) {
+    assert.doesNotMatch(t, /стоп/i, t);
+  }
 });
 
 test('helpText mentions PDF/DOCX for lecture add (Disk link or message text; chat files off)', () => {
@@ -503,10 +513,10 @@ test('menu labels and menu:* callbacks map to commands; phrases stay text', () =
       MENU_LABELS.quiz,
       MENU_LABELS.exam,
       MENU_LABELS.new,
-      MENU_LABELS.stop,
       MENU_LABELS.help,
     ],
   );
+  assert.ok(!replyKb.keyboard.flat().some((b) => b.text === MENU_LABELS.stop));
 
   const inline = menuInlineKeyboard().inline_keyboard;
   assert.equal(inline.length, 3);
@@ -515,9 +525,9 @@ test('menu labels and menu:* callbacks map to commands; phrases stay text', () =
     menuCallbackData('quiz'),
     menuCallbackData('exam'),
     menuCallbackData('new'),
-    menuCallbackData('stop'),
     menuCallbackData('help'),
   ]);
+  assert.ok(!cbs.includes(menuCallbackData('stop')));
   for (const cb of cbs) {
     assert.ok(Buffer.byteLength(cb, 'utf8') <= 64);
   }

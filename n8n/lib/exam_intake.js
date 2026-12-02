@@ -144,6 +144,7 @@ const CREATE_FAIL_TEXTS = Object.freeze({
 
 const T = Object.freeze({
   pickCourse: 'Выберите курс, для которого нужен экзаменационный набор вопросов.',
+  modeOpen: 'Экзамен. «Стоп» внизу отменит подготовку.',
   noCoursesYet: 'У вас пока нет курсов. Сначала добавьте лекцию: нажмите «Добавить лекцию» внизу — после этого можно готовиться к экзамену.',
   offer: 'У вас есть готовые экзаменационные наборы. Выберите набор для тренировки или создайте новый.',
   offerNoNew: 'У вас есть готовые экзаменационные наборы. Выберите набор для тренировки. Новый набор создать пока нельзя: квота закончилась.',
@@ -429,12 +430,13 @@ function startExam(env) {
   if (!courses.length && !ready.length) return result(null, [mk(to, T.noCoursesYet)], effects);
 
   const base = { to, courses, ready_sets: ready, offset: 0, sources: [], pending: null };
+  const open = mk(to, T.modeOpen);
   if (ready.length) {
     const next = makeSession('pick_course', { ...base, offer: true }, event.event_id, now);
-    return result(next, [offerMessage(to, ready, 0, creatable && courses.length > 0)], effects);
+    return result(next, [open, offerMessage(to, ready, 0, creatable && courses.length > 0)], effects);
   }
   const next = makeSession('pick_course', { ...base, offer: false }, event.event_id, now);
-  return result(next, [pickCourseMessage(to, courses, 0)], effects);
+  return result(next, [open, pickCourseMessage(to, courses, 0)], effects);
 }
 
 function cancelFlow(env, { announce = true } = {}) {

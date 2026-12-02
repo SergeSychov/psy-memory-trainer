@@ -513,7 +513,7 @@ function mainReplyKeyboard() {
   return {
     keyboard: [
       [{ text: MENU_LABELS.quiz }, { text: MENU_LABELS.exam }],
-      [{ text: MENU_LABELS.new }, { text: MENU_LABELS.stop }],
+      [{ text: MENU_LABELS.new }],
       [{ text: MENU_LABELS.help }],
     ],
     resize_keyboard: true,
@@ -530,17 +530,14 @@ function modeReplyKeyboard() {
   };
 }
 
-/** Inline under /start and /help — same five actions, callback prefix menu: */
+/** Inline under /start and /help — same idle-menu actions (no Stop), callback prefix menu: */
 function menuInlineKeyboard() {
   return inlineKeyboardRows([
     [
       { text: MENU_LABELS.quiz, callback_data: menuCallbackData('quiz') },
       { text: MENU_LABELS.exam, callback_data: menuCallbackData('exam') },
     ],
-    [
-      { text: MENU_LABELS.new, callback_data: menuCallbackData('new') },
-      { text: MENU_LABELS.stop, callback_data: menuCallbackData('stop') },
-    ],
+    [{ text: MENU_LABELS.new, callback_data: menuCallbackData('new') }],
     [{ text: MENU_LABELS.help, callback_data: menuCallbackData('help') }],
   ]);
 }
@@ -570,10 +567,10 @@ function welcomeText({ isNew, joinedCourse, courseTitle, ownsCourses } = {}) {
     return `Вы подключены к курсу «${title}».\n\nДальше — кнопки внизу или «Справка».`;
   }
   if (isNew) {
-    return 'Добро пожаловать!\n\nУ вас своё пространство с бесплатной квотой на лекции.\nКнопки внизу — квиз, экзамен, лекция, стоп и справка.\n\nЕсли есть ссылка-приглашение — откройте её, чтобы подключиться к курсу.';
+    return 'Добро пожаловать!\n\nУ вас своё пространство с бесплатной квотой на лекции.\nКнопки внизу — квиз, экзамен, лекция и справка.\n\nЕсли есть ссылка-приглашение — откройте её, чтобы подключиться к курсу.';
   }
   let text =
-    'Снова здравствуйте!\n\nКнопки внизу — квиз, экзамен, лекция, стоп и справка.';
+    'Снова здравствуйте!\n\nКнопки внизу — квиз, экзамен, лекция и справка.';
   if (ownsCourses) {
     text += '\nВладельцу курса: /invite и /invites.';
   }

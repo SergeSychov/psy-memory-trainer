@@ -51,6 +51,7 @@ function ctx(extra) {
 const run = (session, event, c) => step(session, event, c || ctx());
 const allText = (res) => res.outgoing.map((m) => m.text).join('\n');
 const allButtons = (res) => res.outgoing.flatMap((m) => (m.buttons || []).flat());
+const buttoned = (res) => res.outgoing.find((m) => (m.buttons || []).some((row) => row && row.length));
 
 function assertSafeText(str, label) {
   assert.ok(!/<\/?[a-z][^>]*>/i.test(str), `HTML in ${label}`);
@@ -129,11 +130,13 @@ test('/exam with courses: pick_course, course buttons with exam: prefix, <=48 by
   assert.equal(r.session.data.flow, 'exam');
   assert.ok(isExamSession(r.session));
   assert.deepEqual(r.effects, []);
+  assert.equal(r.outgoing[0].text, T.modeOpen);
+  assert.deepEqual(r.outgoing[0].buttons || [], []);
   const ids = allButtons(r).map((b) => b.id);
   assert.ok(ids.includes('exam:course:0') && ids.includes('exam:course:1') && ids.includes('exam:cancel'));
   assert.ok(!ids.includes('exam:new'));
   assertExamButtons(r);
-  assert.doesNotThrow(() => validateOutgoing(r.outgoing[0]));
+  for (const m of r.outgoing) assert.doesNotThrow(() => validateOutgoing(m));
   assert.equal(Date.parse(r.session.expires_at), NOW + LIMITS.session_ttl_min * 60000);
 });
 
@@ -179,7 +182,8 @@ test('course list is paged: <=6 rows, <=2 per row, navigation works', () => {
   const many = Array.from({ length: 11 }, (_, i) => ({ id: `id-${i}`, title: `Курс ${i}` }));
   const c = ctx({ courses: many });
   let r = run(null, cmd('exam'), c);
-  assert.ok(r.outgoing[0].buttons.length <= 6);
+  assert.equal(r.outgoing[0].text, T.modeOpen);
+  assert.ok(buttoned(r).buttons.length <= 6);
   assert.ok(allButtons(r).some((b) => b.id === 'exam:page:4'));
   r = run(r.session, btn('exam:page:4'), c);
   assert.ok(allButtons(r).some((b) => b.label.includes('Назад')));
@@ -196,11 +200,12 @@ test('/exam with ready sets: train-or-new offer; train hands off to exam_session
   let r = run(null, cmd('exam'), c);
   assert.equal(r.session.step, 'pick_course');
   assert.equal(r.session.data.offer, true);
+  assert.equal(r.outgoing[0].text, T.modeOpen);
   const ids = allButtons(r).map((b) => b.id);
   assert.deepEqual(ids.filter((i) => i.startsWith('exam:train')), ['exam:train:0', 'exam:train:1']);
   assert.ok(ids.includes('exam:new'));
   assertExamButtons(r);
-  assert.match(r.outgoing[0].buttons[0][0].label, /Набор один/);
+  assert.match(buttoned(r).buttons[0][0].label, /Набор один/);
   r = run(r.session, btn('exam:train:1'), c);
   assert.equal(r.session, null);
   assert.deepEqual(r.effects, [{ type: 'start_training', exam_set_id: 'set-2' }]);

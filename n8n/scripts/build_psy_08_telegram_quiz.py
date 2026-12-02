@@ -108,11 +108,12 @@ def tg_trigger(x: int, y: int) -> dict:
 
 
 # Persistent bottom panel (ReplyKeyboardMarkup). Same labels as quiz_session.MENU_LABELS.
-# Layout 2+2+1. Attached on every plain sendMessage; never combined with inlineKeyboard
-# (Telegram allows only one reply_markup per message — sticky panel stays from prior plain outs).
+# Idle layout 2+1+1 (no «Стоп»). Attached on every plain sendMessage; never combined with
+# inlineKeyboard (Telegram allows only one reply_markup per message — sticky panel stays
+# from prior plain outs). «Стоп» is only on the in-flow mode panel.
 MAIN_REPLY_ROWS = [
     ["Квиз", "Экзамен"],
-    ["Добавить лекцию", "Стоп"],
+    ["Добавить лекцию"],
     ["Справка"],
 ]
 # In-flow panel while a quiz, exam (intake or training), or lecture intake is open.
@@ -121,7 +122,7 @@ MODE_REPLY_ROWS = [
 ]
 MENU_INLINE_ROWS = [
     [("Квиз", "menu:quiz"), ("Экзамен", "menu:exam")],
-    [("Добавить лекцию", "menu:new"), ("Стоп", "menu:stop")],
+    [("Добавить лекцию", "menu:new")],
     [("Справка", "menu:help")],
 ]
 
@@ -2248,8 +2249,9 @@ LEFT JOIN LATERAL (
     nodes.append(switch_action(1080, 300, cases))
 
     # Shared simple replies. Telegram allows one reply_markup per message:
-    # welcome (/start, new user) carries the sticky reply panel itself (no filler message);
-    # help carries the five menu:* inline buttons. busy/stop_idle: plain + reply panel. menu:* callbacks also need answerCallbackQuery.
+    # welcome (/start, new user) carries the sticky idle reply panel itself (no filler message);
+    # idle help carries the menu:* inline buttons (no Stop). busy uses the mode panel (session is open);
+    # stop_idle uses the idle panel. menu:* callbacks also need answerCallbackQuery.
     y_simple = 0
     for i, action in enumerate(["welcome", "help", "busy", "stop_idle"]):
         if action == "help":
@@ -2290,6 +2292,7 @@ LEFT JOIN LATERAL (
                 y_simple + i * 120,
                 text="={{ $json.out_text }}",
                 chat_id="={{ $json.chat_id }}",
+                panel="mode" if action == "busy" else "main",
             )
             nodes.append(send)
             link(connections, "Run — Switch Action", send["name"], src_output=cases.index(action))
@@ -3157,11 +3160,21 @@ RETURNING id;
     )
     nodes.append(code("Run — After Insert", after_insert_js(quiz_lib), 2000, 1560))
     nodes.append(
+        tg_send(
+            "Out — Quiz Started",
+            2120,
+            1560,
+            text="Квиз начался. «Стоп» внизу завершит квиз.",
+            chat_id="={{ $('Run — After Insert').item.json.chat_id }}",
+            panel="mode",
+        )
+    )
+    nodes.append(
         tg_send_markup(
             "Out — First Question",
             2240,
             1560,
-            item_expr="$json",
+            item_expr="$('Run — After Insert').item.json",
             n_rows=1,
             cols=4,
         )
@@ -3182,7 +3195,8 @@ RETURNING id;
     link(connections, "IF — Has Questions", "DB — Insert Session", src_output=0)
     link(connections, "IF — Has Questions", "Out — No Questions", src_output=1)
     link(connections, "DB — Insert Session", "Run — After Insert")
-    link(connections, "Run — After Insert", "Out — First Question")
+    link(connections, "Run — After Insert", "Out — Quiz Started")
+    link(connections, "Out — Quiz Started", "Out — First Question")
     link(connections, "Run — After Insert", "Ack — Start")
 
     # answer branch

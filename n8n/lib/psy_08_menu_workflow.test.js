@@ -31,7 +31,7 @@ function nodeByName(wf, name) {
 
 test('psy_08 local export: reply panel on plain outs and welcome, menu inline on help', () => {
   const wf = loadWf();
-  const labels = ['Квиз', 'Экзамен', 'Добавить лекцию', 'Стоп', 'Справка'];
+  const idleLabels = ['Квиз', 'Экзамен', 'Добавить лекцию', 'Справка'];
 
   function keyboardTexts(n) {
     const texts = [];
@@ -42,7 +42,6 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
   }
 
   for (const name of [
-    'Out — busy',
     'Out — stop_idle',
     'Out — stop',
     'Out — welcome',
@@ -57,11 +56,14 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
     assert.equal(n.parameters.replyKeyboardOptions.resize_keyboard, true, name);
     assert.equal(n.parameters.replyKeyboardOptions.is_persistent, true, name);
     assert.equal(n.parameters.replyKeyboardOptions.one_time_keyboard, undefined, name);
-    assert.deepEqual(keyboardTexts(n), labels, name);
+    assert.deepEqual(keyboardTexts(n), idleLabels, name);
+    assert.ok(!keyboardTexts(n).includes('Стоп'), name);
   }
 
   const modeLabels = ['Стоп', 'Справка'];
   for (const name of [
+    'Out — busy',
+    'Out — Quiz Started',
     'Out — Train Plain Mode',
     'Out — Exam Plain Mode',
     'Out — Intake Plain Mode',
@@ -89,13 +91,17 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
         assert.ok(Buffer.byteLength(b.additionalFields.callback_data, 'utf8') <= 64);
       }
     }
-    assert.deepEqual(cbs, ['menu:quiz', 'menu:exam', 'menu:new', 'menu:stop', 'menu:help'], name);
+    assert.deepEqual(cbs, ['menu:quiz', 'menu:exam', 'menu:new', 'menu:help'], name);
+    assert.ok(!cbs.includes('menu:stop'), name);
   }
 
   // Inline quiz outs must not also carry replyKeyboard.
   const firstQ = nodeByName(wf, 'Out — First Question');
   assert.equal(firstQ.parameters.replyMarkup, 'inlineKeyboard');
   assert.equal(firstQ.parameters.replyKeyboard, undefined);
+  const to = (src, i) => ((((wf.connections[src] || {}).main || [])[i]) || []).map((c) => c.node);
+  assert.deepEqual(to('Run — After Insert', 0).filter((n) => n.startsWith('Out —')), ['Out — Quiz Started']);
+  assert.deepEqual(to('Out — Quiz Started', 0), ['Out — First Question']);
 
   const norm = nodeByName(wf, 'Run — Normalize').parameters.jsCode;
   assert.match(norm, /menu:\$\{|menu:\(quiz|MENU_LABEL_TO_CMD|menu_source/);
