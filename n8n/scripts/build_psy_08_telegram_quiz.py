@@ -782,17 +782,15 @@ const examFlow = examOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
 const examTrainFlow = TRAINING_WIRED && examTrainingOpen && !!ev && (
   examTrainBtn || ev.kind === 'text' || (ev.kind === 'command' && ev.command === 'stop')
 );
-if (norm.command === '/exam' && intakeOpen) {{
-  return reply('help', 'Сейчас идёт добавление лекции. Завершите его или нажмите «Стоп», затем нажмите «Экзамен».', {{ reply_panel: 'mode' }});
-}}
-if (norm.command === '/exam' && examTrainingOpen) {{
-  return reply('help', 'Сейчас идёт тренировка. Завершите её («Стоп») или дойдите до конца, затем нажмите «Экзамен».', {{ reply_panel: 'mode' }});
-}}
-if (norm.command === '/new' && examOpen) {{
-  return reply('help', 'Сейчас идёт подготовка экзамена. Завершите её или нажмите «Стоп», затем нажмите «Добавить лекцию».', {{ reply_panel: 'mode' }});
-}}
-if (norm.command === '/new' && examTrainingOpen) {{
-  return reply('help', 'Сейчас идёт тренировка. Завершите её («Стоп»), затем нажмите «Добавить лекцию».', {{ reply_panel: 'mode' }});
+// /start and main-menu commands (Квиз / Экзамен / Добавить лекцию) end the current
+// session and continue; «Справка» does not. In-flow buttons and answers stay as is.
+function preemptFlags() {{
+  return {{
+    stop_exam: examTrainingOpen,
+    stop_session_id: hasOpen ? session.id : null,
+    cancel_exam_intake: examOpen,
+    cancel_lecture_intake: intakeOpen,
+  }};
 }}
 if (examTrainFlow) {{
   return reply('exam_train', '', {{
@@ -804,10 +802,13 @@ if (examTrainFlow) {{
   }});
 }}
 if (ev && (examCmd || examBtn || examFlow)) {{
+  const switchExam = norm.command === '/exam';
+  const pf = switchExam ? preemptFlags() : {{}};
   return reply('exam_intake', '', {{
     incoming_event: ev,
-    exam_open: examOpen,
-    exam_step: examRow.exam_step || null,
+    exam_open: pf.cancel_exam_intake ? false : examOpen,
+    exam_step: pf.cancel_exam_intake ? null : (examRow.exam_step || null),
+    ...pf,
   }});
 }}
 if (examBtnAny && !examBtn && !examTrainBtn) {{
@@ -844,15 +845,18 @@ if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
   const canDownload = !!(chatFilesEnabled && f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
     isAcceptedChatFile(f) &&
     f.size_bytes != null && f.size_bytes <= {TG_FILE_MAX_BYTES});
+  const switchNew = norm.command === '/new';
+  const pf = switchNew ? preemptFlags() : {{}};
   return reply('lecture_intake', '', {{
     incoming_event: ev,
-    intake_open: intakeOpen,
-    intake_session_id: intakeRow.intake_session_id || null,
-    intake_step: intakeRow.intake_step || null,
+    intake_open: pf.cancel_lecture_intake ? false : intakeOpen,
+    intake_session_id: pf.cancel_lecture_intake ? null : (intakeRow.intake_session_id || null),
+    intake_step: pf.cancel_lecture_intake ? null : (intakeRow.intake_step || null),
     intake_download: canDownload ? 'true' : 'false',
     intake_file_id: canDownload ? f.file_id : null,
     intake_is_text: canDownload ? !!f.is_text : false,
     intake_inbox_name: canDownload ? f.safe_name : null,
+    ...pf,
   }});
 }}
 
@@ -863,7 +867,7 @@ if (norm.command === '/start') {{
   if (startInfo.kind === 'invite') {{
     return reply('redeem_invite', '', {{ invite_code: startInfo.code }});
   }}
-  return reply('welcome', welcomeText({{ isNew: false, ownsCourses: isOwner }}));
+  return reply('welcome', welcomeText({{ isNew: false, ownsCourses: isOwner }}), preemptFlags());
 }}
 
 if (norm.command === '/help') {{
@@ -899,10 +903,7 @@ if (norm.command === '/stop') {{
 }}
 
 if (norm.command === '/quiz') {{
-  if (hasOpen && (session.status === 'active' || session.status === 'awaiting_next')) {{
-    return reply('busy', 'У вас уже есть активная сессия. Завершите её или нажмите «Стоп».');
-  }}
-  return reply('pick_course', 'Выберите курс:', {{ course_offset: 0 }});
+  return reply('pick_course', 'Выберите курс:', {{ course_offset: 0, ...preemptFlags() }});
 }}
 
 if (norm.command === '/invite') {{
@@ -1839,6 +1840,124 @@ def append_train_keyboard_outs(
         x=x - 200, y=y,
     )
     return sw["name"]
+
+
+
+def insert_menu_preempt(nodes: list, connections: dict, cases: list[str]) -> None:
+    """When /start or a main-menu command arrives, stop the open session first, then continue.
+
+    Covers welcome, pick_course (quiz), lecture_intake, exam_intake. «Справка» is unchanged.
+    """
+    resume_cases = ["welcome", "pick_course", "lecture_intake", "exam_intake"]
+    iff_pre = iff(
+        "IF — Preempt Session",
+        "={{ Boolean($json.stop_exam || $json.stop_session_id || $json.cancel_exam_intake || $json.cancel_lecture_intake) }}",
+        "true",
+        1180,
+        720,
+        op="equals",
+    )
+    # iff() compares strings; Boolean(...) becomes "true"/"false". Use a looser expression via string:
+    iff_pre["parameters"]["conditions"]["conditions"][0]["leftValue"] = (
+        "={{ ($json.stop_exam === true || !!$json.stop_session_id "
+        "|| $json.cancel_exam_intake === true || $json.cancel_lecture_intake === true) ? 'true' : 'false' }}"
+    )
+    nodes.append(iff_pre)
+    nodes.append(
+        pg(
+            "DB — Preempt Exam Session",
+            """
+UPDATE psy.exam_sessions
+SET status = 'stopped', finished_at = now(), updated_at = now()
+WHERE $2::boolean
+  AND user_id = NULLIF($1::text, '')::uuid
+  AND status IN ('active','awaiting_rating','awaiting_next')
+RETURNING id;
+""".strip(),
+            1400,
+            640,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.user_id || '', "
+                "$('Run — Route').first().json.stop_exam === true] }}"
+            ),
+        )
+    )
+    nodes.append(
+        pg(
+            "DB — Preempt Quiz Session",
+            """
+UPDATE psy.quiz_sessions
+SET status = 'stopped', current_question_id = NULL, asked_at = NULL, updated_at = now()
+WHERE id = NULLIF($1::text, '')::uuid
+  AND user_id = $2::uuid
+  AND status IN ('picking_course','picking_lecture','active','awaiting_next')
+RETURNING id;
+""".strip(),
+            1620,
+            640,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.stop_session_id || '', "
+                "$('Run — Route').first().json.user_id] }}"
+            ),
+        )
+    )
+    nodes.append(
+        pg(
+            "DB — Preempt Intakes",
+            """
+WITH exam AS (
+  DELETE FROM psy.exam_intake_sessions
+  WHERE user_id = NULLIF($1::text, '')::uuid
+    AND ($2::boolean OR $3::boolean)
+  RETURNING id
+), lec AS (
+  DELETE FROM psy.intake_sessions
+  WHERE user_id = NULLIF($1::text, '')::uuid
+    AND $4::boolean
+  RETURNING id
+)
+SELECT (SELECT count(*) FROM exam) AS exam_n, (SELECT count(*) FROM lec) AS lec_n;
+""".strip(),
+            1840,
+            640,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.user_id || '', "
+                "$('Run — Route').first().json.cancel_exam_intake === true, "
+                "$('Run — Route').first().json.stop_exam === true, "
+                "$('Run — Route').first().json.cancel_lecture_intake === true] }}"
+            ),
+        )
+    )
+    nodes.append(code(
+        "Run — Restore Route",
+        "return [{ json: $('Run — Route').first().json }];",
+        2060,
+        640,
+    ))
+    resume = switch_action(2280, 720, resume_cases)
+    resume["name"] = "IF — Resume Action"
+    nodes.append(resume)
+
+    link(connections, "IF — Preempt Session", "DB — Preempt Exam Session", src_output=0)
+    link(connections, "IF — Preempt Session", "IF — Resume Action", src_output=1)
+    link(connections, "DB — Preempt Exam Session", "DB — Preempt Quiz Session")
+    link(connections, "DB — Preempt Quiz Session", "DB — Preempt Intakes")
+    link(connections, "DB — Preempt Intakes", "Run — Restore Route")
+    link(connections, "Run — Restore Route", "IF — Resume Action")
+
+    mains = connections.setdefault("Run — Switch Action", {}).setdefault("main", [])
+    while len(mains) <= max(cases.index(c) for c in resume_cases):
+        mains.append([])
+    for i, case in enumerate(resume_cases):
+        src_i = cases.index(case)
+        dests = list(mains[src_i] or [])
+        mains[src_i] = [{"node": "IF — Preempt Session", "type": "main", "index": 0}]
+        connections.setdefault("IF — Resume Action", {}).setdefault("main", [])
+        # ensure resume main has enough outputs
+        rm = connections["IF — Resume Action"]["main"]
+        while len(rm) <= i:
+            rm.append([])
+        rm[i] = dests
 
 
 def exam_train_step_js() -> str:
@@ -3952,6 +4071,7 @@ return [{{ json: {{
     link(connections, "Load — Intake Session", "Load — Exam Session")
     link(connections, "Load — Exam Session", "Run — Route")
     link(connections, "Run — Route", "Run — Switch Action")
+    insert_menu_preempt(nodes, connections, cases)
 
     for n in nodes:
         if n["name"] in (
@@ -3969,6 +4089,9 @@ return [{{ json: {{
             "DB — Ensure User",
             "DB — Stop Exam Session",
             "DB — Stop Session",
+            "DB — Preempt Exam Session",
+            "DB — Preempt Quiz Session",
+            "DB — Preempt Intakes",
             "DB — Ensure Exam Session",
             "DB — Write Exam Review",
             "DB — Persist Exam Train",

@@ -263,3 +263,26 @@ test('psy_08 Train Out templates match keyboards without inline «Стоп»', (
   assert.deepEqual(shapeOf('Out — Train (cancel)'), [1]);
   assert.deepEqual(shapeOf('Out — Train (pair)'), [2]);
 });
+
+test('psy_08: /start and main-menu commands preempt an open session (Справка does not)', () => {
+  const wf = loadWf();
+  const route = nodeByName(wf, 'Run — Route').parameters.jsCode;
+  assert.match(route, /function preemptFlags/);
+  assert.match(route, /welcomeText\([^)]*\),\s*preemptFlags\(\)/);
+  assert.doesNotMatch(route, /Сейчас идёт тренировка\. Завершите её/);
+  assert.doesNotMatch(route, /У вас уже есть активная сессия\. Завершите её или нажмите «Стоп»\./);
+  // Help during a mode still leaves the session alone.
+  assert.match(route, /Идёт тренировка: ответьте на вопрос/);
+  assert.match(route, /reply_panel: 'mode'/);
+
+  const to = (src, i) => ((((wf.connections[src] || {}).main || [])[i]) || []).map((c) => c.node);
+  assert.ok(to('Run — Switch Action', 0).includes('IF — Preempt Session'));
+  // help must not go through preempt
+  assert.ok(!to('Run — Switch Action', 1).includes('IF — Preempt Session'));
+  assert.deepEqual(to('IF — Preempt Session', 0), ['DB — Preempt Exam Session']);
+  assert.deepEqual(to('IF — Preempt Session', 1), ['IF — Resume Action']);
+  assert.ok(to('IF — Resume Action', 0).includes('Out — welcome'));
+  assert.ok(to('IF — Resume Action', 1).includes('Load — Courses'));
+  assert.ok(to('IF — Resume Action', 2).includes('IF — Intake Needs Download'));
+  assert.ok(to('IF — Resume Action', 3).includes('Run — Exam Direct'));
+});
