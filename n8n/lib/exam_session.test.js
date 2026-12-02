@@ -107,7 +107,7 @@ test('startSession (choose): intro + question with A-D buttons, exam: ids, <=48 
   assert.match(q.text, /Что такое Фоо номер 1\?/);
   for (const L of ['A', 'B', 'C', 'D']) assert.match(q.text, new RegExp(`${L}\\. `));
   const ids = allButtons({ outgoing: [q] }).map((b) => b.id);
-  assert.deepEqual(ids, ['exam:ans:A:0', 'exam:ans:B:0', 'exam:ans:C:0', 'exam:ans:D:0', 'exam:mode:own', 'exam:stop']);
+  assert.deepEqual(ids, ['exam:ans:A:0', 'exam:ans:B:0', 'exam:ans:C:0', 'exam:ans:D:0', 'exam:mode:own']);
   assert.ok(q.buttons.every((row) => row.length <= LIMITS.max_buttons_per_row));
   assert.ok(q.buttons.length <= LIMITS.max_button_rows);
   assertExamIds(r);
@@ -128,14 +128,14 @@ test('startSession (own_words): prompt with free-text hint, expect text', () => 
   assert.equal(q.expect, 'text');
   assert.match(q.text, /своими словами/);
   assert.match(q.text, /не помню/);
-  assert.deepEqual(allButtons({ outgoing: [q] }).map((b) => b.id), ['exam:mode:choose', 'exam:stop']);
+  assert.deepEqual(allButtons({ outgoing: [q] }).map((b) => b.id), ['exam:mode:choose']);
   assertExamIds(r);
 });
 
 test('items without a valid A-D block are shown as own_words even in choose mode', () => {
   const r = start(MODES.CHOOSE, [item(1, { choices: { A: 'x', B: 'y' } }), item(2, { correct_choice: 'Z' })]);
   assert.match(r.outgoing[1].text, /вариантов нет/);
-  assert.deepEqual(allButtons({ outgoing: [r.outgoing[1]] }).map((b) => b.id), ['exam:stop']);
+  assert.deepEqual(allButtons({ outgoing: [r.outgoing[1]] }).map((b) => b.id), []);
   const bad = applyChoice(r.state, 'A', c0);
   assert.match(bad.outgoing[0].text, /своими словами/);
   assert.equal(bad.reviewRow, null);
@@ -152,7 +152,7 @@ test('choose: correct answer -> «Верно», Good, review row, explanation, n
   assert.doesNotMatch(r.outgoing[0].text, /Почему не/);
   assert.equal(r.state.phase, 'answered');
   assert.equal(r.state.stats.choose_correct, 1);
-  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:next:0', 'exam:stop']);
+  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:next:0']);
   assertExamIds(r);
   assert.deepEqual(r.reviewRow, {
     item_id: 'it-1',
@@ -270,7 +270,6 @@ test('own_words: text -> etalon + bullets + rating buttons + «Проверь м
     'exam:rate:3:0',
     'exam:rate:4:0',
     'exam:check:0',
-    'exam:stop',
   ]);
   assert.ok(r.outgoing[0].buttons.every((row) => row.length <= LIMITS.max_buttons_per_row));
   assert.equal(r.reviewRow, null); // not rated yet
@@ -395,7 +394,7 @@ test('applyCheckResult: verdict text, missing points, rating buttons again; HTML
   assert.match(t, /Почти bверно\/b, но без деталей\./);
   assert.doesNotMatch(t, /[<>]/);
   assert.match(t, /Чего не хватает:\n• Признак два/);
-  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:rate:1:0', 'exam:rate:2:0', 'exam:rate:3:0', 'exam:rate:4:0', 'exam:stop']);
+  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:rate:1:0', 'exam:rate:2:0', 'exam:rate:3:0', 'exam:rate:4:0']);
   assert.equal(r.reviewRow, null);
   assertExamIds(r);
 
@@ -603,4 +602,18 @@ test('state is JSON-serialisable (stored in the session row) and reducers do not
   stopSession(s, c0);
   assert.equal(JSON.stringify(s), snapshot);
   assert.deepEqual(JSON.parse(snapshot), s);
+});
+
+test('inline keyboards have no «Стоп»; exam:stop callback still stops (old messages)', () => {
+  const started = start(MODES.CHOOSE);
+  assert.ok(!allButtons(started).some((b) => b.id === 'exam:stop' || b.label === 'Стоп'));
+  const typed = step(start(MODES.OWN).state, text('не помню'), c0);
+  assert.ok(!allButtons(typed).some((b) => b.id === 'exam:stop' || b.label === 'Стоп'));
+  const stopped = step(typed.state, btn('exam:stop'), c0);
+  assert.equal(stopped.state, null);
+  assert.equal(stopped.effects[0].type, 'finish_exam_session');
+  assert.equal(stopped.effects[0].reason, 'stopped');
+  const fromCmd = step(typed.state, cmd('stop'), c0);
+  assert.equal(fromCmd.state, null);
+  assert.equal(fromCmd.effects[0].reason, 'stopped');
 });

@@ -251,10 +251,6 @@ function bump(state, patch, ctx, eventId) {
 
 // ---------------------------------------------------------------- rendering
 
-function stopRow() {
-  return { id: BTN.STOP, label: 'Стоп' };
-}
-
 function modeButton(state, item) {
   if (effectiveMode(state, item) === MODES.CHOOSE) return { id: BTN.MODE_OWN, label: 'Ответить своими словами' };
   return hasMcq(item) ? { id: BTN.MODE_CHOOSE, label: 'Выбрать ответ' } : null;
@@ -267,30 +263,28 @@ function questionMessage(state) {
   const mode = effectiveMode(state, item);
   const head = `Вопрос ${state.index + 1} из ${total}`;
   const mb = modeButton(state, item);
-  const tail = mb ? [mb, stopRow()] : [stopRow()];
+  // Inline «Стоп» is omitted: the bottom mode keyboard already has it.
   if (mode === MODES.CHOOSE) {
     const lines = [head, '', item.question, ''];
     for (const L of CHOICES) lines.push(`${L}. ${clip(item.choices[L], 400)}`);
     const i = state.index;
-    return mk(to, lines.join('\n'), {
-      buttons: [
-        [
-          { id: BTN.ans('A', i), label: 'A' },
-          { id: BTN.ans('B', i), label: 'B' },
-        ],
-        [
-          { id: BTN.ans('C', i), label: 'C' },
-          { id: BTN.ans('D', i), label: 'D' },
-        ],
-        tail,
+    const rows = [
+      [
+        { id: BTN.ans('A', i), label: 'A' },
+        { id: BTN.ans('B', i), label: 'B' },
       ],
-      expect: null,
-    });
+      [
+        { id: BTN.ans('C', i), label: 'C' },
+        { id: BTN.ans('D', i), label: 'D' },
+      ],
+    ];
+    if (mb) rows.push([mb]);
+    return mk(to, lines.join('\n'), { buttons: rows, expect: null });
   }
   const lines = [head, '', item.question, ''];
   if (state.mode === MODES.CHOOSE) lines.push(T.noMcq);
   lines.push('Ответьте своими словами сообщением (можно коротко). Любой текст откроет эталон — например, «не помню».');
-  return mk(to, lines.join('\n'), { buttons: [tail], expect: 'text' });
+  return mk(to, lines.join('\n'), { buttons: mb ? [[mb]] : [], expect: 'text' });
 }
 
 function ratingRows(index) {
@@ -317,7 +311,6 @@ function etalonMessage(state, item) {
   if (state.checks_used < MAX_CHECKS && !state.check_requested) {
     rows.push([{ id: BTN.check(state.index), label: 'Проверь мой ответ' }]);
   }
-  rows.push([stopRow()]);
   return mk(state.to, lines.join('\n'), { buttons: rows, expect: null });
 }
 
@@ -333,7 +326,7 @@ function feedbackMessage(state, item, chosen, correct) {
   if (why) lines.push('', `Пояснение: ${why}`);
   const last = state.index + 1 >= state.items.length;
   return mk(state.to, lines.join('\n'), {
-    buttons: [[{ id: BTN.next(state.index), label: last ? '🏁 Завершить' : 'Дальше ▶' }, stopRow()]],
+    buttons: [[{ id: BTN.next(state.index), label: last ? '🏁 Завершить' : 'Дальше ▶' }]],
     expect: null,
   });
 }
@@ -575,7 +568,7 @@ function applyCheckResult(state, res, ctx = {}) {
   if (!state || !res || typeof res !== 'object') return out(state || null, []);
   const item = currentItem(state);
   if (state.phase !== 'etalon' || !item || (res.item_id != null && String(res.item_id) !== item.item_id)) return noop(state);
-  const rows = [...ratingRows(state.index), [stopRow()]];
+  const rows = ratingRows(state.index);
   if (!res.ok) return out(state, [mk(state.to, T.checkFailed, { buttons: rows, expect: null })]);
   const lines = [VERDICTS[res.verdict] || VERDICTS.partial];
   const comment = clip(res.comment, 600);

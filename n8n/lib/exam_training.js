@@ -413,9 +413,10 @@ function mergeLeadingPlains(list) {
 function keyboardVariant(rows) {
   if (!Array.isArray(rows) || !rows.length) return 'none';
   const shape = rows.map((r) => (Array.isArray(r) ? r.length : 0)).join(',');
-  if (shape === '2,2,2') return 'ad';
-  if (shape === '2,2,1,1') return 'rate_check';
-  if (shape === '2,2,1') return 'rate';
+  // After dropping inline «Стоп»: A–D + mode and ratings + check share 2,2,1.
+  if (shape === '2,2,1') return 'ad';
+  if (shape === '2,2,1,1') return 'rate_check'; // leftover shape; no longer emitted
+  if (shape === '2,2') return 'rate';
   if (shape === '2') return 'pair';
   if (shape === '1') return 'cancel';
   return 'plain';
@@ -564,7 +565,6 @@ function runTurn(p) {
             { id: BTN.rate(3, state.index), label: '3 · Хорошо' },
             { id: BTN.rate(4, state.index), label: '4 · Легко' },
           ],
-          [{ id: BTN.STOP, label: 'Стоп' }],
         ];
         const msg = {
           to: state.to,

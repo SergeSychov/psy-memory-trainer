@@ -250,3 +250,16 @@ test('psy_08: /help in a mode keeps the mode panel; idle help stays inline', () 
   assert.match(route, /Идёт тренировка/);
   assert.doesNotMatch(route, /отмените \(\/cancel\)/);
 });
+
+test('psy_08 Train Out templates match keyboards without inline «Стоп»', () => {
+  const wf = loadWf();
+  const shapeOf = (name) => {
+    const n = nodeByName(wf, name);
+    const rows = (n.parameters.inlineKeyboard && n.parameters.inlineKeyboard.rows) || [];
+    return rows.map((r) => ((r.row && r.row.buttons) || []).length);
+  };
+  assert.deepEqual(shapeOf('Out — Train (ad)'), [2, 2, 1]);
+  assert.deepEqual(shapeOf('Out — Train (rate)'), [2, 2]);
+  assert.deepEqual(shapeOf('Out — Train (cancel)'), [1]);
+  assert.deepEqual(shapeOf('Out — Train (pair)'), [2]);
+});

@@ -1698,12 +1698,14 @@ def append_exam_keyboard_outs(
 def _train_rows(item_expr: str, case: str) -> dict:
     """Fixed training keyboard shapes for Switch outs."""
     if case == "ad":
+        # 2+2+1: A–D + mode, or ratings + «Проверь мой ответ»
         rows = [
             {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
             {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
-            {"row": {"buttons": [_btn(item_expr, 2, 0), _btn(item_expr, 2, 1)]}},
+            {"row": {"buttons": [_btn(item_expr, 2, 0)]}},
         ]
     elif case == "rate_check":
+        # Leftover 2+2+1+1 shape (inline Стоп used to fill the last row).
         rows = [
             {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
             {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
@@ -1711,10 +1713,10 @@ def _train_rows(item_expr: str, case: str) -> dict:
             {"row": {"buttons": [_btn(item_expr, 3, 0)]}},
         ]
     elif case == "rate":
+        # Ratings 1–4 only.
         rows = [
             {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
             {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
-            {"row": {"buttons": [_btn(item_expr, 2, 0)]}},
         ]
     elif case == "pair":
         rows = [{"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}}]
@@ -3877,7 +3879,6 @@ const idx = (st.persist && st.persist.cursor != null) ? Number(st.persist.cursor
 const buttons = [
   [{{ id: 'exam:rate:1:' + idx, label: '1 · Не вспомнилось' }}, {{ id: 'exam:rate:2:' + idx, label: '2 · С трудом' }}],
   [{{ id: 'exam:rate:3:' + idx, label: '3 · Хорошо' }}, {{ id: 'exam:rate:4:' + idx, label: '4 · Легко' }}],
-  [{{ id: 'exam:stop', label: 'Стоп' }}],
 ];
 const msg = {{ to: {{ channel: 'telegram', external_chat_id: String(st.chat_id || '') }}, text: lines.join('\\n'), buttons }};
 return [{{ json: {{

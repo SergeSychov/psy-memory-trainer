@@ -200,7 +200,7 @@ test('own words → etalon + bullets + rating 1–4; review uses FSRS review', (
   assert.equal(submitted.state.phase, 'etalon');
   assert.match(allText(submitted), /Эталон/);
   assert.match(allText(submitted), /Признак один/);
-  assert.equal(T.keyboardVariant(submitted.outgoing[0].buttons), 'rate_check');
+  assert.equal(T.keyboardVariant(submitted.outgoing[0].buttons), 'ad');
   assert.ok(allButtons(submitted).some((b) => b.id.startsWith('exam:check')));
 
   const rated = T.runTurn({
@@ -353,9 +353,14 @@ test('renderOutgoing escapes HTML, splitText, keyboard variants', () => {
   const rows = [
     [{ id: 'exam:ans:A:0', label: 'A' }, { id: 'exam:ans:B:0', label: 'B' }],
     [{ id: 'exam:ans:C:0', label: 'C' }, { id: 'exam:ans:D:0', label: 'D' }],
-    [{ id: 'exam:mode:own', label: 'Своими словами' }, { id: 'exam:stop', label: 'Стоп' }],
+    [{ id: 'exam:mode:own', label: 'Своими словами' }],
   ];
   assert.equal(T.keyboardVariant(rows), 'ad');
+  assert.equal(T.keyboardVariant([
+    [{ id: 'exam:rate:1:0', label: '1' }, { id: 'exam:rate:2:0', label: '2' }],
+    [{ id: 'exam:rate:3:0', label: '3' }, { id: 'exam:rate:4:0', label: '4' }],
+  ]), 'rate');
+  assert.equal(T.keyboardVariant([[{ id: 'exam:next:0', label: 'Дальше ▶' }]]), 'cancel');
   assert.equal(T.keyboardVariant([[{ id: 'exam:stop', label: 'Стоп' }]]), 'cancel');
   const rendered = T.renderOutgoing([
     { to: TO, text: 'Смотри <b>тег</b> и длинный текст', buttons: rows },
