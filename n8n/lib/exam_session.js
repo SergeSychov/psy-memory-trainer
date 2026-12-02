@@ -91,11 +91,11 @@ function computeCardPatch(fsrsLib, item, rating, nowIso) {
 // -------------------------------------------------------------------- texts
 
 const T = Object.freeze({
-  noItems: 'В этом наборе нет вопросов для тренировки. Создать другой набор — /exam.',
-  noSession: 'Тренировка не запущена. Чтобы начать, отправьте /exam.',
+  noItems: 'В этом наборе нет вопросов для тренировки. Создать другой набор — нажмите «Экзамен» внизу.',
+  noSession: 'Тренировка не запущена. Чтобы начать, нажмите «Экзамен» внизу.',
   staleButton: 'Эта кнопка устарела — отвечайте на последний вопрос.',
-  sessionExpired: 'Время тренировки вышло. Чтобы начать заново, отправьте /exam.',
-  unknownCommand: 'Во время тренировки доступна команда /stop — остановить тренировку.',
+  sessionExpired: 'Время тренировки вышло. Чтобы начать заново, нажмите «Экзамен» внизу.',
+  unknownCommand: 'Во время тренировки остановить её можно кнопкой «Стоп» внизу.',
   useButtons: 'Выберите вариант кнопками A–D под вопросом или переключитесь на ответ своими словами.',
   rateFirst: 'Оцените, как удалось вспомнить, кнопками 1–4 под эталоном.',
   nextFirst: 'Нажмите «Дальше», чтобы перейти к следующему вопросу.',
@@ -354,7 +354,7 @@ function summaryText(state) {
     const weak = weakOrdinals(state.results);
     if (weak.length) lines.push(`Стоит повторить вопросы: ${weak.slice(0, 15).join(', ')}.`);
   }
-  lines.push('Новая тренировка — /exam.');
+  lines.push('Новая тренировка — нажмите «Экзамен» внизу.');
   return lines.join('\n');
 }
 
@@ -404,7 +404,7 @@ function startSession(p) {
     last_event_id: params.event_id == null ? null : String(params.event_id),
     expires_at: expiresIso(ms),
   };
-  const head = state.title ? [mk(to, `Тренировка: «${state.title}». Вопросов: ${items.length}. Остановить — /stop.`)] : [];
+  const head = state.title ? [mk(to, `Тренировка: «${state.title}». Вопросов: ${items.length}. Остановить — «Стоп» внизу.`)] : [];
   return out(state, [...head, questionMessage(state)]);
 }
 

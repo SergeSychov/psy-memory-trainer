@@ -394,3 +394,55 @@ test('training button ids parse only under exam: and stay within 64 bytes', () =
   assert.equal(X.parseSessionButton('ans:x:A'), null);
   assert.equal(X.parseSessionButton('new:ok'), null);
 });
+
+test('renderOutgoing merges leading plains, then the question last, with the mode panel', () => {
+  const rendered = T.renderOutgoing(
+    [
+      { to: TO, text: 'Открываю тренировку по набору «Курс».' },
+      { to: TO, text: 'Тренировка: «Курс». Вопросов: 34. Остановить — «Стоп» внизу.' },
+      {
+        to: TO,
+        text: 'Вопрос 1 из 34\n\nЧто такое семья?',
+        buttons: [[{ id: 'exam:stop', label: 'Стоп' }]],
+      },
+    ],
+    '111',
+    { reply_panel: 'mode' },
+  );
+  assert.equal(rendered.length, 2);
+  assert.match(rendered[0].out_text, /Открываю тренировку/);
+  assert.match(rendered[0].out_text, /Тренировка:/);
+  assert.equal(rendered[0].keyboard_variant, 'plain_mode');
+  assert.equal(rendered[0].keyboard, null);
+  assert.match(rendered[1].out_text, /Вопрос 1 из 34/);
+  assert.equal(rendered[1].keyboard_variant, 'cancel');
+});
+
+test('renderOutgoing keeps «Записано» before the next question (same order, mode panel on the ack)', () => {
+  const rendered = T.renderOutgoing(
+    [
+      { to: TO, text: 'Записано: 2 — с трудом.' },
+      {
+        to: TO,
+        text: 'Вопрос 2 из 34\n\nСледующий вопрос',
+        buttons: [[{ id: 'exam:stop', label: 'Стоп' }]],
+      },
+    ],
+    '111',
+    { reply_panel: 'mode' },
+  );
+  assert.equal(rendered.length, 2);
+  assert.equal(rendered[0].out_text, 'Записано: 2 — с трудом.');
+  assert.equal(rendered[0].keyboard_variant, 'plain_mode');
+  assert.match(rendered[1].out_text, /Вопрос 2 из 34/);
+});
+
+test('renderOutgoing uses the main panel on a finished summary', () => {
+  const rendered = T.renderOutgoing(
+    [{ to: TO, text: 'Тренировка завершена.\nОтвечено вопросов: 1 из 34.\nНовая тренировка — нажмите «Экзамен» внизу.' }],
+    '111',
+    { reply_panel: 'main' },
+  );
+  assert.equal(rendered.length, 1);
+  assert.equal(rendered[0].keyboard_variant, 'plain_main');
+});

@@ -33,15 +33,23 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
   const wf = loadWf();
   const labels = ['Квиз', 'Экзамен', 'Добавить лекцию', 'Стоп', 'Справка'];
 
+  function keyboardTexts(n) {
+    const texts = [];
+    for (const row of n.parameters.replyKeyboard.rows || []) {
+      for (const b of (row.row && row.row.buttons) || []) texts.push(b.text);
+    }
+    return texts;
+  }
+
   for (const name of [
     'Out — busy',
     'Out — stop_idle',
     'Out — stop',
     'Out — welcome',
     'Out — Ensure Welcome',
-    'Out — Intake Plain',
-    'Out — Exam Plain',
-    'Out — Train Plain',
+    'Out — Exam Plain Main',
+    'Out — Train Plain Main',
+    'Out — Intake Plain Main',
     'Out — Summary',
   ]) {
     const n = nodeByName(wf, name);
@@ -49,11 +57,26 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
     assert.equal(n.parameters.replyKeyboardOptions.resize_keyboard, true, name);
     assert.equal(n.parameters.replyKeyboardOptions.is_persistent, true, name);
     assert.equal(n.parameters.replyKeyboardOptions.one_time_keyboard, undefined, name);
-    const texts = [];
-    for (const row of n.parameters.replyKeyboard.rows || []) {
-      for (const b of (row.row && row.row.buttons) || []) texts.push(b.text);
-    }
-    assert.deepEqual(texts, labels, name);
+    assert.deepEqual(keyboardTexts(n), labels, name);
+  }
+
+  const modeLabels = ['Стоп', 'Справка'];
+  for (const name of [
+    'Out — Train Plain Mode',
+    'Out — Exam Plain Mode',
+    'Out — Intake Plain Mode',
+    'Out — help Mode',
+  ]) {
+    const n = nodeByName(wf, name);
+    assert.equal(n.parameters.replyMarkup, 'replyKeyboard', name);
+    assert.deepEqual(keyboardTexts(n), modeLabels, name);
+    assert.equal(n.parameters.replyKeyboardOptions.is_persistent, true, name);
+  }
+
+  // Fallback plains must not flip the current panel.
+  for (const name of ['Out — Intake Plain', 'Out — Exam Plain', 'Out — Train Plain']) {
+    const n = nodeByName(wf, name);
+    assert.equal(n.parameters.replyMarkup, 'none', name);
   }
 
   for (const name of ['Out — help']) {
@@ -154,4 +177,76 @@ test('psy_08 Run — Train Render: state input is used as is; LLM path reads the
     'Run — Train Check Map': mk('проверка'),
   });
   assert.match(viaMap[0].out_text, /проверка/);
+});
+
+test('psy_08: train/exam/intake outs are sent one by one through a Loop (no parallel Telegram race)', () => {
+  const wf = loadWf();
+  const to = (src, i) => ((((wf.connections[src] || {}).main || [])[i]) || []).map((c) => c.node);
+  const expectLoop = (producer, loop, sw, sampleOut) => {
+    const l = nodeByName(wf, loop);
+    assert.equal(l.type, 'n8n-nodes-base.splitInBatches');
+    assert.equal(l.parameters.batchSize, 1);
+    assert.ok(to(producer, 0).includes(loop) || to(producer, 1).includes(loop), `${producer} -> ${loop}`);
+    assert.deepEqual(to(loop, 1), [sw]);
+    assert.deepEqual(to(sampleOut, 0), [loop]);
+  };
+  expectLoop('Run — Train Render', 'Run — Loop Train Outs', 'IF — Train Kb', 'Out — Train Plain Mode');
+  expectLoop('IF — Exam Train Handoff', 'Run — Loop Exam Outs', 'IF — Exam Kb', 'Out — Exam Plain Mode');
+  // Exam: handoff false → loop (producer is the IF, output 1)
+  assert.deepEqual(to('IF — Exam Train Handoff', 1), ['Run — Loop Exam Outs']);
+  assert.deepEqual(to('IF — Exam Train Handoff', 0), ['Load — Exam Train Context']);
+  expectLoop('Run — Intake Render', 'Run — Loop Intake Outs', 'IF — Intake Kb', 'Out — Intake Plain Mode');
+});
+
+test('psy_08 Train Render: start messages merge, mode panel on the header, question last', () => {
+  const step = {
+    chat_id: '1',
+    finished: false,
+    outgoing: [
+      { to: { channel: 'telegram', external_chat_id: '1' }, text: 'Открываю тренировку по набору «Курс».' },
+      { to: { channel: 'telegram', external_chat_id: '1' }, text: 'Тренировка: «Курс». Вопросов: 34. Остановить — «Стоп» внизу.' },
+      {
+        to: { channel: 'telegram', external_chat_id: '1' },
+        text: 'Вопрос 1 из 34',
+        buttons: [[{ id: 'exam:stop', label: 'Стоп' }]],
+      },
+    ],
+  };
+  const rows = runTrainRender({ training_id: 't', status: 'active' }, { 'Run — Exam Train Step': step });
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].out_text, /Открываю тренировку/);
+  assert.match(rows[0].out_text, /Тренировка:/);
+  assert.equal(rows[0].keyboard_variant, 'plain_mode');
+  assert.match(rows[1].out_text, /Вопрос 1 из 34/);
+  assert.ok(rows[1].keyboard_variant !== 'plain_mode');
+});
+
+test('psy_08 Train Render: rating ack is before the next question', () => {
+  const step = {
+    chat_id: '1',
+    finished: false,
+    outgoing: [
+      { to: { channel: 'telegram', external_chat_id: '1' }, text: 'Записано: 2 — с трудом.' },
+      {
+        to: { channel: 'telegram', external_chat_id: '1' },
+        text: 'Вопрос 2 из 34',
+        buttons: [[{ id: 'exam:stop', label: 'Стоп' }]],
+      },
+    ],
+  };
+  const rows = runTrainRender(step, { 'Run — Exam Train Step': step });
+  assert.equal(rows[0].out_text, 'Записано: 2 — с трудом.');
+  assert.equal(rows[0].keyboard_variant, 'plain_mode');
+  assert.match(rows[1].out_text, /Вопрос 2 из 34/);
+});
+
+test('psy_08: /help in a mode keeps the mode panel; idle help stays inline', () => {
+  const wf = loadWf();
+  const to = (src, i) => ((((wf.connections[src] || {}).main || [])[i]) || []).map((c) => c.node);
+  assert.deepEqual(to('IF — Help Mode', 0), ['Out — help Mode']);
+  assert.deepEqual(to('IF — Help Mode', 1), ['Out — help']);
+  const route = nodeByName(wf, 'Run — Route').parameters.jsCode;
+  assert.match(route, /reply_panel: 'mode'/);
+  assert.match(route, /Идёт тренировка/);
+  assert.doesNotMatch(route, /отмените \(\/cancel\)/);
 });

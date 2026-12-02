@@ -521,6 +521,15 @@ function mainReplyKeyboard() {
   };
 }
 
+/** In-flow bottom panel: only stop + help (exam training, intakes, quiz). */
+function modeReplyKeyboard() {
+  return {
+    keyboard: [[{ text: MENU_LABELS.stop }, { text: MENU_LABELS.help }]],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
 /** Inline under /start and /help — same five actions, callback prefix menu: */
 function menuInlineKeyboard() {
   return inlineKeyboardRows([
@@ -834,5 +843,6 @@ module.exports = {
   commandFromMenuCallback,
   menuCallbackData,
   mainReplyKeyboard,
+  modeReplyKeyboard,
   menuInlineKeyboard,
 };

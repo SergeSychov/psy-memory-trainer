@@ -560,7 +560,7 @@ test('step: own_words via text + rating + check buttons, /stop command', () => {
   assert.equal(stop.state, null);
   assert.equal(stop.effects[0].type, 'finish_exam_session');
   const unk = step(r.state, cmd('quiz'), c0);
-  assert.match(unk.outgoing[0].text, /\/stop/);
+  assert.match(unk.outgoing[0].text, /«Стоп» внизу/);
   assert.equal(unk.state, r.state);
 });
 
@@ -576,7 +576,7 @@ test('step: text in choose mode points at the buttons; mode buttons switch', () 
 });
 
 test('step: no session / expired / foreign button ids', () => {
-  assert.match(step(null, text('привет'), c0).outgoing[0].text, /\/exam/);
+  assert.match(step(null, text('привет'), c0).outgoing[0].text, /«Экзамен» внизу/);
   assert.match(step(null, btn('exam:next:0'), c0).outgoing[0].text, /устарела/);
   const s = start(MODES.CHOOSE).state;
   const later = { now: NOW + (X.SESSION_TTL_MIN + 1) * 60000 };

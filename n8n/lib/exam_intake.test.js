@@ -146,7 +146,7 @@ test('/exam strips the bot suffix and works for any channel', () => {
 test('/exam without courses: asks to add a lecture first, no session', () => {
   const r = run(null, cmd('exam'), ctx({ courses: [] }));
   assert.equal(r.session, null);
-  assert.match(r.outgoing[0].text, /\/new/);
+  assert.match(r.outgoing[0].text, /Добавить лекцию/);
 });
 
 test('/exam: no quota -> refused; grant lifts the quota check', () => {
@@ -767,7 +767,7 @@ test('flow tag and prefix: every id emitted anywhere in the flow is exam: and <=
 test('renderExamNotification: ready / failed / expired; no links, no HTML', () => {
   const ready = renderExamNotification('exam_ready', { title: 'Набор <один> https://example.com/x', item_count: 12, quota_remaining: 1 });
   assert.match(ready, /готов: 12 вопросов/);
-  assert.match(ready, /\/exam/);
+  assert.match(ready, /«Экзамен» внизу/);
   assert.match(ready, /Осталось лекций в квоте: 1/);
   assertSafeText(ready, 'ready');
   assert.match(renderExamNotification('exam_ready', { item_count: 1 }), /1 вопрос\./);
@@ -784,4 +784,13 @@ test('errorText: shared link errors come from the lecture intake, unknown code f
   assert.equal(errorText('unsupported_link'), lecture.ERROR_TEXTS.unsupported_link);
   assert.equal(errorText('whatever'), errorText('pipeline_failed'));
   assert.match(errorText('pipeline_failed'), /набор/);
+});
+
+test('/stop mid-flow is the same as /cancel: session cleared, draft released', () => {
+  const c = ctx();
+  const prepare = toConfirmPrepare(c).session;
+  const r = run(prepare, cmd('stop'), c);
+  assert.equal(r.session, null);
+  assert.deepEqual(r.effects, [{ type: 'cancel_exam', exam_set_id: 'set-new', notify: false }]);
+  assert.equal(r.outgoing[0].text, T.cancelled);
 });

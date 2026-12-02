@@ -115,6 +115,10 @@ MAIN_REPLY_ROWS = [
     ["Добавить лекцию", "Стоп"],
     ["Справка"],
 ]
+# In-flow panel while a quiz, exam (intake or training), or lecture intake is open.
+MODE_REPLY_ROWS = [
+    ["Стоп", "Справка"],
+]
 MENU_INLINE_ROWS = [
     [("Квиз", "menu:quiz"), ("Экзамен", "menu:exam")],
     [("Добавить лекцию", "menu:new"), ("Стоп", "menu:stop")],
@@ -155,12 +159,13 @@ def tg_send(
     text: str,
     chat_id: str,
     reply_keyboard: bool = True,
+    panel: str = "main",
 ) -> dict:
     """sendMessage without inline keyboard.
 
-    By default attaches the persistent reply panel (resize + is_persistent).
-    Pass reply_keyboard=False only if a rare plain message must not re-assert the panel
-    (we do not use remove_keyboard anywhere).
+    By default attaches the persistent main reply panel (resize + is_persistent).
+    panel='mode' attaches only Стоп + Справка. Pass reply_keyboard=False if a
+    message must not change the current panel (Telegram keeps the last one).
     """
     params: dict = {
         "resource": "message",
@@ -175,8 +180,9 @@ def tg_send(
     }
     if reply_keyboard:
         # is_persistent is not in the n8n UI schema but Object.assign's into reply_markup.
+        rows = MODE_REPLY_ROWS if panel == "mode" else MAIN_REPLY_ROWS
         params["replyMarkup"] = "replyKeyboard"
-        params["replyKeyboard"] = _reply_keyboard_param(MAIN_REPLY_ROWS)
+        params["replyKeyboard"] = _reply_keyboard_param(rows)
         params["replyKeyboardOptions"] = {
             "resize_keyboard": True,
             "is_persistent": True,
@@ -742,7 +748,8 @@ const intakeOpen = !!intakeRow.intake_session_id && (
   (intakeRow.intake_open == null && (intakeExpMs == null || intakeExpMs > Date.now()))
 );
 const ev = norm.incoming_event || null;
-const intakeCmd = ['/new', '/cancel', '/status'].includes(norm.command);
+const intakeCmd = ['/new', '/cancel', '/status'].includes(norm.command) ||
+  (intakeOpen && norm.command === '/stop');
 const intakeBtn = norm.update_type === 'callback' && String(norm.callback_data || '').startsWith('new:');
 const intakeFlow = intakeOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
 
@@ -770,22 +777,22 @@ const examBtn = examBtnAny && EXAM_INTAKE_BTN.test(String(norm.callback_data));
 const examTrainBtn = examBtnAny && EXAM_TRAIN_BTN.test(String(norm.callback_data || ''));
 // /cancel and /status: an open exam dialog wins (it never coexists with a lecture dialog); otherwise psy_09 as before.
 const examCmd = ['/exam', '/exam_status'].includes(norm.command) ||
-  (examOpen && ['/cancel', '/status'].includes(norm.command));
+  (examOpen && ['/cancel', '/status', '/stop'].includes(norm.command));
 const examFlow = examOpen && !!ev && (ev.kind === 'text' || ev.kind === 'file');
 const examTrainFlow = TRAINING_WIRED && examTrainingOpen && !!ev && (
   examTrainBtn || ev.kind === 'text' || (ev.kind === 'command' && ev.command === 'stop')
 );
 if (norm.command === '/exam' && intakeOpen) {{
-  return reply('help', 'Сейчас идёт добавление лекции. Завершите его или отмените (/cancel), затем нажмите «Экзамен».');
+  return reply('help', 'Сейчас идёт добавление лекции. Завершите его или нажмите «Стоп», затем нажмите «Экзамен».', {{ reply_panel: 'mode' }});
 }}
 if (norm.command === '/exam' && examTrainingOpen) {{
-  return reply('help', 'Сейчас идёт тренировка. Завершите её («Стоп») или дойдите до конца, затем нажмите «Экзамен».');
+  return reply('help', 'Сейчас идёт тренировка. Завершите её («Стоп») или дойдите до конца, затем нажмите «Экзамен».', {{ reply_panel: 'mode' }});
 }}
 if (norm.command === '/new' && examOpen) {{
-  return reply('help', 'Сейчас идёт подготовка экзамена. Завершите её или отмените (/cancel), затем нажмите «Добавить лекцию».');
+  return reply('help', 'Сейчас идёт подготовка экзамена. Завершите её или нажмите «Стоп», затем нажмите «Добавить лекцию».', {{ reply_panel: 'mode' }});
 }}
 if (norm.command === '/new' && examTrainingOpen) {{
-  return reply('help', 'Сейчас идёт тренировка. Завершите её («Стоп»), затем нажмите «Добавить лекцию».');
+  return reply('help', 'Сейчас идёт тренировка. Завершите её («Стоп»), затем нажмите «Добавить лекцию».', {{ reply_panel: 'mode' }});
 }}
 if (examTrainFlow) {{
   return reply('exam_train', '', {{
@@ -860,6 +867,18 @@ if (norm.command === '/start') {{
 }}
 
 if (norm.command === '/help') {{
+  if (examTrainingOpen) {{
+    return reply('help', 'Идёт тренировка: ответьте на вопрос кнопками A–D или своими словами. «Стоп» внизу завершит тренировку.', {{ reply_panel: 'mode' }});
+  }}
+  if (examOpen) {{
+    return reply('help', 'Готовим экзаменационный набор. Выбирайте кнопками под сообщением. «Стоп» внизу отменит подготовку.', {{ reply_panel: 'mode' }});
+  }}
+  if (intakeOpen) {{
+    return reply('help', 'Добавляем лекцию. Выбирайте кнопками под сообщением или пришлите материал. «Стоп» внизу отменит добавление.', {{ reply_panel: 'mode' }});
+  }}
+  if (hasOpen) {{
+    return reply('help', 'Идёт квиз: отвечайте кнопками A–D под вопросом. «Стоп» внизу завершит сессию.', {{ reply_panel: 'mode' }});
+  }}
   return reply('help', helpText({{ ownsCourses: isOwner }}));
 }}
 
@@ -1361,8 +1380,8 @@ if (Array.isArray(res.outgoing) && res.outgoing.length) {
 } else if (fallbackChat) {
   const coreErr = typeof res.error === 'string' ? res.error : '';
   const text = coreErr
-    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или отправьте /cancel.'
-    : 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.';
+    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или нажмите «Стоп» внизу.'
+    : 'Не получилось обработать команду. Попробуйте ещё раз или нажмите «Стоп» внизу.';
   list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text }];
 } else {
   list = [];
@@ -1373,6 +1392,20 @@ list = list.slice().sort((a, b) => {
   const bb = Array.isArray(b && b.buttons) && b.buttons.length ? 1 : 0;
   return ab - bb;
 });
+{
+  const plains = [];
+  let i = 0;
+  const hasB = (m) => Array.isArray(m && m.buttons) && m.buttons.length;
+  while (i < list.length && !hasB(list[i])) { plains.push(list[i]); i += 1; }
+  if (plains.length >= 2) {
+    const merged = { ...plains[0], text: plains.map((p) => String(p.text).trim()).join('\n\n') };
+    list = [merged, ...list.slice(i)];
+  }
+}
+const keepOn = res.keep_session === true || res.keep_session === 't';
+const keepOff = res.keep_session === false || res.keep_session === 'f';
+const hasAnyBtns = list.some((m) => Array.isArray(m && m.buttons) && m.buttons.length);
+const plainPanel = keepOff || (!keepOn && !hasAnyBtns) ? 'plain_main' : 'plain_mode';
 const out = [];
 for (const m of list) {
   if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;
@@ -1385,11 +1418,13 @@ for (const m of list) {
     : [];
   const inline = rows.map((r) => r.map((b) => ({ text: String(b.label), callback_data: String(b.id) })));
   let keyboard_variant = variantOf(rows);
+  const hasKb = inline.length && keyboard_variant !== 'plain';
+  if (!hasKb) keyboard_variant = plainPanel;
   out.push({
     json: {
       chat_id,
       out_text: text,
-      keyboard: inline.length && keyboard_variant !== 'plain' ? { inline_keyboard: inline } : null,
+      keyboard: hasKb ? { inline_keyboard: inline } : null,
       keyboard_variant,
       kb_rows: inline.length,
     },
@@ -1444,11 +1479,13 @@ def append_intake_keyboard_outs(
     always followed by the 2-btn row «Новый курс / Отмена». Anything else -> plain text.
     """
     navs = ["none", "next", "prev", "both"]
-    cases = ["cancel", "pair"] + [f"{k}/{nav}" for k in range(1, 5) for nav in navs]
+    inline_cases = ["cancel", "pair"] + [f"{k}/{nav}" for k in range(1, 5) for nav in navs]
+    cases = inline_cases + ["plain_mode", "plain_main"]
     sw = switch_keyboard_variant("IF — Intake Kb", x, y, cases)
     nodes.append(sw)
     link(connections, switch_from, sw["name"])
-    for idx, case in enumerate(cases):
+    out_names = []
+    for idx, case in enumerate(inline_cases):
         dy = idx * 100
         if case == "cancel":
             inline = _rows_from_kb("$json", 1, 1)
@@ -1460,15 +1497,16 @@ def append_intake_keyboard_outs(
         out = tg_send_intake_markup(f"Out — Intake ({case})", x + 220, y + dy, inline=inline)
         nodes.append(out)
         link(connections, sw["name"], out["name"], src_output=idx)
-    plain = tg_send(
-        "Out — Intake Plain",
-        x + 220,
-        y + len(cases) * 100,
-        text="={{ $json.out_text }}",
-        chat_id="={{ $json.chat_id }}",
+        out_names.append(out["name"])
+    out_names.extend(
+        _append_plain_panel_outs(nodes, connections, sw["name"], "Intake", x + 220, y + len(inline_cases) * 100, len(inline_cases))
     )
-    nodes.append(plain)
-    link(connections, sw["name"], plain["name"], src_output=len(cases))
+    insert_sequential_loop(
+        nodes, connections,
+        loop_name="Run — Loop Intake Outs",
+        producer=switch_from, switch=sw["name"], out_names=out_names,
+        x=x - 200, y=y,
+    )
     return sw["name"]
 
 
@@ -1546,8 +1584,8 @@ if (Array.isArray(res.outgoing) && res.outgoing.length) {
 } else if (fallbackChat) {
   const coreErr = typeof res.error === 'string' ? res.error : '';
   const text = coreErr
-    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или отправьте /cancel.'
-    : 'Не получилось обработать команду. Попробуйте ещё раз или отправьте /cancel.';
+    ? 'Произошла внутренняя ошибка при обработке. Квота не списана. Попробуйте ещё раз или нажмите «Стоп» внизу.'
+    : 'Не получилось обработать команду. Попробуйте ещё раз или нажмите «Стоп» внизу.';
   list = [{ to: { channel: 'telegram', external_chat_id: fallbackChat }, text }];
 } else {
   list = [];
@@ -1563,6 +1601,20 @@ list = list.slice().sort((a, b) => {
   const bb = Array.isArray(b && b.buttons) && b.buttons.length ? 1 : 0;
   return ab - bb;
 });
+{
+  const plains = [];
+  let i = 0;
+  const hasB = (m) => Array.isArray(m && m.buttons) && m.buttons.length;
+  while (i < list.length && !hasB(list[i])) { plains.push(list[i]); i += 1; }
+  if (plains.length >= 2) {
+    const merged = { ...plains[0], text: plains.map((p) => String(p.text).trim()).join('\n\n') };
+    list = [merged, ...list.slice(i)];
+  }
+}
+const keepOn = res.keep_session === true || res.keep_session === 't';
+const keepOff = res.keep_session === false || res.keep_session === 'f';
+const hasAnyBtns = list.some((m) => Array.isArray(m && m.buttons) && m.buttons.length);
+const plainPanel = keepOff || (!keepOn && !hasAnyBtns) ? 'plain_main' : 'plain_mode';
 const out = [];
 for (const m of list) {
   if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;
@@ -1574,13 +1626,15 @@ for (const m of list) {
     ? m.buttons.filter((r) => Array.isArray(r) && r.length && r.every((b) => b && b.label && b.id))
     : [];
   const inline = rows.map((r) => r.map((b) => ({ text: String(b.label), callback_data: String(b.id) })));
-  const keyboard_variant = variantOf(rows);
+  let keyboard_variant = variantOf(rows);
+  const hasKb = inline.length && keyboard_variant !== 'plain';
+  if (!hasKb) keyboard_variant = plainPanel;
   out.push({
     json: {
       train_handoff: false,
       chat_id,
       out_text: text,
-      keyboard: inline.length && keyboard_variant !== 'plain' ? { inline_keyboard: inline } : null,
+      keyboard: hasKb ? { inline_keyboard: inline } : null,
       keyboard_variant,
       kb_rows: inline.length,
     },
@@ -1613,13 +1667,15 @@ def append_exam_keyboard_outs(
     then a tail row (t1 = [Отмена], t2 = [Новый набор, Отмена]). Anything else -> plain text.
     """
     navs = ["none", "next", "prev", "both"]
-    cases = ["cancel", "pair"] + [
+    inline_cases = ["cancel", "pair"] + [
         f"{k}/{nav}/{tail}" for k in range(1, 5) for nav in navs for tail in ("t1", "t2")
     ]
+    cases = inline_cases + ["plain_mode", "plain_main"]
     sw = switch_keyboard_variant("IF — Exam Kb", x, y, cases)
     nodes.append(sw)
-    link(connections, switch_from, sw["name"])
-    for idx, case in enumerate(cases):
+    # Producer is rewired after this (Handoff false → Loop → this switch).
+    out_names = []
+    for idx, case in enumerate(inline_cases):
         dy = idx * 100
         if case == "cancel":
             inline = _rows_from_kb("$json", 1, 1)
@@ -1631,16 +1687,12 @@ def append_exam_keyboard_outs(
         out = tg_send_intake_markup(f"Out — Exam ({case})", x + 220, y + dy, inline=inline)
         nodes.append(out)
         link(connections, sw["name"], out["name"], src_output=idx)
-    plain = tg_send(
-        "Out — Exam Plain",
-        x + 220,
-        y + len(cases) * 100,
-        text="={{ $json.out_text }}",
-        chat_id="={{ $json.chat_id }}",
+        out_names.append(out["name"])
+    out_names.extend(
+        _append_plain_panel_outs(nodes, connections, sw["name"], "Exam", x + 220, y + len(inline_cases) * 100, len(inline_cases))
     )
-    nodes.append(plain)
-    link(connections, sw["name"], plain["name"], src_output=len(cases))
-    return sw["name"]
+    # Loop is inserted at the call site after handoff rewire (false → loop).
+    return sw["name"], out_names
 
 
 def _train_rows(item_expr: str, case: str) -> dict:
@@ -1671,30 +1723,101 @@ def _train_rows(item_expr: str, case: str) -> dict:
     return {"rows": rows}
 
 
-def _rewire_exam_handoff(connections: dict) -> None:
-    """IF — Exam Train Handoff: output0(true)->Load train, output1(false)->IF Exam Kb."""
+def _rewire_exam_handoff(connections: dict, false_target: str = "IF — Exam Kb") -> None:
+    """IF — Exam Train Handoff: output0(true)->Load train, output1(false)->loop or Exam Kb."""
     src = "IF — Exam Train Handoff"
-    kb = "IF — Exam Kb"
     load = "Load — Exam Train Context"
     mains = connections.get(src, {}).get("main", [])
-    # Clear whatever append_exam_keyboard_outs attached.
     connections.setdefault(src, {})["main"] = [
         [{"node": load, "type": "main", "index": 0}],
-        [{"node": kb, "type": "main", "index": 0}],
+        [{"node": false_target, "type": "main", "index": 0}],
     ]
-    # Keep linter quiet if structure differed.
     _ = mains
+
+
+def _append_plain_panel_outs(
+    nodes: list, connections: dict, sw_name: str, prefix: str, x: int, y: int, start_idx: int
+) -> list[str]:
+    """plain_mode / plain_main switch cases + fallback Out — {prefix} Plain (panel unchanged)."""
+    names = []
+    for i, (case, panel) in enumerate((("plain_mode", "mode"), ("plain_main", "main"))):
+        suffix = "Plain Mode" if panel == "mode" else "Plain Main"
+        out = tg_send(
+            f"Out — {prefix} {suffix}",
+            x,
+            y + i * 100,
+            text="={{ $json.out_text }}",
+            chat_id="={{ $json.chat_id }}",
+            panel=panel,
+        )
+        nodes.append(out)
+        link(connections, sw_name, out["name"], src_output=start_idx + i)
+        names.append(out["name"])
+    fallback = tg_send(
+        f"Out — {prefix} Plain",
+        x,
+        y + 200,
+        text="={{ $json.out_text }}",
+        chat_id="={{ $json.chat_id }}",
+        reply_keyboard=False,
+    )
+    nodes.append(fallback)
+    link(connections, sw_name, fallback["name"], src_output=start_idx + 2)
+    names.append(fallback["name"])
+    return names
+
+
+def loop_one(name: str, x: int, y: int) -> dict:
+    """splitInBatches v3, batch 1: output 0 = done, output 1 = one item."""
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.splitInBatches",
+        "typeVersion": 3,
+        "position": [x, y],
+        "parameters": {"batchSize": 1, "options": {}},
+    }
+
+
+def insert_sequential_loop(
+    nodes: list,
+    connections: dict,
+    *,
+    loop_name: str,
+    producer: str,
+    switch: str,
+    out_names: list[str],
+    x: int,
+    y: int,
+    skip_producer_link: bool = False,
+) -> str:
+    """Send switch outs one at a time, in producer item order, waiting for each Telegram node.
+
+    Telegram deliveries from parallel outs race (question can arrive before the header).
+    """
+    nodes.append(loop_one(loop_name, x, y))
+    if not skip_producer_link:
+        mains = connections.get(producer, {}).get("main", [])
+        if mains:
+            connections[producer]["main"][0] = [e for e in mains[0] if e.get("node") != switch]
+        link(connections, producer, loop_name)
+    link(connections, loop_name, switch, src_output=1)
+    for n in out_names:
+        link(connections, n, loop_name)
+    return loop_name
 
 
 def append_train_keyboard_outs(
     nodes: list, connections: dict, *, x: int, y: int, switch_from: str
 ) -> str:
     """Switch `IF — Train Kb` for exam training shapes: ad · rate_check · rate · pair · cancel · plain."""
-    cases = ["ad", "rate_check", "rate", "pair", "cancel"]
+    inline_cases = ["ad", "rate_check", "rate", "pair", "cancel"]
+    cases = inline_cases + ["plain_mode", "plain_main"]
     sw = switch_keyboard_variant("IF — Train Kb", x, y, cases)
     nodes.append(sw)
     link(connections, switch_from, sw["name"])
-    for idx, case in enumerate(cases):
+    out_names = []
+    for idx, case in enumerate(inline_cases):
         out = tg_send_intake_markup(
             f"Out — Train ({case})",
             x + 220,
@@ -1703,15 +1826,16 @@ def append_train_keyboard_outs(
         )
         nodes.append(out)
         link(connections, sw["name"], out["name"], src_output=idx)
-    plain = tg_send(
-        "Out — Train Plain",
-        x + 220,
-        y + len(cases) * 100,
-        text="={{ $json.out_text }}",
-        chat_id="={{ $json.chat_id }}",
+        out_names.append(out["name"])
+    out_names.extend(
+        _append_plain_panel_outs(nodes, connections, sw["name"], "Train", x + 220, y + len(inline_cases) * 100, len(inline_cases))
     )
-    nodes.append(plain)
-    link(connections, sw["name"], plain["name"], src_output=len(cases))
+    insert_sequential_loop(
+        nodes, connections,
+        loop_name="Run — Loop Train Outs",
+        producer=switch_from, switch=sw["name"], out_names=out_names,
+        x=x - 200, y=y,
+    )
     return sw["name"]
 
 
@@ -1852,9 +1976,9 @@ if (!Array.isArray(st.outgoing)) {{
   st = src || {{}};
 }}
 const list = Array.isArray(st.outgoing) ? st.outgoing : [];
-const rendered = renderOutgoing(list, st.chat_id);
+const rendered = renderOutgoing(list, st.chat_id, {{ reply_panel: st.finished ? 'main' : 'mode' }});
 if (!rendered.length && st.chat_id && st.finished) {{
-  return [{{ json: {{ chat_id: String(st.chat_id), out_text: 'Тренировка завершена.', keyboard: null, keyboard_variant: 'none', kb_rows: 0 }} }}];
+  return [{{ json: {{ chat_id: String(st.chat_id), out_text: 'Тренировка завершена.', keyboard: null, keyboard_variant: 'plain_main', kb_rows: 0 }} }}];
 }}
 return rendered.map((row) => ({{ json: row }}));
 """.strip()
@@ -2008,12 +2132,35 @@ LEFT JOIN LATERAL (
     for i, action in enumerate(["welcome", "help", "busy", "stop_idle"]):
         if action == "help":
             send = tg_send_menu_inline(
-                f"Out — {action}",
-                1280,
+                "Out — help",
+                1520,
                 y_simple + i * 120,
                 text="={{ $json.out_text }}",
                 chat_id="={{ $json.chat_id }}",
             )
+            nodes.append(
+                iff(
+                    "IF — Help Mode",
+                    "={{ String($json.reply_panel || '') }}",
+                    "mode",
+                    1280,
+                    y_simple + i * 120,
+                    op="equals",
+                )
+            )
+            mode_help = tg_send(
+                "Out — help Mode",
+                1520,
+                y_simple + i * 120 - 80,
+                text="={{ $json.out_text }}",
+                chat_id="={{ $json.chat_id }}",
+                panel="mode",
+            )
+            nodes.append(mode_help)
+            nodes.append(send)
+            link(connections, "Run — Switch Action", "IF — Help Mode", src_output=cases.index(action))
+            link(connections, "IF — Help Mode", "Out — help Mode", src_output=0)
+            link(connections, "IF — Help Mode", "Out — help", src_output=1)
         else:
             send = tg_send(
                 f"Out — {action}",
@@ -2022,8 +2169,8 @@ LEFT JOIN LATERAL (
                 text="={{ $json.out_text }}",
                 chat_id="={{ $json.chat_id }}",
             )
-        nodes.append(send)
-        link(connections, "Run — Switch Action", send["name"], src_output=cases.index(action))
+            nodes.append(send)
+            link(connections, "Run — Switch Action", send["name"], src_output=cases.index(action))
 
 
     # Dismiss spinner when the user tapped menu:* (welcome/help/busy/stop_idle/stop).
@@ -3242,12 +3389,20 @@ RETURNING id, status;
     link(connections, "Exec — psy_11 Exam Core", "Run — Exam Bridge")
     link(connections, "Run — Exam Bridge", "IF — Exam Train Handoff")
     # false (no handoff) → intake keyboards. true → training load (wired below).
-    append_exam_keyboard_outs(
+    _sw_name, exam_out_names = append_exam_keyboard_outs(
         nodes, connections, x=2240, y=y1 + 200, switch_from="IF — Exam Train Handoff"
     )
-    # append_exam_keyboard_outs linked handoff→Exam Kb on the default edge; IF true is handoff.
-    # Rewire: true → Load train context, false → Exam Kb.
-    _rewire_exam_handoff(connections)
+    # Handoff true → Load train; false → sequential loop → Exam Kb (not parallel outs).
+    insert_sequential_loop(
+        nodes, connections,
+        loop_name="Run — Loop Exam Outs",
+        producer="IF — Exam Train Handoff",
+        switch="IF — Exam Kb",
+        out_names=exam_out_names,
+        x=2120, y=y1 + 200,
+        skip_producer_link=True,
+    )
+    _rewire_exam_handoff(connections, false_target="Run — Loop Exam Outs")
 
     # ---- exam_train branch (start from handoff OR step from Route) ----
     y2 = 8200

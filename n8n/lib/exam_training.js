@@ -42,7 +42,7 @@ const STOP_RATIO = LIMITS.stop_ratio;
 const T_MONTHLY = Object.freeze({
   checkExhausted:
     'Лимит проверок ответа на этот месяц исчерпан (200). Эталон выше — оцените ответ сами кнопками 1–4.',
-  trainingBusy: 'Сейчас идёт тренировка. Завершите её (/stop) или дойдите до конца, затем отправьте /exam.',
+  trainingBusy: 'Сейчас идёт тренировка. Завершите её кнопкой «Стоп» внизу или дойдите до конца, затем нажмите «Экзамен» внизу.',
   chatFileRefuse:
     'Файл из чата в режиме экзамена не принимаю. Список вопросов — текстом сообщения или публичной ссылкой.',
 });
@@ -387,8 +387,29 @@ function budgetAllows(spentMonthUsd, budgetUsd = MONTHLY_BUDGET_USD, stopRatio =
 
 /**
  * Explicit keyboard_variant for training outs (do not reuse intake variantOf).
- *   ad | rate_check | rate | pair | cancel | plain
+ *   ad | rate_check | rate | pair | cancel | plain | plain_mode | plain_main | none
  */
+function hasButtons(m) {
+  return Array.isArray(m && m.buttons) && m.buttons.some((r) => Array.isArray(r) && r.length);
+}
+
+/** Join consecutive leading buttonless messages (e.g. «Открываю…» + «Тренировка…»). */
+function mergeLeadingPlains(list) {
+  const messages = (Array.isArray(list) ? list : []).filter(
+    (m) => m && typeof m.text === 'string' && m.text.trim(),
+  );
+  if (messages.length < 2) return messages;
+  let i = 0;
+  const plains = [];
+  while (i < messages.length && !hasButtons(messages[i])) {
+    plains.push(messages[i]);
+    i += 1;
+  }
+  if (plains.length < 2) return messages;
+  const merged = { ...plains[0], text: plains.map((p) => String(p.text).trim()).join('\n\n') };
+  return [merged, ...messages.slice(i)];
+}
+
 function keyboardVariant(rows) {
   if (!Array.isArray(rows) || !rows.length) return 'none';
   const shape = rows.map((r) => (Array.isArray(r) ? r.length : 0)).join(',');
@@ -409,11 +430,13 @@ function escapeHtml(s) {
 
 /**
  * OutgoingMessage[] → Telegram render items (HTML + splitText + keyboard_variant).
- * Buttons stay only on the last chunk of each message.
+ * Leading plains are merged. Buttons stay only on the last chunk of each message.
+ * opts.reply_panel: 'mode' (default, in-flow) | 'main' (stop/finish) — for buttonless messages.
  */
-function renderOutgoing(list, fallbackChat) {
+function renderOutgoing(list, fallbackChat, opts) {
+  const panel = opts && opts.reply_panel === 'main' ? 'main' : 'mode';
   const out = [];
-  const messages = Array.isArray(list) ? list : [];
+  const messages = mergeLeadingPlains(list);
   for (const m of messages) {
     if (!m || typeof m.text !== 'string' || !m.text.trim()) continue;
     const chat_id = (m.to && m.to.external_chat_id != null
@@ -429,14 +452,17 @@ function renderOutgoing(list, fallbackChat) {
     for (let i = 0; i < parts.length; i += 1) {
       const last = i === parts.length - 1;
       const kb = last && inline.length ? inline : [];
-      const variant = last ? keyboardVariant(rows) : 'none';
+      let variant;
+      if (kb.length) variant = keyboardVariant(rows);
+      else if (last) variant = panel === 'main' ? 'plain_main' : 'plain_mode';
+      else variant = 'none';
       out.push({
         chat_id,
         out_text: escapeHtml(parts[i]),
         keyboard: kb.length && variant !== 'plain' && variant !== 'none'
           ? { inline_keyboard: kb }
           : null,
-        keyboard_variant: kb.length ? variant : 'none',
+        keyboard_variant: variant,
         kb_rows: kb.length,
       });
     }
@@ -491,7 +517,7 @@ function runTurn(p) {
   if (!state) {
     return {
       state: null,
-      outgoing: to ? [{ to, text: 'Тренировка не запущена. Чтобы начать, отправьте /exam.' }] : [],
+      outgoing: to ? [{ to, text: 'Тренировка не запущена. Чтобы начать, нажмите «Экзамен» внизу.' }] : [],
       effects: [],
       reviewRow: null,
       cardPatch: null,
@@ -673,6 +699,7 @@ module.exports = {
   keyboardVariant,
   escapeHtml,
   renderOutgoing,
+  mergeLeadingPlains,
   assertExamCallbacks,
   runTurn,
   applyCheckLlm,

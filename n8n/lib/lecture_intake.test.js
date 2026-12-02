@@ -1074,7 +1074,7 @@ test('no session: text / file / stale button hints, nothing created', () => {
     const r = run(null, e);
     assert.equal(r.session, null);
     assert.deepEqual(r.effects, []);
-    assert.match(allText(r), /\/new/);
+    assert.match(allText(r), /Добавить лекцию/);
   }
   assert.match(allText(run(null, btn('new:ok'))), /устарела/);
 });
@@ -1101,7 +1101,7 @@ test('unknown command -> help line, session untouched', () => {
   const s = toAwaitSource();
   const r = run(s, cmd('whatever'));
   assert.equal(r.session, s);
-  assert.match(allText(r), /\/new/);
+  assert.match(allText(r), /Добавить лекцию/);
 });
 
 test('invalid events throw invalid_event without echoing values', () => {
@@ -1193,7 +1193,7 @@ test('renderNotification: done', () => {
   const t = renderNotification('request_done', { lecture_title: 'Тема 1', quota_remaining: 1 });
   assert.match(t, /Тема 1/);
   assert.match(t, /готова/);
-  assert.match(t, /\/quiz/);
+  assert.match(t, /«Квиз» внизу/);
   assert.match(t, /Осталось лекций в квоте: 1/);
   assert.ok(!/квоте/.test(renderNotification('request_done', {})));
   assert.match(renderNotification('request_done', { quota_remaining: null }), /без ограничений/);
