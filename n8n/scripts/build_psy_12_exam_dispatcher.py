@@ -93,7 +93,8 @@ const constants = {
   workflow_name: '__WF_NAME__',
   whisper_base: '__WHISPER_BASE__',
 __LLM__
-  // Per exam set: hard cap on LLM spend (also passed to confirm_exam_set by psy_11).
+  // Per exam set: ONE hard cap on all LLM spend (generate + expert review), measured from llm_usage and
+  // also passed to confirm_exam_set by psy_11. Generate keeps a reserve for the review (see below).
   set_cap_usd: 0.2,
   max_output_tokens_item: 1100,
   est_output_tokens_item: 450,
@@ -110,9 +111,10 @@ __LLM__
   strong_cosine: 0.55,
   strong_ts_rank: 0.05,
   prompt_versions: { generate: 'exam_gen_v3' },
-  // Expert review (step `review`): own allowance on top of the generate cap, measured per set from llm_usage
-  // (steps exam_review_*). Gate before any call; real cost can exceed the estimate, so it is padded.
-  review_cap_usd: 0.1,
+  // Expert review (step `review`) spends from the SAME set_cap_usd as generate (no separate allowance):
+  // generate leaves est_review_cost_per_question_usd per question unspent (peak prices, both review calls,
+  // already padded), and the review gate checks everything spent on the set so far plus its padded estimate.
+  est_review_cost_per_question_usd: 0.0032,
   review_overrun: 1.3,
 };
 return [{ json: { constants } }];
@@ -606,10 +608,11 @@ const out = plan.map((p, idx) => {
     },
   };
 });
-// Pre-flight gate (nothing is spent when it fails): per-set cap and the monthly stop.
+// Pre-flight gate (nothing is spent when it fails): per-set cap (generate + the review reserve) and the monthly stop.
 const spentSet = out.length ? out[0].spent_set_usd : 0;
 const spentMonth = out.length ? out[0].spent_month_usd : 0;
-if (spentSet + projected > C.set_cap_usd) {
+const reviewReserve = out.length * C.est_review_cost_per_question_usd;
+if (spentSet + projected + reviewReserve > C.set_cap_usd) {
   return [{ json: { gate_fail: 'set_cap', projected_usd: Number(projected.toFixed(5)) } }];
 }
 if (spentMonth + projected >= C.monthly_budget_usd * C.stop_ratio) {
@@ -810,8 +813,8 @@ REVIEW_LOAD_SQL = """SELECT
     '[]'::jsonb
   ) AS fragments,
   COALESCE((
-    SELECT sum(u.cost_usd) FROM psy.llm_usage u WHERE u.exam_set_id = s.id AND u.step LIKE 'exam\\_review%'
-  ), 0)::float8 AS spent_review_usd,
+    SELECT sum(u.cost_usd) FROM psy.llm_usage u WHERE u.exam_set_id = s.id
+  ), 0)::float8 AS spent_set_usd,
   COALESCE((
     SELECT sum(u.cost_usd) FROM psy.llm_usage u
     WHERE u.created_at >= (date_trunc('month', now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')
@@ -861,11 +864,12 @@ for (const r of rows) {
     reqs.push({ item_id: r.item_id, kind, request_body: q.request_body });
   }
 }
-// Pre-flight gate (nothing is spent when it fails): the review allowance of this set and the monthly stop.
+// Pre-flight gate (nothing is spent when it fails): the one per-set cap (everything spent on the set,
+// generate included) and the monthly stop.
 const padded = projected * C.review_overrun;
-const spentReview = Number(rows[0].spent_review_usd) || 0;
+const spentSet = Number(rows[0].spent_set_usd) || 0;
 const spentMonth = Number(rows[0].spent_month_usd) || 0;
-if (spentReview + padded > C.review_cap_usd) {
+if (spentSet + padded > C.set_cap_usd) {
   return [{ json: { gate_fail: 'review_set_cap', projected_usd: Number(padded.toFixed(5)) } }];
 }
 if (spentMonth + padded >= C.monthly_budget_usd * C.stop_ratio) {

@@ -2,7 +2,7 @@
   "name": "psy_12_exam_dispatcher",
   "nodes": [
     {
-      "id": "f7a99813-e92a-4c1c-bdab-cc386a81ebaa",
+      "id": "d388f9f9-1ebd-4baf-a4bc-70eb4dcda31a",
       "name": "NOTE — In",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "ff2cb6ca-b201-4164-8e94-ef8d9de49bd5",
+      "id": "f067c860-1e2d-4f19-b973-fa8e745747c7",
       "name": "NOTE — Claim",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -34,7 +34,7 @@
       }
     },
     {
-      "id": "bbbdda3f-42db-4d1c-b115-a03f5fb9c1e7",
+      "id": "649e4872-470c-45d8-82de-5d69467ee1ad",
       "name": "NOTE — Steps",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -50,7 +50,7 @@
       }
     },
     {
-      "id": "fa2963a4-f933-4436-a4b6-c1259a3dd3b5",
+      "id": "65007c01-54fb-47a9-9cce-3b52b577c55a",
       "name": "NOTE — Finalize / Outbox",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -66,7 +66,7 @@
       }
     },
     {
-      "id": "9c558194-059d-488e-a38e-8e4373eb08ed",
+      "id": "aae959b3-124d-4d32-9ee2-5c267e1a14ca",
       "name": "In — Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -86,7 +86,7 @@
       }
     },
     {
-      "id": "8b10285f-11da-4524-833a-3c6ce3135a94",
+      "id": "689cd80b-9070-45b4-8f6e-cd24ce79b8e2",
       "name": "Run — Init",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -95,11 +95,11 @@
         300
       ],
       "parameters": {
-        "jsCode": "// Optional env (names only in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL.\n// Defaults: docker-network host `ollama` (not a secret) + bge-m3 / 1024.\n// $env may be blocked by the instance (n8n 2.x Code nodes): then the defaults below still apply.\nlet ollamaBase = 'http://ollama:11434';\nlet ollamaModel = 'bge-m3';\ntry {\n  const envBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\\/+$/, '');\n  if (envBase) ollamaBase = envBase;\n  const envModel = String($env.OLLAMA_EMBED_MODEL || '').trim();\n  if (envModel) ollamaModel = envModel;\n} catch (_e) {}\nconst constants = {\n  workflow_version: 'psy_12_exam_dispatcher_v2',\n  workflow_name: 'psy_12_exam_dispatcher',\n  whisper_base: 'http://psy-whisper:8080',\n  llm_model: 'deepseek-flash',\n  thinking: { type: 'disabled' },\n  prices_usd_per_1m: { tier: 'peak', miss: 0.3, hit: 0.006, out: 1.2 },\n  chars_per_token: 2,\n  monthly_budget_usd: 5,\n  stop_ratio: 0.8,\n  // Per exam set: hard cap on LLM spend (also passed to confirm_exam_set by psy_11).\n  set_cap_usd: 0.2,\n  max_output_tokens_item: 1100,\n  est_output_tokens_item: 450,\n  temperature: 0.2,\n  top_k: 3,\n  // Knowledge base chunking / embeddings (bge-m3 = 1024 dims, migration 0010).\n  chunk_chars: 800,\n  chunk_overlap_chars: 100,\n  max_chunks: 1500,\n  embed_dim: 1024,\n  ollama_base: ollamaBase,\n  ollama_embed_model: ollamaModel,\n  // Coverage: cosine score (embedding path) or ts_rank (keyword path) that counts as \"strong\".\n  strong_cosine: 0.55,\n  strong_ts_rank: 0.05,\n  prompt_versions: { generate: 'exam_gen_v3' },\n  // Expert review (step `review`): own allowance on top of the generate cap, measured per set from llm_usage\n  // (steps exam_review_*). Gate before any call; real cost can exceed the estimate, so it is padded.\n  review_cap_usd: 0.1,\n  review_overrun: 1.3,\n};\nreturn [{ json: { constants } }];"
+        "jsCode": "// Optional env (names only in git): OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL.\n// Defaults: docker-network host `ollama` (not a secret) + bge-m3 / 1024.\n// $env may be blocked by the instance (n8n 2.x Code nodes): then the defaults below still apply.\nlet ollamaBase = 'http://ollama:11434';\nlet ollamaModel = 'bge-m3';\ntry {\n  const envBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\\/+$/, '');\n  if (envBase) ollamaBase = envBase;\n  const envModel = String($env.OLLAMA_EMBED_MODEL || '').trim();\n  if (envModel) ollamaModel = envModel;\n} catch (_e) {}\nconst constants = {\n  workflow_version: 'psy_12_exam_dispatcher_v2',\n  workflow_name: 'psy_12_exam_dispatcher',\n  whisper_base: 'http://psy-whisper:8080',\n  llm_model: 'deepseek-flash',\n  thinking: { type: 'disabled' },\n  prices_usd_per_1m: { tier: 'peak', miss: 0.3, hit: 0.006, out: 1.2 },\n  chars_per_token: 2,\n  monthly_budget_usd: 5,\n  stop_ratio: 0.8,\n  // Per exam set: ONE hard cap on all LLM spend (generate + expert review), measured from llm_usage and\n  // also passed to confirm_exam_set by psy_11. Generate keeps a reserve for the review (see below).\n  set_cap_usd: 0.2,\n  max_output_tokens_item: 1100,\n  est_output_tokens_item: 450,\n  temperature: 0.2,\n  top_k: 3,\n  // Knowledge base chunking / embeddings (bge-m3 = 1024 dims, migration 0010).\n  chunk_chars: 800,\n  chunk_overlap_chars: 100,\n  max_chunks: 1500,\n  embed_dim: 1024,\n  ollama_base: ollamaBase,\n  ollama_embed_model: ollamaModel,\n  // Coverage: cosine score (embedding path) or ts_rank (keyword path) that counts as \"strong\".\n  strong_cosine: 0.55,\n  strong_ts_rank: 0.05,\n  prompt_versions: { generate: 'exam_gen_v3' },\n  // Expert review (step `review`) spends from the SAME set_cap_usd as generate (no separate allowance):\n  // generate leaves est_review_cost_per_question_usd per question unspent (peak prices, both review calls,\n  // already padded), and the review gate checks everything spent on the set so far plus its padded estimate.\n  est_review_cost_per_question_usd: 0.0032,\n  review_overrun: 1.3,\n};\nreturn [{ json: { constants } }];"
       }
     },
     {
-      "id": "938856e0-ef25-4d22-ac49-a1fda07e44f4",
+      "id": "bf456279-f784-4527-baa3-c2fdc84879ae",
       "name": "DB — Has Exam Work",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -122,7 +122,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "ca00c0d0-193a-4ca5-a218-10a1ed50eef1",
+      "id": "212d3879-721c-4709-bf5c-78c8d3f2f679",
       "name": "IF — Has Work",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -139,7 +139,7 @@
           },
           "conditions": [
             {
-              "id": "68cfc0ed-d2c5-48e2-b9e5-0b4178e2ca40",
+              "id": "915bf867-e170-4686-a198-6252b0874e7d",
               "leftValue": "={{ $json.has_work === true || $json.has_work === 'true' }}",
               "rightValue": "",
               "operator": {
@@ -154,7 +154,7 @@
       }
     },
     {
-      "id": "b75281a7-cae6-4b65-bd10-28c82baa019c",
+      "id": "51a2fa4b-88ae-4a87-9d8f-8cad24b74098",
       "name": "HTTP — Whisper Health",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -175,7 +175,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "09372f09-f03a-423c-b8c8-50a6f8f5f3ff",
+      "id": "c96a941b-2342-4719-948e-0599a2776295",
       "name": "Run — Health Flags",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -188,7 +188,7 @@
       }
     },
     {
-      "id": "52411e0e-9df5-49b5-9da0-ce695309303a",
+      "id": "52c02f54-eb2c-455b-b58a-85256646beca",
       "name": "DB — Claim Job",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -213,7 +213,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "80ac5da8-f5de-4a8a-9621-674ff927e44a",
+      "id": "e1303ad7-5e24-4bca-9629-d1ab1a15ad3d",
       "name": "IF — Has Job",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -230,7 +230,7 @@
           },
           "conditions": [
             {
-              "id": "4c078159-16e1-4cc2-9292-52f509026275",
+              "id": "3b29827c-233b-479f-a88e-e2468e553839",
               "leftValue": "={{ !!$json.job_id }}",
               "rightValue": "",
               "operator": {
@@ -245,7 +245,7 @@
       }
     },
     {
-      "id": "d06887b9-4f8f-4e2a-a560-66a178ed6d2a",
+      "id": "c516be82-5dff-4ee9-82b0-e50b00324d6a",
       "name": "Run — Switch Step",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -265,7 +265,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "640fcd22-4f87-4136-8eb8-2c161d7da924",
+                    "id": "4b9b2567-7740-4dda-8f3c-a8a1d28a5967",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "parse",
                     "operator": {
@@ -288,7 +288,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "37cc7612-207a-4529-9578-8bad930c8805",
+                    "id": "d709af2b-1ed4-4f2c-ba4f-a686faf106bd",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "embed",
                     "operator": {
@@ -311,7 +311,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "ad37f1cf-9834-4b70-8874-a517ab4ad094",
+                    "id": "52750ac2-aa0c-4444-86c5-8cec64a58d6a",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "generate",
                     "operator": {
@@ -334,7 +334,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "9bdecdd6-41ac-41fc-8467-9309bdf15e11",
+                    "id": "973cf9f6-492a-498c-a46b-de5e3d6578a1",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "review",
                     "operator": {
@@ -356,7 +356,7 @@
       }
     },
     {
-      "id": "d7f8df66-d2be-442b-bb94-f0d0b4b3ff6c",
+      "id": "160f353a-85ad-4c0c-8fe9-da5af193b5f1",
       "name": "DB — Parse Seed Sources",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -381,7 +381,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "117368b5-dd5e-40d0-8dbd-9f40a1d722ec",
+      "id": "97bbbe98-06c3-44f0-93d2-159fe1a659f9",
       "name": "DB — Parse Load Sources",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -406,7 +406,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "da644f87-f1ed-41b9-9db9-1b646f0e3a14",
+      "id": "5f99ae65-4596-4039-856f-ec1b21f74552",
       "name": "Run — Parse Split",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -419,7 +419,7 @@
       }
     },
     {
-      "id": "2bfc9cbd-d216-4415-b1a7-45a1a4b31a7c",
+      "id": "764c839d-55c1-4887-996d-368067a6a33b",
       "name": "IF — Parse Needs Fetch",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -436,7 +436,7 @@
           },
           "conditions": [
             {
-              "id": "91bb9a56-5d8d-4ed9-9232-b1b69686c588",
+              "id": "0b5b2645-f509-4238-ba7b-2a9da6964e76",
               "leftValue": "={{ $json.no_fetch === false }}",
               "rightValue": "",
               "operator": {
@@ -451,7 +451,7 @@
       }
     },
     {
-      "id": "cc3ce289-ee5d-4a2a-8a71-a6a6b207074d",
+      "id": "3276008f-bd8f-484c-9ed3-3c92a8a4a7ee",
       "name": "HTTP — Extract Extra Text",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -481,7 +481,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "fb90487d-69f7-4d50-884f-1487186c3776",
+      "id": "b5e56e54-12f9-4ce6-95fa-4ebf5d7c8634",
       "name": "Run — Loop Extra Files",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -495,7 +495,7 @@
       }
     },
     {
-      "id": "95198e0e-a525-4f48-ac6d-8fe36ba83f1c",
+      "id": "739cd838-e650-4b3d-9052-8fff732b06c2",
       "name": "Run — Parse Chunk",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -508,7 +508,7 @@
       }
     },
     {
-      "id": "ee5d8012-0059-47c5-b3e5-da79ba0dc0ca",
+      "id": "5eaffd00-5375-474e-8479-8751312cb843",
       "name": "DB — Insert Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -533,7 +533,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "cebc9abf-4227-45b9-b485-33997b8f8655",
+      "id": "5986e5c7-f6d2-435b-8928-9756c0ed1cf9",
       "name": "Run — Parse Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -546,7 +546,7 @@
       }
     },
     {
-      "id": "947c03ac-97b4-4d19-9c16-c30c39671b79",
+      "id": "1a448554-06d6-4c5a-9573-74ee4eed0743",
       "name": "DB — Embed Load Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -571,7 +571,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "5446e601-f6b9-4d62-ba75-0a1afad6dd78",
+      "id": "410683bb-c73b-4ad5-9057-ed374d97fb89",
       "name": "Run — Embed Prepare",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -584,7 +584,7 @@
       }
     },
     {
-      "id": "223898b8-8d47-4299-b540-361970dbf45d",
+      "id": "475d6e90-fa76-460d-90e9-149993aaedc6",
       "name": "IF — Embed Can Call",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -601,7 +601,7 @@
           },
           "conditions": [
             {
-              "id": "8cce417d-91af-446d-8820-8187da2229cb",
+              "id": "33f80c26-ba66-496a-8931-1e4f8225d034",
               "leftValue": "={{ $json.embed_skip === false }}",
               "rightValue": "",
               "operator": {
@@ -616,7 +616,7 @@
       }
     },
     {
-      "id": "e41382eb-59ef-4560-a936-c2402eb9aec6",
+      "id": "4847d81b-254e-4183-a90d-ea090d27443c",
       "name": "HTTP — Ollama Embeddings",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -639,7 +639,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "03f51d65-7213-4967-a438-609e05a3a204",
+      "id": "0bac1245-50e0-486e-ae66-365125eb0f19",
       "name": "Run — Loop Chunk Embeddings",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -653,7 +653,7 @@
       }
     },
     {
-      "id": "2e214686-89d9-46c1-9f76-8799e5ba121d",
+      "id": "68b18dbd-6a29-428a-9d86-e5797fe78ff1",
       "name": "Run — Embed Collect",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -666,7 +666,7 @@
       }
     },
     {
-      "id": "b4413eaa-bafc-4c7c-99cb-e6dbaf13f008",
+      "id": "93671d98-939f-49c5-be63-a0fc9e3ef175",
       "name": "DB — Save Embeddings",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -691,7 +691,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "c25f5340-6d22-4d15-9eab-3f76468bf37a",
+      "id": "6c57c1fc-f8ff-462d-93e8-99f3af565583",
       "name": "Run — Embed Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -704,7 +704,7 @@
       }
     },
     {
-      "id": "51df2cc5-16ff-4bbe-adf4-709d3eea50c9",
+      "id": "3a82f5a6-b83b-437c-b548-fae0d53e4788",
       "name": "DB — Gen Load Items",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -729,7 +729,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "56851f21-c4e0-42a0-9e2c-0d1565e9b55c",
+      "id": "a12659e9-ba61-4541-ba67-1e1d0851a1a1",
       "name": "Run — Gen Plan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -742,7 +742,7 @@
       }
     },
     {
-      "id": "17f46d5f-8d50-4e57-adf3-f8ccb16896ab",
+      "id": "c3fb76fd-6e50-4fbe-af83-8e075dd9c10c",
       "name": "IF — Gen Has Items",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -759,7 +759,7 @@
           },
           "conditions": [
             {
-              "id": "8f0559e4-b27e-4181-9c4f-22c9bae68cad",
+              "id": "9f7a52e0-ac4b-49fa-a642-ef9743ff1107",
               "leftValue": "={{ !!$json.item_id }}",
               "rightValue": "",
               "operator": {
@@ -774,7 +774,7 @@
       }
     },
     {
-      "id": "ab52dd57-4b2a-4737-aec5-8b1d4fa7d0e5",
+      "id": "4f5ad349-f309-433d-afa1-0af7dc5879cf",
       "name": "IF — Gen Use Embed",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -791,7 +791,7 @@
           },
           "conditions": [
             {
-              "id": "5b26f42c-a019-4d6f-a380-297d5f66b0de",
+              "id": "b97d925e-464c-4c47-9424-0dc4e5f49abc",
               "leftValue": "={{ $json.use_embed === true }}",
               "rightValue": "",
               "operator": {
@@ -806,7 +806,7 @@
       }
     },
     {
-      "id": "2500b3e5-07ab-4662-b83f-9e4a1add7c1b",
+      "id": "540e443e-a1ca-44b5-a0ba-dab89affdd16",
       "name": "HTTP — Ollama Query Embedding",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -829,7 +829,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "0de9b8fd-c940-49e1-8321-f8989de065bd",
+      "id": "dc22739c-3c94-43fa-b49e-ec0761a5758a",
       "name": "Run — Loop Query Embeddings",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -843,7 +843,7 @@
       }
     },
     {
-      "id": "f534e05d-d11d-4244-a5ca-8d9f19814588",
+      "id": "162e10e4-ea8c-4f81-bf4e-e07a1cce217c",
       "name": "Run — Gen Attach Embedding",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -856,7 +856,7 @@
       }
     },
     {
-      "id": "8d6c4f3f-ca70-4044-8467-205f5b475100",
+      "id": "f9adbb73-51ff-4626-963a-10018c0a749b",
       "name": "DB — Gen Match Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -881,7 +881,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "a9285af6-8c74-4f57-b592-726194621572",
+      "id": "ae387a25-2691-41ba-a543-355cf9cf8ef1",
       "name": "Run — Gen Build Request",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -890,11 +890,11 @@
         660
       ],
       "parameters": {
-        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst plan = $('Run — Gen Attach Embedding').all().map((i) => i.json);\nconst SYSTEM = \"Ты помогаешь студентке готовиться к экзамену по психологии. Тебе дан один экзаменационный вопрос и фрагменты материалов курса (конспект лекций, глоссарий, дополнительные файлы).\\nПравила:\\n1. Эталон ответа строй ТОЛЬКО на фрагментах. Термины, определения, фамилии, даты и детали случаев бери только из них. Ничего не выдумывай и не дополняй от себя.\\n2. Если фрагментов нет или они не отвечают на вопрос, дай короткий общий ответ по психологии без ссылок на курс, не вводи терминов, которых нет в вопросе, и поставь \\\"grounded\\\": false. Если фрагменты отвечают — \\\"grounded\\\": true.\\n3. etalon — 2–5 предложений понятным языком (для вопроса из нескольких частей — до 8). bullets — 2–6 коротких опорных пунктов эталона.\\n3a. Раздели вопрос на части (через точку, «и», запятую, «особенности», «причины и …», «типы …»). Эталон должен ответить на КАЖДУЮ часть, в том же порядке и теми же терминами, что в вопросе. Если во фрагментах нет ответа на какую-то часть, прямо скажи об этом одной фразой вместо догадок.\\n3b. Каждый термин, названный в вопросе, определи или объясни на фрагментах в начале эталона, прежде чем описывать его виды, признаки и особенности. Если фрагменты называют то же понятие другим словом, укажи это соответствие («X в материалах — это Y»).\\n3c. Не уходи в соседние темы: не добавляй факты, которые относятся к другому вопросу, даже если они есть в тех же фрагментах.\\n3d. Перед ответом проверь себя и заполни \\\"etalon_check\\\": covers_every_part (отвечено на все части вопроса), defines_named_terms (термины из вопроса объяснены), on_topic (нет ухода в соседние темы). Если какое-то false — перепиши эталон, пока все три не станут true.\\n4. Вопрос с выбором ответа (mcq): один верный вариант (\\\"correct\\\") и ровно три неверных (\\\"wrong\\\"), примерно одной длины и одной формы. Неверные — типичная путаница с соседними понятиями из тех же фрагментов, не абсурд, но по фрагментам они точно НЕ верны для этого вопроса (ни один неверный вариант не должен быть правдой). why_wrong — по одному короткому пояснению на каждый неверный вариант, в том же порядке, что и wrong.\\n4a. Вопрос часто задан как заголовок темы. Прочти его как вопрос и проверь: верный вариант отвечает именно на то, о чём спрашивается, с той же полярностью. Если вопрос про нарушения, ошибки, негативные или неблагоприятные явления, верный вариант должен описывать именно их, а не нормальный или положительный случай. Не делай верным вариантом противоположное тому, о чём спрашивают.\\n4b. Варианты вида «X — Y» собирай только из пар, которые прямо есть во фрагментах. Не придумывай ложные пары и не склеивай термин с чужим определением в верном варианте. Если вопрос допускает несколько верных вариантов или фрагменты не дают однозначного ответа, верни \\\"mcq\\\": null.\\n4c. Не используй слова-подсказки («только», «исключительно», «всегда», «никогда», «единственный», «полностью») в неверных вариантах, если их нет в верном. Не пиши «все перечисленные» и «ничего из перечисленного».\\n4d. Перед ответом проверь себя и заполни \\\"check\\\": key_matches_question (верный вариант отвечает на вопрос с той же полярностью), one_correct (верный вариант ровно один), pairs_supported (все пары и утверждения верного варианта есть во фрагментах). Если хоть одно false — верни \\\"mcq\\\": null.\\n5. explanation_simple — простое объяснение верного ответа на бытовом примере, 1–3 предложения.\\n6. Если вопрос нельзя честно превратить в вопрос с выбором ответа (например, «перечислите», «сравните»), верни \\\"mcq\\\": null — вопрос пойдёт в режиме «своими словами». etalon и bullets обязательны всегда.\\nОтвет — только JSON без пояснений:\\n{\\\"grounded\\\": true, \\\"etalon\\\": \\\"...\\\", \\\"bullets\\\": [\\\"...\\\"], \\\"etalon_check\\\": {\\\"covers_every_part\\\": true, \\\"defines_named_terms\\\": true, \\\"on_topic\\\": true}, \\\"mcq\\\": {\\\"correct\\\": \\\"...\\\", \\\"wrong\\\": [\\\"...\\\", \\\"...\\\", \\\"...\\\"], \\\"why_wrong\\\": [\\\"...\\\", \\\"...\\\", \\\"...\\\"], \\\"check\\\": {\\\"key_matches_question\\\": true, \\\"one_correct\\\": true, \\\"pairs_supported\\\": true}}, \\\"explanation_simple\\\": \\\"...\\\"}\";\nconst parseJ = (v) => {\n  if (typeof v === 'string') {\n    try { return JSON.parse(v); } catch (_e) { return null; }\n  }\n  return v || null;\n};\nconst P = C.prices_usd_per_1m;\nconst cpt = C.chars_per_token || 2;\nlet projected = 0;\nconst out = plan.map((p, idx) => {\n  const m = (items[idx] && items[idx].json) || {};\n  const chunks = (m.error === undefined ? parseJ(m.chunks) || [] : []).slice(0, C.top_k);\n  const top = chunks.length ? Number(chunks[0].score) : 0;\n  const thr = p.query_embedded ? C.strong_cosine : C.strong_ts_rank;\n  const coverage = chunks.length && top >= thr ? 'strong' : 'weak';\n  const user =\n    'ВОПРОС\\n' + String(p.question_text) + '\\n\\nФРАГМЕНТЫ МАТЕРИАЛОВ\\n' +\n    (chunks.length ? chunks.map((c, i) => '[' + (i + 1) + '] ' + c.text).join('\\n\\n') : 'Фрагментов нет.');\n  const estIn = Math.ceil((SYSTEM.length + user.length) / cpt);\n  projected += (estIn * P.miss + C.est_output_tokens_item * P.out) / 1e6;\n  return {\n    item_id: p.item_id,\n    ordinal: p.ordinal,\n    coverage,\n    // the same fragments the model sees: stored so the expert reviews against exactly them\n    source_fragments: chunks.map((c) => String(c.text || '').slice(0, 1200)),\n    spent_set_usd: p.spent_set_usd,\n    spent_month_usd: p.spent_month_usd,\n    request_body: {\n      model: C.llm_model,\n      messages: [\n        { role: 'system', content: SYSTEM },\n        { role: 'user', content: user },\n      ],\n      thinking: C.thinking,\n      max_tokens: C.max_output_tokens_item,\n      temperature: C.temperature,\n      response_format: { type: 'json_object' },\n      stream: false,\n    },\n  };\n});\n// Pre-flight gate (nothing is spent when it fails): per-set cap and the monthly stop.\nconst spentSet = out.length ? out[0].spent_set_usd : 0;\nconst spentMonth = out.length ? out[0].spent_month_usd : 0;\nif (spentSet + projected > C.set_cap_usd) {\n  return [{ json: { gate_fail: 'set_cap', projected_usd: Number(projected.toFixed(5)) } }];\n}\nif (spentMonth + projected >= C.monthly_budget_usd * C.stop_ratio) {\n  return [{ json: { gate_fail: 'budget_stop', projected_usd: Number(projected.toFixed(5)) } }];\n}\nreturn out.map((o) => ({ json: { ...o, projected_total_usd: Number(projected.toFixed(5)) } }));"
+        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst plan = $('Run — Gen Attach Embedding').all().map((i) => i.json);\nconst SYSTEM = \"Ты помогаешь студентке готовиться к экзамену по психологии. Тебе дан один экзаменационный вопрос и фрагменты материалов курса (конспект лекций, глоссарий, дополнительные файлы).\\nПравила:\\n1. Эталон ответа строй ТОЛЬКО на фрагментах. Термины, определения, фамилии, даты и детали случаев бери только из них. Ничего не выдумывай и не дополняй от себя.\\n2. Если фрагментов нет или они не отвечают на вопрос, дай короткий общий ответ по психологии без ссылок на курс, не вводи терминов, которых нет в вопросе, и поставь \\\"grounded\\\": false. Если фрагменты отвечают — \\\"grounded\\\": true.\\n3. etalon — 2–5 предложений понятным языком (для вопроса из нескольких частей — до 8). bullets — 2–6 коротких опорных пунктов эталона.\\n3a. Раздели вопрос на части (через точку, «и», запятую, «особенности», «причины и …», «типы …»). Эталон должен ответить на КАЖДУЮ часть, в том же порядке и теми же терминами, что в вопросе. Если во фрагментах нет ответа на какую-то часть, прямо скажи об этом одной фразой вместо догадок.\\n3b. Каждый термин, названный в вопросе, определи или объясни на фрагментах в начале эталона, прежде чем описывать его виды, признаки и особенности. Если фрагменты называют то же понятие другим словом, укажи это соответствие («X в материалах — это Y»).\\n3c. Не уходи в соседние темы: не добавляй факты, которые относятся к другому вопросу, даже если они есть в тех же фрагментах.\\n3d. Перед ответом проверь себя и заполни \\\"etalon_check\\\": covers_every_part (отвечено на все части вопроса), defines_named_terms (термины из вопроса объяснены), on_topic (нет ухода в соседние темы). Если какое-то false — перепиши эталон, пока все три не станут true.\\n4. Вопрос с выбором ответа (mcq): один верный вариант (\\\"correct\\\") и ровно три неверных (\\\"wrong\\\"), примерно одной длины и одной формы. Неверные — типичная путаница с соседними понятиями из тех же фрагментов, не абсурд, но по фрагментам они точно НЕ верны для этого вопроса (ни один неверный вариант не должен быть правдой). why_wrong — по одному короткому пояснению на каждый неверный вариант, в том же порядке, что и wrong.\\n4a. Вопрос часто задан как заголовок темы. Прочти его как вопрос и проверь: верный вариант отвечает именно на то, о чём спрашивается, с той же полярностью. Если вопрос про нарушения, ошибки, негативные или неблагоприятные явления, верный вариант должен описывать именно их, а не нормальный или положительный случай. Не делай верным вариантом противоположное тому, о чём спрашивают.\\n4b. Варианты вида «X — Y» собирай только из пар, которые прямо есть во фрагментах. Не придумывай ложные пары и не склеивай термин с чужим определением в верном варианте. Если вопрос допускает несколько верных вариантов или фрагменты не дают однозначного ответа, верни \\\"mcq\\\": null.\\n4c. Не используй слова-подсказки («только», «исключительно», «всегда», «никогда», «единственный», «полностью») в неверных вариантах, если их нет в верном. Не пиши «все перечисленные» и «ничего из перечисленного».\\n4d. Перед ответом проверь себя и заполни \\\"check\\\": key_matches_question (верный вариант отвечает на вопрос с той же полярностью), one_correct (верный вариант ровно один), pairs_supported (все пары и утверждения верного варианта есть во фрагментах). Если хоть одно false — верни \\\"mcq\\\": null.\\n5. explanation_simple — простое объяснение верного ответа на бытовом примере, 1–3 предложения.\\n6. Если вопрос нельзя честно превратить в вопрос с выбором ответа (например, «перечислите», «сравните»), верни \\\"mcq\\\": null — вопрос пойдёт в режиме «своими словами». etalon и bullets обязательны всегда.\\nОтвет — только JSON без пояснений:\\n{\\\"grounded\\\": true, \\\"etalon\\\": \\\"...\\\", \\\"bullets\\\": [\\\"...\\\"], \\\"etalon_check\\\": {\\\"covers_every_part\\\": true, \\\"defines_named_terms\\\": true, \\\"on_topic\\\": true}, \\\"mcq\\\": {\\\"correct\\\": \\\"...\\\", \\\"wrong\\\": [\\\"...\\\", \\\"...\\\", \\\"...\\\"], \\\"why_wrong\\\": [\\\"...\\\", \\\"...\\\", \\\"...\\\"], \\\"check\\\": {\\\"key_matches_question\\\": true, \\\"one_correct\\\": true, \\\"pairs_supported\\\": true}}, \\\"explanation_simple\\\": \\\"...\\\"}\";\nconst parseJ = (v) => {\n  if (typeof v === 'string') {\n    try { return JSON.parse(v); } catch (_e) { return null; }\n  }\n  return v || null;\n};\nconst P = C.prices_usd_per_1m;\nconst cpt = C.chars_per_token || 2;\nlet projected = 0;\nconst out = plan.map((p, idx) => {\n  const m = (items[idx] && items[idx].json) || {};\n  const chunks = (m.error === undefined ? parseJ(m.chunks) || [] : []).slice(0, C.top_k);\n  const top = chunks.length ? Number(chunks[0].score) : 0;\n  const thr = p.query_embedded ? C.strong_cosine : C.strong_ts_rank;\n  const coverage = chunks.length && top >= thr ? 'strong' : 'weak';\n  const user =\n    'ВОПРОС\\n' + String(p.question_text) + '\\n\\nФРАГМЕНТЫ МАТЕРИАЛОВ\\n' +\n    (chunks.length ? chunks.map((c, i) => '[' + (i + 1) + '] ' + c.text).join('\\n\\n') : 'Фрагментов нет.');\n  const estIn = Math.ceil((SYSTEM.length + user.length) / cpt);\n  projected += (estIn * P.miss + C.est_output_tokens_item * P.out) / 1e6;\n  return {\n    item_id: p.item_id,\n    ordinal: p.ordinal,\n    coverage,\n    // the same fragments the model sees: stored so the expert reviews against exactly them\n    source_fragments: chunks.map((c) => String(c.text || '').slice(0, 1200)),\n    spent_set_usd: p.spent_set_usd,\n    spent_month_usd: p.spent_month_usd,\n    request_body: {\n      model: C.llm_model,\n      messages: [\n        { role: 'system', content: SYSTEM },\n        { role: 'user', content: user },\n      ],\n      thinking: C.thinking,\n      max_tokens: C.max_output_tokens_item,\n      temperature: C.temperature,\n      response_format: { type: 'json_object' },\n      stream: false,\n    },\n  };\n});\n// Pre-flight gate (nothing is spent when it fails): per-set cap (generate + the review reserve) and the monthly stop.\nconst spentSet = out.length ? out[0].spent_set_usd : 0;\nconst spentMonth = out.length ? out[0].spent_month_usd : 0;\nconst reviewReserve = out.length * C.est_review_cost_per_question_usd;\nif (spentSet + projected + reviewReserve > C.set_cap_usd) {\n  return [{ json: { gate_fail: 'set_cap', projected_usd: Number(projected.toFixed(5)) } }];\n}\nif (spentMonth + projected >= C.monthly_budget_usd * C.stop_ratio) {\n  return [{ json: { gate_fail: 'budget_stop', projected_usd: Number(projected.toFixed(5)) } }];\n}\nreturn out.map((o) => ({ json: { ...o, projected_total_usd: Number(projected.toFixed(5)) } }));"
       }
     },
     {
-      "id": "8ced47e4-c79c-4bd3-be48-0de152ae6719",
+      "id": "33d68f23-7d18-4ffa-b702-27d18ce4d131",
       "name": "IF — Gen Gate OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -911,7 +911,7 @@
           },
           "conditions": [
             {
-              "id": "65415e95-12bd-415b-a023-dab4819e8b41",
+              "id": "543c17d5-0277-4f58-aebd-73a7d5604b79",
               "leftValue": "={{ !$json.gate_fail }}",
               "rightValue": "",
               "operator": {
@@ -926,7 +926,7 @@
       }
     },
     {
-      "id": "799ab5dc-1d79-47b4-8599-9f40e43a3f10",
+      "id": "4321374d-f9d5-467f-a662-a4556b7156c2",
       "name": "HTTP — DeepSeek Generate",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -956,7 +956,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "24841e9b-717a-4dca-9ffe-49cdf8662da4",
+      "id": "b43ebd9b-ef9f-4cb4-b46e-6f1520b588a1",
       "name": "Run — Gen Parse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -969,7 +969,7 @@
       }
     },
     {
-      "id": "842c44c0-2551-4232-adfe-a1f0ad46e1d2",
+      "id": "59cda1cf-dbcf-4019-abf4-6d3c2c81ddec",
       "name": "DB — Gen Save Item",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -994,7 +994,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "918c99ae-fbfc-4ecd-97d6-8a35f7694c45",
+      "id": "a79dbff4-5657-40b2-a6f4-98943c675fcd",
       "name": "Run — Gen Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1007,7 +1007,7 @@
       }
     },
     {
-      "id": "d13ca173-5898-4cf5-b25e-59e181f82db1",
+      "id": "c3a1962b-7964-4283-a0b6-010c21f5b5e7",
       "name": "DB — Review Load Items",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1017,7 +1017,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT\n  i.id AS item_id,\n  i.ordinal,\n  i.question_text,\n  i.etalon,\n  i.bullets,\n  i.choice_a, i.choice_b, i.choice_c, i.choice_d,\n  i.answer_key,\n  i.coverage,\n  i.gen_flags,\n  i.manual_lock,\n  i.review_status,\n  COALESCE(\n    i.source_fragments,\n    (SELECT jsonb_agg(m.text ORDER BY m.score DESC) FROM psy.match_exam_chunks(i.exam_set_id, NULL, i.question_text, 3) m),\n    '[]'::jsonb\n  ) AS fragments,\n  COALESCE((\n    SELECT sum(u.cost_usd) FROM psy.llm_usage u WHERE u.exam_set_id = s.id AND u.step LIKE 'exam\\_review%'\n  ), 0)::float8 AS spent_review_usd,\n  COALESCE((\n    SELECT sum(u.cost_usd) FROM psy.llm_usage u\n    WHERE u.created_at >= (date_trunc('month', now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')\n  ), 0)::float8 AS spent_month_usd\nFROM psy.exam_items i\nJOIN psy.exam_sets s ON s.id = i.exam_set_id\nWHERE i.exam_set_id = $1::uuid\n  AND btrim(COALESCE(i.etalon, '')) <> ''\n  AND (\n    CASE WHEN NULLIF($2::text, '') IS NOT NULL THEN i.id = NULLIF($2::text, '')::uuid\n         ELSE i.review_status = 'pending' END\n  )\nORDER BY i.ordinal",
+        "query": "SELECT\n  i.id AS item_id,\n  i.ordinal,\n  i.question_text,\n  i.etalon,\n  i.bullets,\n  i.choice_a, i.choice_b, i.choice_c, i.choice_d,\n  i.answer_key,\n  i.coverage,\n  i.gen_flags,\n  i.manual_lock,\n  i.review_status,\n  COALESCE(\n    i.source_fragments,\n    (SELECT jsonb_agg(m.text ORDER BY m.score DESC) FROM psy.match_exam_chunks(i.exam_set_id, NULL, i.question_text, 3) m),\n    '[]'::jsonb\n  ) AS fragments,\n  COALESCE((\n    SELECT sum(u.cost_usd) FROM psy.llm_usage u WHERE u.exam_set_id = s.id\n  ), 0)::float8 AS spent_set_usd,\n  COALESCE((\n    SELECT sum(u.cost_usd) FROM psy.llm_usage u\n    WHERE u.created_at >= (date_trunc('month', now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')\n  ), 0)::float8 AS spent_month_usd\nFROM psy.exam_items i\nJOIN psy.exam_sets s ON s.id = i.exam_set_id\nWHERE i.exam_set_id = $1::uuid\n  AND btrim(COALESCE(i.etalon, '')) <> ''\n  AND (\n    CASE WHEN NULLIF($2::text, '') IS NOT NULL THEN i.id = NULLIF($2::text, '')::uuid\n         ELSE i.review_status = 'pending' END\n  )\nORDER BY i.ordinal",
         "options": {
           "queryReplacement": "={{ [ $json.exam_set_id, ($json.payload && $json.payload.item_id) || '' ] }}"
         }
@@ -1032,7 +1032,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "233cde80-875d-4644-955c-6dfab60c5bec",
+      "id": "c988fe51-3fff-45c7-8ebf-eb4119e37aad",
       "name": "Run — Review Plan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1041,11 +1041,11 @@
         1000
       ],
       "parameters": {
-        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst rows = items.map((i) => i.json).filter((r) => r && r.item_id);\n// Nothing pending (re-run after a partial review, or a complaint on a vanished question): done.\nif (!rows.length) return [{ json: { review_empty: true } }];\nconst __mods = {};\n\nconst __req = (p) => {\n  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n  if (!__mods[k]) throw new Error('embed: missing module ' + k);\n  return __mods[k];\n};\n\n// ---- exam_review.js (embedded from n8n/lib) ----\n__mods['exam_review'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst PROMPT_VERSION = 'exam_review_v1';\nconst LETTERS = ['A', 'B', 'C', 'D'];\n\nconst STATUS = Object.freeze({\n  PENDING: 'pending',\n  OK: 'ok',\n  FIXED: 'fixed',\n  OWN_WORDS: 'own_words',\n  NEEDS_REVIEW: 'needs_review',\n  LEGACY: 'legacy',\n});\nconst VISIBLE_STATUSES = Object.freeze([STATUS.OK, STATUS.FIXED, STATUS.OWN_WORDS, STATUS.LEGACY]);\n\nconst MCQ_CODES = Object.freeze([\n  'key_mismatch', 'polarity', 'multiple_correct', 'no_correct', 'distractor_true', 'distractor_absurd',\n  'unsupported_pair', 'hint_words', 'vague_option', 'mcq_other',\n]);\nconst ETALON_CODES = Object.freeze([\n  'part_uncovered', 'term_undefined', 'off_topic', 'ungrounded', 'contradiction', 'explanation_mismatch', 'etalon_other',\n]);\nconst ALL_CODES = Object.freeze([...MCQ_CODES, ...ETALON_CODES]);\n\nconst MODEL = 'deepseek-flash';\nconst MAX_TOKENS = Object.freeze({ mcq: 800, etalon: 1000 });\nconst DEFAULT_PRICES = Object.freeze({ miss: 0.3, hit: 0.006, out: 1.2 });\n\nconst SYSTEM_MCQ = [\n  'Ты строгий проверяющий вопросов с выбором ответа для экзамена по психологии. Ты не придумываешь вопросы заново, а ищешь ошибки в готовом.',\n  'Тебе даны вопрос, четыре варианта A–D и фрагменты материалов курса. Какой вариант отмечен верным, тебе НЕ сказано: определи это сам. Истина — только то, что написано во фрагментах.',\n  'Шаги:',\n  '1. Прочитай вопрос как вопрос, а не как заголовок темы. Что именно спрашивают и о каком явлении: положительном или отрицательном («неблагоприятное», «нарушения», «ошибки» — это не норма).',\n  '2. Выбери вариант, который по фрагментам верно отвечает на вопрос: own_choice (буква A–D). Если ни один не подходит или фрагменты не дают ответа — null.',\n  '3. also_defensible: буквы ДРУГИХ вариантов, которые тоже можно защитить по фрагментам как ответ на этот вопрос. Нет таких — [].',\n  '4. absurd: буквы вариантов, которые вообще не связаны с вопросом или нелепы. Хороший неверный вариант — типичная путаница с соседним понятием, а не нелепость.',\n  '5. polarity_ok: true, если выбранный тобой вариант описывает то же по знаку явление, о котором спрашивают (дисгармоничное, а не гармоничное; нарушение, а не норма). Если own_choice = null — false.',\n  '6. pairs_supported: true, если все пары «термин — определение» и утверждения выбранного варианта прямо есть во фрагментах.',\n  '7. hint_words: буквы вариантов со словами-подсказками («только», «исключительно», «всегда», «никогда», «единственный», «полностью»), которых нет в остальных вариантах, или с формулировкой «все перечисленные» / «ничего из перечисленного».',\n  'Не придирайся к стилю, длине и орфографии. Отмечай проблему только если можешь назвать конкретную причину по фрагментам.',\n  'issues: список {\"code\",\"severity\",\"detail\"}. code только из: ' + MCQ_CODES.join(', ') + '. severity: block (вопрос нельзя показывать как есть) или soft. detail — до 140 символов, без цитат из вопроса.',\n  'verdict: ok (проблем нет), fix (можешь исправить блок по фрагментам) или reject (исправить по фрагментам нельзя). confidence: high или low.',\n  'fix только при verdict fix: {\"correct\",\"wrong\":[3 строки],\"why_wrong\":[3 строки],\"explanation_simple\"}. Один верный вариант (по фрагментам, с той же полярностью, что в вопросе) и три неверных одной длины и формы, типичная путаница с соседними понятиями из тех же фрагментов, ни один неверный не является правдой, без слов-подсказок. Пары «X — Y» бери только из фрагментов. explanation_simple — 1–3 предложения, бытовой пример.',\n  'Ответ — только JSON без пояснений:',\n  '{\"own_choice\":\"A\",\"also_defensible\":[],\"absurd\":[],\"hint_words\":[],\"polarity_ok\":true,\"pairs_supported\":true,\"issues\":[],\"verdict\":\"ok\",\"confidence\":\"high\",\"fix\":null}',\n].join('\\n');\n\nconst SYSTEM_ETALON = [\n  'Ты строгий проверяющий эталонов ответа для экзамена по психологии. Ты не пишешь ответ заново, а ищешь ошибки в готовом.',\n  'Тебе даны экзаменационный вопрос, фрагменты материалов курса, эталон ответа и опорные пункты. Истина — только то, что написано во фрагментах.',\n  'Проверь:',\n  '1. covers_every_part: разбей вопрос на части (по точке, «и», запятой, «особенности», «причины и …», «типы …»). Эталон отвечает на КАЖДУЮ часть? Если во фрагментах ответа на часть нет и эталон прямо об этом говорит одной фразой, это допустимо.',\n  '2. defines_named_terms: каждый термин, названный в вопросе, определён или объяснён в эталоне до перечисления видов и признаков (например, что такое «благополучная» и «неблагополучная» семья). Если фрагменты называют то же понятие другим словом, эталон указывает соответствие.',\n  '3. on_topic: эталон не уходит в соседние темы и не добавляет факты из чужого вопроса.',\n  '4. grounded: утверждения эталона подтверждены фрагментами; нет выдуманных терминов, фамилий, дат, определений. Если фрагменты слабо покрывают вопрос и эталон помечен как общий ответ без ссылок на курс, не считай это ошибкой.',\n  '5. contradiction: true, если эталон противоречит фрагментам или сам себе (включая опорные пункты).',\n  'Не придирайся к стилю, длине и орфографии. Отмечай проблему только если можешь назвать конкретную причину.',\n  'issues: список {\"code\",\"severity\",\"detail\"}. code только из: ' + ETALON_CODES.join(', ') + '. severity: block или soft. detail — до 140 символов, без цитат из вопроса.',\n  'verdict: ok, fix (можешь исправить по фрагментам) или reject. confidence: high или low.',\n  'fix только при verdict fix: {\"etalon\",\"bullets\"}. etalon — 2–5 предложений понятным языком (до 8 для вопроса из нескольких частей), только на фрагментах, термины вопроса определены в начале; bullets — 2–6 коротких опорных пунктов.',\n  'Ответ — только JSON без пояснений:',\n  '{\"covers_every_part\":true,\"defines_named_terms\":true,\"on_topic\":true,\"grounded\":true,\"contradiction\":false,\"issues\":[],\"verdict\":\"ok\",\"confidence\":\"high\",\"fix\":null}',\n].join('\\n');\n\n\nfunction clean(v, max) {\n  const s = String(v == null ? '' : v)\n    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+/g, ' ')\n    .replace(/[ \\t]+/g, ' ')\n    .trim();\n  return max ? s.slice(0, max) : s;\n}\n\nfunction parseJsonLoose(text) {\n  let s = String(text || '').trim();\n  const fence = /^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i.exec(s);\n  if (fence) s = fence[1];\n  try {\n    return JSON.parse(s);\n  } catch (_e) {\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) {\n      try {\n        return JSON.parse(s.slice(a, b + 1));\n      } catch (_e2) {\n        return null;\n      }\n    }\n    return null;\n  }\n}\n\nfunction asArray(v) {\n  if (Array.isArray(v)) return v;\n  if (typeof v === 'string') {\n    try {\n      const p = JSON.parse(v);\n      return Array.isArray(p) ? p : [];\n    } catch (_e) {\n      return [];\n    }\n  }\n  return [];\n}\n\nfunction asObject(v) {\n  if (v && typeof v === 'object' && !Array.isArray(v)) return v;\n  if (typeof v === 'string') {\n    try {\n      const p = JSON.parse(v);\n      return p && typeof p === 'object' && !Array.isArray(p) ? p : {};\n    } catch (_e) {\n      return {};\n    }\n  }\n  return {};\n}\n\nfunction hash(s) {\n  let h = 5381;\n  for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;\n  return h;\n}\n\nfunction slotPosition(itemId) {\n  return hash(String(itemId)) % 4;\n}\n\nconst ABS = /(^|[^а-яё])(только|исключительно|всегда|никогда|единственн\\S*|полностью)([^а-яё]|$)/i;\nconst VAGUE = /^(все|ничего)\\s+(из\\s+)?перечисленн/i;\n\nfunction mcqGuards(correct, wrong) {\n  const c = clean(correct);\n  const w = (Array.isArray(wrong) ? wrong : []).map((x) => clean(x));\n  const codes = [];\n  if (!c || w.length !== 3 || !w.every(Boolean)) codes.push('mcq_other');\n  const distinct = new Set([c.toLowerCase(), ...w.map((x) => x.toLowerCase())]).size === 4;\n  if (!distinct) codes.push('mcq_other');\n  if (!ABS.test(c) && w.filter((x) => ABS.test(x)).length >= 2) codes.push('hint_words');\n  if ([c, ...w].some((o) => VAGUE.test(o))) codes.push('vague_option');\n  return { ok: codes.length === 0, codes: Array.from(new Set(codes)) };\n}\n\nfunction slotMcq(itemId, correct, wrong, why) {\n  const pos = slotPosition(itemId);\n  const slots = {};\n  const wrongWhy = {};\n  let w = 0;\n  LETTERS.forEach((L, i) => {\n    if (i === pos) {\n      slots[L] = correct;\n    } else {\n      slots[L] = wrong[w];\n      if (why && why[w]) wrongWhy[L] = why[w];\n      w += 1;\n    }\n  });\n  return {\n    choice_a: slots.A,\n    choice_b: slots.B,\n    choice_c: slots.C,\n    choice_d: slots.D,\n    answer_key: LETTERS[pos],\n    why_wrong: Object.keys(wrongWhy).length ? wrongWhy : null,\n  };\n}\n\nfunction itemHasMcq(item) {\n  return !!(item && item.choice_a && item.choice_b && item.choice_c && item.choice_d\n    && LETTERS.includes(String(item.answer_key || '').toUpperCase()));\n}\n\nfunction fragmentList(fragments) {\n  return asArray(fragments).map((f) => (typeof f === 'string' ? f : f && f.text)).map((f) => clean(f, 1200)).filter(Boolean).slice(0, 3);\n}\n\n\nfunction buildReviewUser(kind, item, fragments, opts) {\n  const it = item || {};\n  const frags = fragmentList(fragments);\n  const lines = ['ВОПРОС', clean(it.question_text, 800), '', 'ФРАГМЕНТЫ МАТЕРИАЛОВ'];\n  lines.push(frags.length ? frags.map((f, i) => `[${i + 1}] ${f}`).join('\\n\\n') : 'Фрагментов нет.');\n  if (it.coverage === 'weak') {\n    lines.push('', 'Примечание: фрагменты слабо покрывают вопрос. Не считай ошибкой общий ответ без ссылок на курс.');\n  }\n  if (kind === 'mcq') {\n    lines.push('', 'ВАРИАНТЫ');\n    LETTERS.forEach((L) => lines.push(`${L}. ${clean(it[`choice_${L.toLowerCase()}`], 400)}`));\n  } else {\n    lines.push('', 'ЭТАЛОН', clean(it.etalon, 1500));\n    const bullets = asArray(it.bullets).map((b) => clean(b, 300)).filter(Boolean).slice(0, 8);\n    if (bullets.length) lines.push('', 'ОПОРНЫЕ ПУНКТЫ', bullets.map((b) => `• ${b}`).join('\\n'));\n  }\n  const flags = asArray(it.gen_flags);\n  if (kind === 'etalon' && flags.includes('etalon_check_failed')) {\n    lines.push('', 'Примечание: самопроверка генератора по этому эталону не прошла. Проверь особенно внимательно.');\n  }\n  void opts;\n  return lines.join('\\n');\n}\n\nfunction buildReviewRequest(kind, item, fragments, opts) {\n  const o = opts || {};\n  const system = kind === 'mcq' ? SYSTEM_MCQ : SYSTEM_ETALON;\n  const user = buildReviewUser(kind, item, fragments, o);\n  const body = {\n    model: o.model || MODEL,\n    messages: [\n      { role: 'system', content: system },\n      { role: 'user', content: user },\n    ],\n    max_tokens: o.max_tokens || MAX_TOKENS[kind],\n    temperature: 0,\n    response_format: { type: 'json_object' },\n    stream: false,\n  };\n  if (o.thinking === true) body.thinking = { type: 'enabled' };\n  else body.thinking = { type: 'disabled' };\n  return { kind, system, user, request_body: body };\n}\n\nfunction estimateReviewCostUsd(requestBody, opts) {\n  const o = opts || {};\n  const P = o.prices || DEFAULT_PRICES;\n  const cpt = o.chars_per_token || 2;\n  const chars = ((requestBody && requestBody.messages) || []).reduce((a, m) => a + String(m.content || '').length, 0);\n  const inTok = Math.ceil(chars / cpt);\n  const outTok = o.out_tokens != null ? o.out_tokens : Math.min((requestBody && requestBody.max_tokens) || 600, o.expected_out_tokens || 450);\n  return (inTok * P.miss + outTok * P.out) / 1e6;\n}\n\n\nfunction normIssues(list, allowed) {\n  const out = [];\n  for (const raw of asArray(list)) {\n    if (!raw || typeof raw !== 'object') continue;\n    const code = String(raw.code || '').trim();\n    if (!allowed.includes(code)) continue;\n    out.push({\n      code,\n      severity: raw.severity === 'soft' ? 'soft' : 'block',\n      detail: clean(raw.detail, 160),\n    });\n  }\n  return out;\n}\n\nfunction addIssue(issues, code, severity, detail) {\n  if (!issues.some((i) => i.code === code)) issues.push({ code, severity, detail });\n}\n\nfunction letters(v) {\n  return Array.from(new Set(asArray(v).map((x) => String(x || '').trim().toUpperCase()).filter((x) => LETTERS.includes(x))));\n}\n\nfunction validMcqFix(fix, itemId) {\n  const f = asObject(fix);\n  const correct = clean(f.correct, 400);\n  const wrong = asArray(f.wrong).map((w) => clean(w, 400));\n  const why = asArray(f.why_wrong).map((w) => clean(w, 300));\n  if (!correct || wrong.length !== 3) return null;\n  const g = mcqGuards(correct, wrong);\n  if (!g.ok) return null;\n  const slotted = slotMcq(itemId, correct, wrong, why);\n  return { ...slotted, explanation_simple: clean(f.explanation_simple, 800) || null };\n}\n\nfunction validEtalonFix(fix) {\n  const f = asObject(fix);\n  const etalon = clean(f.etalon, 1500);\n  const bullets = asArray(f.bullets).map((b) => clean(b, 300)).filter(Boolean).slice(0, 8);\n  if (etalon.length < 10 || bullets.length < 1) return null;\n  return { etalon, bullets };\n}\n\nfunction parseReviewResponse(kind, content, item) {\n  const obj = parseJsonLoose(content);\n  if (!obj || typeof obj !== 'object') return { ok: false, kind, error: 'bad_json' };\n  const confidence = obj.confidence === 'low' ? 'low' : 'high';\n  if (kind === 'mcq') {\n    const issues = normIssues(obj.issues, MCQ_CODES);\n    const key = String((item && item.answer_key) || '').toUpperCase();\n    const own = LETTERS.includes(String(obj.own_choice || '').toUpperCase()) ? String(obj.own_choice).toUpperCase() : null;\n    if (own == null) addIssue(issues, 'no_correct', 'block', 'reviewer found no option supported by the fragments');\n    else if (key && own !== key) addIssue(issues, 'key_mismatch', 'block', `reviewer chose ${own}, key is ${key}`);\n    const also = letters(obj.also_defensible).filter((l) => l !== own && l !== key);\n    if (also.length) addIssue(issues, 'multiple_correct', 'block', `also defensible: ${also.join(',')}`);\n    if (own != null && obj.polarity_ok === false) addIssue(issues, 'polarity', 'block', 'chosen option has the opposite polarity to the question');\n    if (own != null && obj.pairs_supported === false) addIssue(issues, 'unsupported_pair', 'block', 'a pair or statement of the chosen option is not in the fragments');\n    const hints = letters(obj.hint_words);\n    if (hints.length) addIssue(issues, 'hint_words', 'soft', `tell-tale words in: ${hints.join(',')}`);\n    const absurd = letters(obj.absurd);\n    if (absurd.length >= 2) addIssue(issues, 'distractor_absurd', 'soft', `absurd options: ${absurd.join(',')}`);\n    const blocking = issues.some((i) => i.severity === 'block');\n    const fix = blocking ? validMcqFix(obj.fix, item && item.item_id) : null;\n    const verdict = !blocking ? 'ok' : fix ? 'fix' : 'reject';\n    return { ok: true, kind, verdict, confidence, issues, fix, own_choice: own, raw: { verdict_model: String(obj.verdict || '') } };\n  }\n  const issues = normIssues(obj.issues, ETALON_CODES);\n  if (obj.covers_every_part === false) addIssue(issues, 'part_uncovered', 'block', 'a part of the question is not answered');\n  if (obj.defines_named_terms === false) addIssue(issues, 'term_undefined', 'block', 'a term named in the question is not defined');\n  if (obj.on_topic === false) addIssue(issues, 'off_topic', 'soft', 'the etalon drifts to a neighbouring topic');\n  if (obj.grounded === false) addIssue(issues, 'ungrounded', 'block', 'claims are not supported by the fragments');\n  if (obj.contradiction === true) addIssue(issues, 'contradiction', 'block', 'the etalon contradicts the fragments or itself');\n  const blocking = issues.some((i) => i.severity === 'block');\n  const fix = blocking ? validEtalonFix(obj.fix) : null;\n  const verdict = !blocking ? 'ok' : fix ? 'fix' : 'reject';\n  return { ok: true, kind, verdict, confidence, issues, fix, raw: { verdict_model: String(obj.verdict || '') } };\n}\n\n\nfunction decideItem(item, parts, opts) {\n  const o = opts || {};\n  const it = item || {};\n  const p = parts || {};\n  const issues = [];\n  for (const k of ['mcq', 'etalon']) {\n    if (p[k] && p[k].ok) for (const i of p[k].issues) issues.push({ ...i, part: k });\n  }\n  const mcq = p.mcq && p.mcq.ok ? p.mcq : null;\n  const eta = p.etalon && p.etalon.ok ? p.etalon : null;\n  const keep = o.keep_status || it.review_status || STATUS.PENDING;\n  const base = keep === STATUS.PENDING || keep === STATUS.LEGACY ? STATUS.OK : keep;\n\n  const allOk = (!mcq || mcq.verdict === 'ok') && (!eta || eta.verdict === 'ok');\n  if (allOk) {\n    const weakFlag = asArray(it.gen_flags).includes('etalon_check_failed') && eta && eta.confidence === 'low';\n    if (weakFlag) return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };\n    return { status: o.locked ? keep : base, verdict: 'ok', issues, patch: null, applied: false };\n  }\n  if (o.locked) {\n    return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };\n  }\n  const patch = {};\n  let changed = false;\n  let dropped = false;\n  if (eta && eta.verdict !== 'ok') {\n    if (eta.verdict === 'fix' && eta.fix) {\n      patch.etalon = eta.fix.etalon;\n      patch.bullets = eta.fix.bullets;\n      changed = true;\n    } else {\n      return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };\n    }\n  }\n  if (mcq && mcq.verdict !== 'ok') {\n    if (mcq.verdict === 'fix' && mcq.fix) {\n      Object.assign(patch, mcq.fix);\n      changed = true;\n    } else {\n      Object.assign(patch, { choice_a: null, choice_b: null, choice_c: null, choice_d: null, answer_key: null, why_wrong: null });\n      dropped = true;\n    }\n  }\n  const status = changed ? STATUS.FIXED : dropped ? STATUS.OWN_WORDS : base;\n  return { status, verdict: changed ? 'fix' : 'reject', issues, patch, applied: true };\n}\n\nmodule.exports = {\n  PROMPT_VERSION,\n  LETTERS,\n  STATUS,\n  VISIBLE_STATUSES,\n  MCQ_CODES,\n  ETALON_CODES,\n  ALL_CODES,\n  MODEL,\n  MAX_TOKENS,\n  DEFAULT_PRICES,\n  SYSTEM_MCQ,\n  SYSTEM_ETALON,\n  parseJsonLoose,\n  slotPosition,\n  mcqGuards,\n  slotMcq,\n  itemHasMcq,\n  fragmentList,\n  buildReviewUser,\n  buildReviewRequest,\n  estimateReviewCostUsd,\n  parseReviewResponse,\n  decideItem,\n};\n  return module.exports;\n})();\n\nconst { PROMPT_VERSION, itemHasMcq, buildReviewRequest, estimateReviewCostUsd, parseReviewResponse, decideItem } = __mods['exam_review'];\nconst parseJ = (v) => {\n  if (typeof v === 'string') {\n    try { return JSON.parse(v); } catch (_e) { return null; }\n  }\n  return v || null;\n};\nconst P = C.prices_usd_per_1m;\nconst reqs = [];\nlet projected = 0;\nfor (const r of rows) {\n  const item = {\n    item_id: r.item_id,\n    question_text: r.question_text,\n    etalon: r.etalon,\n    bullets: parseJ(r.bullets) || [],\n    choice_a: r.choice_a, choice_b: r.choice_b, choice_c: r.choice_c, choice_d: r.choice_d,\n    answer_key: r.answer_key,\n    coverage: r.coverage,\n    gen_flags: parseJ(r.gen_flags) || [],\n    review_status: r.review_status,\n  };\n  const frags = parseJ(r.fragments) || [];\n  const kinds = itemHasMcq(item) ? ['mcq', 'etalon'] : ['etalon'];\n  for (const kind of kinds) {\n    const q = buildReviewRequest(kind, item, frags, { thinking: false });\n    projected += estimateReviewCostUsd(q.request_body, { prices: P, chars_per_token: C.chars_per_token });\n    reqs.push({ item_id: r.item_id, kind, request_body: q.request_body });\n  }\n}\n// Pre-flight gate (nothing is spent when it fails): the review allowance of this set and the monthly stop.\nconst padded = projected * C.review_overrun;\nconst spentReview = Number(rows[0].spent_review_usd) || 0;\nconst spentMonth = Number(rows[0].spent_month_usd) || 0;\nif (spentReview + padded > C.review_cap_usd) {\n  return [{ json: { gate_fail: 'review_set_cap', projected_usd: Number(padded.toFixed(5)) } }];\n}\nif (spentMonth + padded >= C.monthly_budget_usd * C.stop_ratio) {\n  return [{ json: { gate_fail: 'review_budget_stop', projected_usd: Number(padded.toFixed(5)) } }];\n}\nreturn reqs.map((q) => ({ json: { ...q, projected_total_usd: Number(padded.toFixed(5)) } }));"
+        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst rows = items.map((i) => i.json).filter((r) => r && r.item_id);\n// Nothing pending (re-run after a partial review, or a complaint on a vanished question): done.\nif (!rows.length) return [{ json: { review_empty: true } }];\nconst __mods = {};\n\nconst __req = (p) => {\n  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n  if (!__mods[k]) throw new Error('embed: missing module ' + k);\n  return __mods[k];\n};\n\n// ---- exam_review.js (embedded from n8n/lib) ----\n__mods['exam_review'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst PROMPT_VERSION = 'exam_review_v1';\nconst LETTERS = ['A', 'B', 'C', 'D'];\n\nconst STATUS = Object.freeze({\n  PENDING: 'pending',\n  OK: 'ok',\n  FIXED: 'fixed',\n  OWN_WORDS: 'own_words',\n  NEEDS_REVIEW: 'needs_review',\n  LEGACY: 'legacy',\n});\nconst VISIBLE_STATUSES = Object.freeze([STATUS.OK, STATUS.FIXED, STATUS.OWN_WORDS, STATUS.LEGACY]);\n\nconst MCQ_CODES = Object.freeze([\n  'key_mismatch', 'polarity', 'multiple_correct', 'no_correct', 'distractor_true', 'distractor_absurd',\n  'unsupported_pair', 'hint_words', 'vague_option', 'mcq_other',\n]);\nconst ETALON_CODES = Object.freeze([\n  'part_uncovered', 'term_undefined', 'off_topic', 'ungrounded', 'contradiction', 'explanation_mismatch', 'etalon_other',\n]);\nconst ALL_CODES = Object.freeze([...MCQ_CODES, ...ETALON_CODES]);\n\nconst MODEL = 'deepseek-flash';\nconst MAX_TOKENS = Object.freeze({ mcq: 800, etalon: 1000 });\nconst DEFAULT_PRICES = Object.freeze({ miss: 0.3, hit: 0.006, out: 1.2 });\n\nconst SYSTEM_MCQ = [\n  'Ты строгий проверяющий вопросов с выбором ответа для экзамена по психологии. Ты не придумываешь вопросы заново, а ищешь ошибки в готовом.',\n  'Тебе даны вопрос, четыре варианта A–D и фрагменты материалов курса. Какой вариант отмечен верным, тебе НЕ сказано: определи это сам. Истина — только то, что написано во фрагментах.',\n  'Шаги:',\n  '1. Прочитай вопрос как вопрос, а не как заголовок темы. Что именно спрашивают и о каком явлении: положительном или отрицательном («неблагоприятное», «нарушения», «ошибки» — это не норма).',\n  '2. Выбери вариант, который по фрагментам верно отвечает на вопрос: own_choice (буква A–D). Если ни один не подходит или фрагменты не дают ответа — null.',\n  '3. also_defensible: буквы ДРУГИХ вариантов, которые тоже можно защитить по фрагментам как ответ на этот вопрос. Нет таких — [].',\n  '4. absurd: буквы вариантов, которые вообще не связаны с вопросом или нелепы. Хороший неверный вариант — типичная путаница с соседним понятием, а не нелепость.',\n  '5. polarity_ok: true, если выбранный тобой вариант описывает то же по знаку явление, о котором спрашивают (дисгармоничное, а не гармоничное; нарушение, а не норма). Если own_choice = null — false.',\n  '6. pairs_supported: true, если все пары «термин — определение» и утверждения выбранного варианта прямо есть во фрагментах.',\n  '7. hint_words: буквы вариантов со словами-подсказками («только», «исключительно», «всегда», «никогда», «единственный», «полностью»), которых нет в остальных вариантах, или с формулировкой «все перечисленные» / «ничего из перечисленного».',\n  'Не придирайся к стилю, длине и орфографии. Отмечай проблему только если можешь назвать конкретную причину по фрагментам.',\n  'issues: список {\"code\",\"severity\",\"detail\"}. code только из: ' + MCQ_CODES.join(', ') + '. severity: block (вопрос нельзя показывать как есть) или soft. detail — до 140 символов, без цитат из вопроса.',\n  'verdict: ok (проблем нет), fix (можешь исправить блок по фрагментам) или reject (исправить по фрагментам нельзя). confidence: high или low.',\n  'fix только при verdict fix: {\"correct\",\"wrong\":[3 строки],\"why_wrong\":[3 строки],\"explanation_simple\"}. Один верный вариант (по фрагментам, с той же полярностью, что в вопросе) и три неверных одной длины и формы, типичная путаница с соседними понятиями из тех же фрагментов, ни один неверный не является правдой, без слов-подсказок. Пары «X — Y» бери только из фрагментов. explanation_simple — 1–3 предложения, бытовой пример.',\n  'Ответ — только JSON без пояснений:',\n  '{\"own_choice\":\"A\",\"also_defensible\":[],\"absurd\":[],\"hint_words\":[],\"polarity_ok\":true,\"pairs_supported\":true,\"issues\":[],\"verdict\":\"ok\",\"confidence\":\"high\",\"fix\":null}',\n].join('\\n');\n\nconst SYSTEM_ETALON = [\n  'Ты строгий проверяющий эталонов ответа для экзамена по психологии. Ты не пишешь ответ заново, а ищешь ошибки в готовом.',\n  'Тебе даны экзаменационный вопрос, фрагменты материалов курса, эталон ответа и опорные пункты. Истина — только то, что написано во фрагментах.',\n  'Проверь:',\n  '1. covers_every_part: разбей вопрос на части (по точке, «и», запятой, «особенности», «причины и …», «типы …»). Эталон отвечает на КАЖДУЮ часть? Если во фрагментах ответа на часть нет и эталон прямо об этом говорит одной фразой, это допустимо.',\n  '2. defines_named_terms: каждый термин, названный в вопросе, определён или объяснён в эталоне до перечисления видов и признаков (например, что такое «благополучная» и «неблагополучная» семья). Если фрагменты называют то же понятие другим словом, эталон указывает соответствие.',\n  '3. on_topic: эталон не уходит в соседние темы и не добавляет факты из чужого вопроса.',\n  '4. grounded: утверждения эталона подтверждены фрагментами; нет выдуманных терминов, фамилий, дат, определений. Если фрагменты слабо покрывают вопрос и эталон помечен как общий ответ без ссылок на курс, не считай это ошибкой.',\n  '5. contradiction: true, если эталон противоречит фрагментам или сам себе (включая опорные пункты).',\n  'Не придирайся к стилю, длине и орфографии. Отмечай проблему только если можешь назвать конкретную причину.',\n  'issues: список {\"code\",\"severity\",\"detail\"}. code только из: ' + ETALON_CODES.join(', ') + '. severity: block или soft. detail — до 140 символов, без цитат из вопроса.',\n  'verdict: ok, fix (можешь исправить по фрагментам) или reject. confidence: high или low.',\n  'fix только при verdict fix: {\"etalon\",\"bullets\"}. etalon — 2–5 предложений понятным языком (до 8 для вопроса из нескольких частей), только на фрагментах, термины вопроса определены в начале; bullets — 2–6 коротких опорных пунктов.',\n  'Ответ — только JSON без пояснений:',\n  '{\"covers_every_part\":true,\"defines_named_terms\":true,\"on_topic\":true,\"grounded\":true,\"contradiction\":false,\"issues\":[],\"verdict\":\"ok\",\"confidence\":\"high\",\"fix\":null}',\n].join('\\n');\n\n\nfunction clean(v, max) {\n  const s = String(v == null ? '' : v)\n    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+/g, ' ')\n    .replace(/[ \\t]+/g, ' ')\n    .trim();\n  return max ? s.slice(0, max) : s;\n}\n\nfunction parseJsonLoose(text) {\n  let s = String(text || '').trim();\n  const fence = /^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i.exec(s);\n  if (fence) s = fence[1];\n  try {\n    return JSON.parse(s);\n  } catch (_e) {\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) {\n      try {\n        return JSON.parse(s.slice(a, b + 1));\n      } catch (_e2) {\n        return null;\n      }\n    }\n    return null;\n  }\n}\n\nfunction asArray(v) {\n  if (Array.isArray(v)) return v;\n  if (typeof v === 'string') {\n    try {\n      const p = JSON.parse(v);\n      return Array.isArray(p) ? p : [];\n    } catch (_e) {\n      return [];\n    }\n  }\n  return [];\n}\n\nfunction asObject(v) {\n  if (v && typeof v === 'object' && !Array.isArray(v)) return v;\n  if (typeof v === 'string') {\n    try {\n      const p = JSON.parse(v);\n      return p && typeof p === 'object' && !Array.isArray(p) ? p : {};\n    } catch (_e) {\n      return {};\n    }\n  }\n  return {};\n}\n\nfunction hash(s) {\n  let h = 5381;\n  for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;\n  return h;\n}\n\nfunction slotPosition(itemId) {\n  return hash(String(itemId)) % 4;\n}\n\nconst ABS = /(^|[^а-яё])(только|исключительно|всегда|никогда|единственн\\S*|полностью)([^а-яё]|$)/i;\nconst VAGUE = /^(все|ничего)\\s+(из\\s+)?перечисленн/i;\n\nfunction mcqGuards(correct, wrong) {\n  const c = clean(correct);\n  const w = (Array.isArray(wrong) ? wrong : []).map((x) => clean(x));\n  const codes = [];\n  if (!c || w.length !== 3 || !w.every(Boolean)) codes.push('mcq_other');\n  const distinct = new Set([c.toLowerCase(), ...w.map((x) => x.toLowerCase())]).size === 4;\n  if (!distinct) codes.push('mcq_other');\n  if (!ABS.test(c) && w.filter((x) => ABS.test(x)).length >= 2) codes.push('hint_words');\n  if ([c, ...w].some((o) => VAGUE.test(o))) codes.push('vague_option');\n  return { ok: codes.length === 0, codes: Array.from(new Set(codes)) };\n}\n\nfunction slotMcq(itemId, correct, wrong, why) {\n  const pos = slotPosition(itemId);\n  const slots = {};\n  const wrongWhy = {};\n  let w = 0;\n  LETTERS.forEach((L, i) => {\n    if (i === pos) {\n      slots[L] = correct;\n    } else {\n      slots[L] = wrong[w];\n      if (why && why[w]) wrongWhy[L] = why[w];\n      w += 1;\n    }\n  });\n  return {\n    choice_a: slots.A,\n    choice_b: slots.B,\n    choice_c: slots.C,\n    choice_d: slots.D,\n    answer_key: LETTERS[pos],\n    why_wrong: Object.keys(wrongWhy).length ? wrongWhy : null,\n  };\n}\n\nfunction itemHasMcq(item) {\n  return !!(item && item.choice_a && item.choice_b && item.choice_c && item.choice_d\n    && LETTERS.includes(String(item.answer_key || '').toUpperCase()));\n}\n\nfunction fragmentList(fragments) {\n  return asArray(fragments).map((f) => (typeof f === 'string' ? f : f && f.text)).map((f) => clean(f, 1200)).filter(Boolean).slice(0, 3);\n}\n\n\nfunction buildReviewUser(kind, item, fragments, opts) {\n  const it = item || {};\n  const frags = fragmentList(fragments);\n  const lines = ['ВОПРОС', clean(it.question_text, 800), '', 'ФРАГМЕНТЫ МАТЕРИАЛОВ'];\n  lines.push(frags.length ? frags.map((f, i) => `[${i + 1}] ${f}`).join('\\n\\n') : 'Фрагментов нет.');\n  if (it.coverage === 'weak') {\n    lines.push('', 'Примечание: фрагменты слабо покрывают вопрос. Не считай ошибкой общий ответ без ссылок на курс.');\n  }\n  if (kind === 'mcq') {\n    lines.push('', 'ВАРИАНТЫ');\n    LETTERS.forEach((L) => lines.push(`${L}. ${clean(it[`choice_${L.toLowerCase()}`], 400)}`));\n  } else {\n    lines.push('', 'ЭТАЛОН', clean(it.etalon, 1500));\n    const bullets = asArray(it.bullets).map((b) => clean(b, 300)).filter(Boolean).slice(0, 8);\n    if (bullets.length) lines.push('', 'ОПОРНЫЕ ПУНКТЫ', bullets.map((b) => `• ${b}`).join('\\n'));\n  }\n  const flags = asArray(it.gen_flags);\n  if (kind === 'etalon' && flags.includes('etalon_check_failed')) {\n    lines.push('', 'Примечание: самопроверка генератора по этому эталону не прошла. Проверь особенно внимательно.');\n  }\n  void opts;\n  return lines.join('\\n');\n}\n\nfunction buildReviewRequest(kind, item, fragments, opts) {\n  const o = opts || {};\n  const system = kind === 'mcq' ? SYSTEM_MCQ : SYSTEM_ETALON;\n  const user = buildReviewUser(kind, item, fragments, o);\n  const body = {\n    model: o.model || MODEL,\n    messages: [\n      { role: 'system', content: system },\n      { role: 'user', content: user },\n    ],\n    max_tokens: o.max_tokens || MAX_TOKENS[kind],\n    temperature: 0,\n    response_format: { type: 'json_object' },\n    stream: false,\n  };\n  if (o.thinking === true) body.thinking = { type: 'enabled' };\n  else body.thinking = { type: 'disabled' };\n  return { kind, system, user, request_body: body };\n}\n\nfunction estimateReviewCostUsd(requestBody, opts) {\n  const o = opts || {};\n  const P = o.prices || DEFAULT_PRICES;\n  const cpt = o.chars_per_token || 2;\n  const chars = ((requestBody && requestBody.messages) || []).reduce((a, m) => a + String(m.content || '').length, 0);\n  const inTok = Math.ceil(chars / cpt);\n  const outTok = o.out_tokens != null ? o.out_tokens : Math.min((requestBody && requestBody.max_tokens) || 600, o.expected_out_tokens || 450);\n  return (inTok * P.miss + outTok * P.out) / 1e6;\n}\n\n\nfunction normIssues(list, allowed) {\n  const out = [];\n  for (const raw of asArray(list)) {\n    if (!raw || typeof raw !== 'object') continue;\n    const code = String(raw.code || '').trim();\n    if (!allowed.includes(code)) continue;\n    out.push({\n      code,\n      severity: raw.severity === 'soft' ? 'soft' : 'block',\n      detail: clean(raw.detail, 160),\n    });\n  }\n  return out;\n}\n\nfunction addIssue(issues, code, severity, detail) {\n  if (!issues.some((i) => i.code === code)) issues.push({ code, severity, detail });\n}\n\nfunction letters(v) {\n  return Array.from(new Set(asArray(v).map((x) => String(x || '').trim().toUpperCase()).filter((x) => LETTERS.includes(x))));\n}\n\nfunction validMcqFix(fix, itemId) {\n  const f = asObject(fix);\n  const correct = clean(f.correct, 400);\n  const wrong = asArray(f.wrong).map((w) => clean(w, 400));\n  const why = asArray(f.why_wrong).map((w) => clean(w, 300));\n  if (!correct || wrong.length !== 3) return null;\n  const g = mcqGuards(correct, wrong);\n  if (!g.ok) return null;\n  const slotted = slotMcq(itemId, correct, wrong, why);\n  return { ...slotted, explanation_simple: clean(f.explanation_simple, 800) || null };\n}\n\nfunction validEtalonFix(fix) {\n  const f = asObject(fix);\n  const etalon = clean(f.etalon, 1500);\n  const bullets = asArray(f.bullets).map((b) => clean(b, 300)).filter(Boolean).slice(0, 8);\n  if (etalon.length < 10 || bullets.length < 1) return null;\n  return { etalon, bullets };\n}\n\nfunction parseReviewResponse(kind, content, item) {\n  const obj = parseJsonLoose(content);\n  if (!obj || typeof obj !== 'object') return { ok: false, kind, error: 'bad_json' };\n  const confidence = obj.confidence === 'low' ? 'low' : 'high';\n  if (kind === 'mcq') {\n    const issues = normIssues(obj.issues, MCQ_CODES);\n    const key = String((item && item.answer_key) || '').toUpperCase();\n    const own = LETTERS.includes(String(obj.own_choice || '').toUpperCase()) ? String(obj.own_choice).toUpperCase() : null;\n    if (own == null) addIssue(issues, 'no_correct', 'block', 'reviewer found no option supported by the fragments');\n    else if (key && own !== key) addIssue(issues, 'key_mismatch', 'block', `reviewer chose ${own}, key is ${key}`);\n    const also = letters(obj.also_defensible).filter((l) => l !== own && l !== key);\n    if (also.length) addIssue(issues, 'multiple_correct', 'block', `also defensible: ${also.join(',')}`);\n    if (own != null && obj.polarity_ok === false) addIssue(issues, 'polarity', 'block', 'chosen option has the opposite polarity to the question');\n    if (own != null && obj.pairs_supported === false) addIssue(issues, 'unsupported_pair', 'block', 'a pair or statement of the chosen option is not in the fragments');\n    const hints = letters(obj.hint_words);\n    if (hints.length) addIssue(issues, 'hint_words', 'soft', `tell-tale words in: ${hints.join(',')}`);\n    const absurd = letters(obj.absurd);\n    if (absurd.length >= 2) addIssue(issues, 'distractor_absurd', 'soft', `absurd options: ${absurd.join(',')}`);\n    const blocking = issues.some((i) => i.severity === 'block');\n    const fix = blocking ? validMcqFix(obj.fix, item && item.item_id) : null;\n    const verdict = !blocking ? 'ok' : fix ? 'fix' : 'reject';\n    return { ok: true, kind, verdict, confidence, issues, fix, own_choice: own, raw: { verdict_model: String(obj.verdict || '') } };\n  }\n  const issues = normIssues(obj.issues, ETALON_CODES);\n  if (obj.covers_every_part === false) addIssue(issues, 'part_uncovered', 'block', 'a part of the question is not answered');\n  if (obj.defines_named_terms === false) addIssue(issues, 'term_undefined', 'block', 'a term named in the question is not defined');\n  if (obj.on_topic === false) addIssue(issues, 'off_topic', 'soft', 'the etalon drifts to a neighbouring topic');\n  if (obj.grounded === false) addIssue(issues, 'ungrounded', 'block', 'claims are not supported by the fragments');\n  if (obj.contradiction === true) addIssue(issues, 'contradiction', 'block', 'the etalon contradicts the fragments or itself');\n  const blocking = issues.some((i) => i.severity === 'block');\n  const fix = blocking ? validEtalonFix(obj.fix) : null;\n  const verdict = !blocking ? 'ok' : fix ? 'fix' : 'reject';\n  return { ok: true, kind, verdict, confidence, issues, fix, raw: { verdict_model: String(obj.verdict || '') } };\n}\n\n\nfunction decideItem(item, parts, opts) {\n  const o = opts || {};\n  const it = item || {};\n  const p = parts || {};\n  const issues = [];\n  for (const k of ['mcq', 'etalon']) {\n    if (p[k] && p[k].ok) for (const i of p[k].issues) issues.push({ ...i, part: k });\n  }\n  const mcq = p.mcq && p.mcq.ok ? p.mcq : null;\n  const eta = p.etalon && p.etalon.ok ? p.etalon : null;\n  const keep = o.keep_status || it.review_status || STATUS.PENDING;\n  const base = keep === STATUS.PENDING || keep === STATUS.LEGACY ? STATUS.OK : keep;\n\n  const allOk = (!mcq || mcq.verdict === 'ok') && (!eta || eta.verdict === 'ok');\n  if (allOk) {\n    const weakFlag = asArray(it.gen_flags).includes('etalon_check_failed') && eta && eta.confidence === 'low';\n    if (weakFlag) return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };\n    return { status: o.locked ? keep : base, verdict: 'ok', issues, patch: null, applied: false };\n  }\n  if (o.locked) {\n    return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };\n  }\n  const patch = {};\n  let changed = false;\n  let dropped = false;\n  if (eta && eta.verdict !== 'ok') {\n    if (eta.verdict === 'fix' && eta.fix) {\n      patch.etalon = eta.fix.etalon;\n      patch.bullets = eta.fix.bullets;\n      changed = true;\n    } else {\n      return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };\n    }\n  }\n  if (mcq && mcq.verdict !== 'ok') {\n    if (mcq.verdict === 'fix' && mcq.fix) {\n      Object.assign(patch, mcq.fix);\n      changed = true;\n    } else {\n      Object.assign(patch, { choice_a: null, choice_b: null, choice_c: null, choice_d: null, answer_key: null, why_wrong: null });\n      dropped = true;\n    }\n  }\n  const status = changed ? STATUS.FIXED : dropped ? STATUS.OWN_WORDS : base;\n  return { status, verdict: changed ? 'fix' : 'reject', issues, patch, applied: true };\n}\n\nmodule.exports = {\n  PROMPT_VERSION,\n  LETTERS,\n  STATUS,\n  VISIBLE_STATUSES,\n  MCQ_CODES,\n  ETALON_CODES,\n  ALL_CODES,\n  MODEL,\n  MAX_TOKENS,\n  DEFAULT_PRICES,\n  SYSTEM_MCQ,\n  SYSTEM_ETALON,\n  parseJsonLoose,\n  slotPosition,\n  mcqGuards,\n  slotMcq,\n  itemHasMcq,\n  fragmentList,\n  buildReviewUser,\n  buildReviewRequest,\n  estimateReviewCostUsd,\n  parseReviewResponse,\n  decideItem,\n};\n  return module.exports;\n})();\n\nconst { PROMPT_VERSION, itemHasMcq, buildReviewRequest, estimateReviewCostUsd, parseReviewResponse, decideItem } = __mods['exam_review'];\nconst parseJ = (v) => {\n  if (typeof v === 'string') {\n    try { return JSON.parse(v); } catch (_e) { return null; }\n  }\n  return v || null;\n};\nconst P = C.prices_usd_per_1m;\nconst reqs = [];\nlet projected = 0;\nfor (const r of rows) {\n  const item = {\n    item_id: r.item_id,\n    question_text: r.question_text,\n    etalon: r.etalon,\n    bullets: parseJ(r.bullets) || [],\n    choice_a: r.choice_a, choice_b: r.choice_b, choice_c: r.choice_c, choice_d: r.choice_d,\n    answer_key: r.answer_key,\n    coverage: r.coverage,\n    gen_flags: parseJ(r.gen_flags) || [],\n    review_status: r.review_status,\n  };\n  const frags = parseJ(r.fragments) || [];\n  const kinds = itemHasMcq(item) ? ['mcq', 'etalon'] : ['etalon'];\n  for (const kind of kinds) {\n    const q = buildReviewRequest(kind, item, frags, { thinking: false });\n    projected += estimateReviewCostUsd(q.request_body, { prices: P, chars_per_token: C.chars_per_token });\n    reqs.push({ item_id: r.item_id, kind, request_body: q.request_body });\n  }\n}\n// Pre-flight gate (nothing is spent when it fails): the one per-set cap (everything spent on the set,\n// generate included) and the monthly stop.\nconst padded = projected * C.review_overrun;\nconst spentSet = Number(rows[0].spent_set_usd) || 0;\nconst spentMonth = Number(rows[0].spent_month_usd) || 0;\nif (spentSet + padded > C.set_cap_usd) {\n  return [{ json: { gate_fail: 'review_set_cap', projected_usd: Number(padded.toFixed(5)) } }];\n}\nif (spentMonth + padded >= C.monthly_budget_usd * C.stop_ratio) {\n  return [{ json: { gate_fail: 'review_budget_stop', projected_usd: Number(padded.toFixed(5)) } }];\n}\nreturn reqs.map((q) => ({ json: { ...q, projected_total_usd: Number(padded.toFixed(5)) } }));"
       }
     },
     {
-      "id": "f5f84f63-7da9-494e-8172-7f55b535ebf6",
+      "id": "70dbb496-8654-42b6-a4be-b2f0d7c61ad1",
       "name": "IF — Review Has Requests",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1062,7 +1062,7 @@
           },
           "conditions": [
             {
-              "id": "70fef53f-a9bc-4e7a-b85c-5f4b54f98620",
+              "id": "dc282dd0-272c-4c4d-ae90-a81c9cd1a95f",
               "leftValue": "={{ !!$json.kind }}",
               "rightValue": "",
               "operator": {
@@ -1077,7 +1077,7 @@
       }
     },
     {
-      "id": "b71aad6f-2aa3-4457-b87a-9beab15d5fb2",
+      "id": "817add93-f6e5-477d-b4a7-676bdd052eea",
       "name": "HTTP — DeepSeek Review",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1107,7 +1107,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "718e4325-1d74-4f51-9d4a-0fbaf842945a",
+      "id": "46ab04a8-9d60-42e2-9393-9b1b7e4c6d3e",
       "name": "Run — Review Parse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1120,7 +1120,7 @@
       }
     },
     {
-      "id": "d7b11a51-4e09-4242-82e3-97d168201039",
+      "id": "b0179766-7571-46c3-8f42-77550e460512",
       "name": "DB — Review Save",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1145,7 +1145,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "068bde29-9fce-463e-865d-96ea7fda5592",
+      "id": "78194561-0e32-45ed-b5a5-ee9adcbbd7da",
       "name": "Run — Review Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1158,7 +1158,7 @@
       }
     },
     {
-      "id": "285a2161-1417-4337-81b1-4bb935e7b540",
+      "id": "f9cd9d0b-bb09-4f54-bf88-092975bda320",
       "name": "Run — Unknown Step",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1171,7 +1171,7 @@
       }
     },
     {
-      "id": "f79fba6e-054f-47ca-b07a-d32c5447c4ed",
+      "id": "68d6f2c6-4bc2-477a-860b-334e735027bf",
       "name": "IF — Job OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1188,7 +1188,7 @@
           },
           "conditions": [
             {
-              "id": "419f5a18-a8a6-4300-b0f4-c0b9130ddbcd",
+              "id": "faabfe83-6397-4422-b307-8dcab1cacadb",
               "leftValue": "={{ $json.ok === true }}",
               "rightValue": "",
               "operator": {
@@ -1203,7 +1203,7 @@
       }
     },
     {
-      "id": "68613333-a67a-4b6c-9f59-0625fdd229e6",
+      "id": "ee75be8a-ae5b-416a-976e-89a48cf6922d",
       "name": "DB — Job Done",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1228,7 +1228,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "782150a5-caa2-4750-9fb5-43daba9ea6d2",
+      "id": "ab80ee9e-5fb7-42d8-a44e-22cc6c420d23",
       "name": "DB — Job Fail",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1253,7 +1253,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "c163781c-e5cb-4e8d-a99a-dd0d1345e1c8",
+      "id": "d18ae13a-b720-4038-a3ff-879f228e8878",
       "name": "DB — Expire Stale Jobs",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1276,7 +1276,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "cb2d2ea3-2425-4a54-b9f9-4db913e6441b",
+      "id": "e500f0c7-9585-425f-8987-fdb7c506ff74",
       "name": "DB — Enqueue Reviews",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1299,7 +1299,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "9e793334-d639-42d0-9d37-93b2b667f935",
+      "id": "c2d04e32-4686-447d-9fa2-3ff09dafc9b4",
       "name": "DB — Finalize Sets",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1322,7 +1322,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "964062f0-7cf1-408b-9aee-1ba34f85508d",
+      "id": "33c4a223-f1cb-4790-96d4-0ed1da5c44c7",
       "name": "DB — Fail Sets",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1345,7 +1345,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "87b73485-7413-4ff9-8159-9a5060f9cd08",
+      "id": "7240f9c7-2e95-4924-a0e0-afb706199752",
       "name": "Load — Exam Outbox Queued",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1367,7 +1367,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "06ae4259-c48d-47fa-9eec-4ee5d8c63300",
+      "id": "21e1dc36-2399-4d74-b011-a6f143d6b290",
       "name": "Run — Render Notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1380,7 +1380,7 @@
       }
     },
     {
-      "id": "93e67a19-f1a7-4a60-a488-362ef9d7ef37",
+      "id": "8eda7a86-eb08-4c97-8bee-313a6c697054",
       "name": "IF — Is Skip",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1397,7 +1397,7 @@
           },
           "conditions": [
             {
-              "id": "1df16c92-7428-46c5-ac35-5b950368aa68",
+              "id": "816fb8f8-18d1-4c80-ad9d-0f584160c3b3",
               "leftValue": "={{ $json.skip === true }}",
               "rightValue": "",
               "operator": {
@@ -1412,7 +1412,7 @@
       }
     },
     {
-      "id": "b17f9bd2-f81c-4f4d-b7e3-adc62c9cf997",
+      "id": "f53c6878-2a84-42e9-a5f4-b9d622520569",
       "name": "IF — Render OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1429,7 +1429,7 @@
           },
           "conditions": [
             {
-              "id": "51eb8dc9-f575-4d4e-a012-40e5dcd2b4de",
+              "id": "db63395b-8cd1-4008-ba23-beeed86f2a2b",
               "leftValue": "={{ !$json.render_error }}",
               "rightValue": "",
               "operator": {
@@ -1444,7 +1444,7 @@
       }
     },
     {
-      "id": "b0e6cc4e-5849-4151-bbf9-a1c3515ac310",
+      "id": "b35b8909-82e1-4a38-8c13-71463e5d3e77",
       "name": "Out — Telegram Send",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1472,7 +1472,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "2feda7b1-0837-413d-bb48-708f1fcec4df",
+      "id": "48919ba2-50d7-4838-9979-6b4b44fc6dda",
       "name": "IF — Sent OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1489,7 +1489,7 @@
           },
           "conditions": [
             {
-              "id": "b2c89f5a-75b1-4213-82c5-d9d8c75b3a47",
+              "id": "ce82aee2-3006-4e82-b800-45d16a9b1bc1",
               "leftValue": "={{ !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -1504,7 +1504,7 @@
       }
     },
     {
-      "id": "c5ee0999-5101-4342-ba9f-dda7767814e5",
+      "id": "f2bbef37-a4f1-4089-9c96-3ea195e1c70f",
       "name": "DB — Mark Sent",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1528,7 +1528,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "e4f89836-1804-4589-ab41-844cfa8526e2",
+      "id": "4c9a61e9-dece-4e02-90d4-a21cdfb6504a",
       "name": "DB — Mark Skipped",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1552,7 +1552,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "bf234328-0194-4b90-986e-21d45f6bfeb4",
+      "id": "a11d4265-0532-4154-ab39-8c0ce54aa2ff",
       "name": "DB — Mark Failed",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,

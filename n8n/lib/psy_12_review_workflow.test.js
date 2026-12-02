@@ -27,8 +27,17 @@ const C = {
   chars_per_token: 2,
   monthly_budget_usd: 5,
   stop_ratio: 0.8,
-  review_cap_usd: 0.1,
+  // ONE per-set cap for generate + review (no separate review allowance)
+  set_cap_usd: 0.2,
+  est_review_cost_per_question_usd: 0.0032,
   review_overrun: 1.3,
+  max_output_tokens_item: 1100,
+  est_output_tokens_item: 450,
+  temperature: 0.2,
+  top_k: 3,
+  strong_cosine: 0.55,
+  strong_ts_rank: 0.05,
+  thinking: { type: 'disabled' },
 };
 
 function run(name, { items, nodes = {}, all = {} }) {
@@ -46,7 +55,7 @@ const FRAGS = ['синтетический фрагмент один', 'синт
 const row = (extra) => ({
   item_id: 'it-1', ordinal: 1, question_text: 'Синтетический вопрос?', etalon: 'Синтетический эталон для проверки.',
   bullets: ['пункт'], choice_a: 'a1', choice_b: 'b1', choice_c: 'c1', choice_d: 'd1', answer_key: 'B', coverage: 'strong',
-  gen_flags: [], manual_lock: false, review_status: 'pending', fragments: FRAGS, spent_review_usd: 0, spent_month_usd: 0, ...extra,
+  gen_flags: [], manual_lock: false, review_status: 'pending', fragments: FRAGS, spent_set_usd: 0, spent_month_usd: 0, ...extra,
 });
 const mcqResp = (o) => ({
   model: 'm',
@@ -102,7 +111,10 @@ test('psy_12 review: load SQL takes pending items (set job) or one item (complai
   assert.match(q, /i\.id = NULLIF\(\$2::text, ''\)::uuid/);
   assert.match(q, /COALESCE\(\s*i\.source_fragments,/);
   assert.match(q, /psy\.match_exam_chunks\(i\.exam_set_id, NULL, i\.question_text, 3\)/);
-  assert.match(q, /exam\\_review%/);
+  // one cap per set: the gate reads everything spent on the set (generate + review), not review rows only
+  assert.match(q, /spent_set_usd/);
+  assert.match(q, /u\.exam_set_id = s\.id\n/);
+  assert.doesNotMatch(q, /review_usd/);
   // read-only
   assert.doesNotMatch(q, /\b(insert|update|delete)\b/i);
 });
@@ -139,11 +151,49 @@ test('psy_12 review plan: MCQ item gets a blind MCQ call and an etalon call; no-
 
 test('psy_12 review plan: nothing pending -> review_empty; caps stop before any call (fail-closed)', () => {
   assert.deepEqual(run('Run — Review Plan', { nodes: { 'Run — Init': { constants: C } }, items: [{}] }), [{ review_empty: true }]);
-  const capped = run('Run — Review Plan', { nodes: { 'Run — Init': { constants: C } }, items: [row({ spent_review_usd: 0.099 })] });
+  const capped = run('Run — Review Plan', { nodes: { 'Run — Init': { constants: C } }, items: [row({ spent_set_usd: 0.199 })] });
   assert.equal(capped.length, 1);
   assert.equal(capped[0].gate_fail, 'review_set_cap');
   const month = run('Run — Review Plan', { nodes: { 'Run — Init': { constants: C } }, items: [row({ spent_month_usd: 3.999 })] });
   assert.equal(month[0].gate_fail, 'review_budget_stop');
+});
+
+test('psy_12 one cap per set: review draws on what generate already spent (no extra allowance on top of $0.20)', () => {
+  const nodes = { 'Run — Init': { constants: C } };
+  // $0.15 already spent on the set (generate): a $0.05 review is no longer "its own $0.10"
+  const near = run('Run — Review Plan', { nodes, items: [row({ spent_set_usd: 0.1995 })] });
+  assert.equal(near[0].gate_fail, 'review_set_cap');
+  // the same review still passes when the set has headroom under the single cap
+  const roomy = run('Run — Review Plan', { nodes, items: [row({ spent_set_usd: 0.15 })] });
+  assert.equal(roomy[0].gate_fail, undefined);
+  assert.ok(roomy.every((o) => o.request_body));
+  // the old model (cap on review spend alone) would have allowed $0.10 more after a full generate
+  const full = run('Run — Review Plan', { nodes, items: [row({ spent_set_usd: 0.2 })] });
+  assert.equal(full[0].gate_fail, 'review_set_cap');
+});
+
+test('psy_12 generate leaves a reserve for the review: generate + review of one set fit the single $0.20 cap', () => {
+  const nodes = { 'Run — Init': { constants: C } };
+  const mk = (n, spent) => Array.from({ length: n }, (_x, i) => ({
+    item_id: 'it-' + i, ordinal: i + 1, question_text: 'Синтетический вопрос ' + i + '?',
+    spent_set_usd: spent, spent_month_usd: 0, query_embedded: false,
+  }));
+  const gen = (n, spent) => run('Run — Gen Build Request', {
+    nodes, all: { 'Run — Gen Attach Embedding': mk(n, spent) }, items: Array.from({ length: n }, () => ({ chunks: '[]' })),
+  });
+  const small = gen(10, 0);
+  assert.equal(small.length, 10);
+  assert.equal(small[0].gate_fail, undefined);
+  // 40 questions: generate (~$0.05) plus the review reserve (40 x 0.0032 = $0.128) still fits $0.20;
+  // 60 questions reserve $0.192 for the review and generate cannot fit beside it
+  assert.equal(gen(40, 0)[0].gate_fail, undefined);
+  const big = gen(60, 0);
+  assert.equal(big.length, 1);
+  assert.equal(big[0].gate_fail, 'set_cap');
+  // and the worst case never exceeds the cap: generate projection + reserve <= set cap whenever it passes
+  const ok = gen(40, 0);
+  const projected = ok[0].projected_total_usd;
+  assert.ok(projected + 40 * C.est_review_cost_per_question_usd <= C.set_cap_usd);
 });
 
 function parseRun(rows, plan, responses, job = { job_id: 'j1', exam_set_id: 'set-1' }) {
