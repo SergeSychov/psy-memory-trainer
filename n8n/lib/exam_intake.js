@@ -679,16 +679,22 @@ function step(session, rawEvent, ctx = {}) {
   const now = ctxNow(ctx);
 
   if (session && !isExamSession(session)) {
-    // A lecture-intake session is alive: never touch it.
-    const foreignAlive = (() => {
-      const t = toMs(session.expires_at);
-      return t == null || t > now;
-    })();
-    if (foreignAlive) {
-      const text = event.kind === 'command' && event.command === 'exam' ? T.otherFlow : null;
-      return result(session, text ? [mk(to, text)] : [], []);
+    // Training scratch (data.train) lives in the same table; it is not an intake dialog.
+    // Drop it so /exam can start after a training was stopped without clearing the row.
+    if (session.data && session.data.train === true) {
+      session = null;
+    } else {
+      // A lecture-intake-shaped session: never mutate it.
+      const foreignAlive = (() => {
+        const t = toMs(session.expires_at);
+        return t == null || t > now;
+      })();
+      if (foreignAlive) {
+        const text = event.kind === 'command' && event.command === 'exam' ? T.otherFlow : null;
+        return result(session, text ? [mk(to, text)] : [], []);
+      }
+      session = null; // expired foreign row: it will be replaced
     }
-    session = null; // expired foreign row: it will be replaced
   }
 
   // webhook retry: same event already applied to this session

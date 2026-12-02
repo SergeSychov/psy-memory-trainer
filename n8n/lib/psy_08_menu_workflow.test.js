@@ -285,4 +285,25 @@ test('psy_08: /start and main-menu commands preempt an open session (Справ�
   assert.ok(to('IF — Resume Action', 1).includes('Load — Courses'));
   assert.ok(to('IF — Resume Action', 2).includes('IF — Intake Needs Download'));
   assert.ok(to('IF — Resume Action', 3).includes('Run — Exam Direct'));
+  assert.match(route, /cancel_exam_intake: examOpen \|\| examTrainScratch/);
+  assert.match(route, /cancel_lecture_intake: intakeOpen/);
+});
+
+test('psy_08: «Стоп» cancels quiz, exam train, intakes and leftover training scratch', () => {
+  const wf = loadWf();
+  const route = nodeByName(wf, 'Run — Route').parameters.jsCode;
+  assert.match(route, /const anyOpen = hasOpen \|\| examTrainingOpen \|\| examOpen \|\| intakeOpen \|\| examTrainScratch/);
+  assert.match(route, /cancel_exam_intake: examOpen \|\| examTrainScratch/);
+  assert.match(route, /cancel_lecture_intake: intakeOpen/);
+  assert.match(route, /кнопки «Квиз», «Экзамен» или «Добавить лекцию»/);
+  assert.doesNotMatch(route, /Начните новую: кнопка «Квиз»\./);
+  assert.doesNotMatch(route, /отмените \(\/cancel\)/);
+  assert.doesNotMatch(route, /отправьте \/(exam|cancel|stop|quiz|new)/);
+
+  const to = (src, i) => ((((wf.connections[src] || {}).main || [])[i]) || []).map((c) => c.node);
+  assert.deepEqual(to('DB — Stop Session', 0), ['DB — Stop Intakes']);
+  assert.deepEqual(to('DB — Stop Intakes', 0), ['Out — stop']);
+  const sql = nodeByName(wf, 'DB — Stop Intakes').parameters.query;
+  assert.match(sql, /DELETE FROM psy\.exam_intake_sessions/);
+  assert.match(sql, /DELETE FROM psy\.intake_sessions/);
 });

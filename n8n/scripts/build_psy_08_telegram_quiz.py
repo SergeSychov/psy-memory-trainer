@@ -788,7 +788,7 @@ function preemptFlags() {{
   return {{
     stop_exam: examTrainingOpen,
     stop_session_id: hasOpen ? session.id : null,
-    cancel_exam_intake: examOpen,
+    cancel_exam_intake: examOpen || examTrainScratch,
     cancel_lecture_intake: intakeOpen,
   }};
 }}
@@ -887,18 +887,19 @@ if (norm.command === '/help') {{
 }}
 
 if (norm.command === '/stop') {{
-  if (!hasOpen && !examTrainingOpen) {{
-    return reply('stop_idle', 'Активной сессии нет. Начните новую: кнопка «Квиз».');
+  const anyOpen = hasOpen || examTrainingOpen || examOpen || intakeOpen || examTrainScratch;
+  if (!anyOpen) {{
+    return reply('stop_idle', 'Активной сессии нет. Начните новую: кнопки «Квиз», «Экзамен» или «Добавить лекцию».');
   }}
-  // quiz-only /stop keeps its text; an exam training is stopped by a separate (soft-failing) node
-  const stopText = hasOpen
-    ? (examTrainingOpen
-      ? 'Сессию остановил. Когда будете готовы — «Квиз» или «Экзамен».'
-      : 'Сессию остановил. Когда будете готовы — «Квиз».')
-    : 'Тренировку остановил. Когда будете готовы — «Экзамен».';
+  // quiz-only /stop keeps its text; exam training is stopped by a separate (soft-failing) node
+  const stopText = (hasOpen || examTrainingOpen)
+    ? 'Сессию остановил. Когда будете готовы — «Квиз», «Экзамен» или «Добавить лекцию».'
+    : 'Подготовку остановил. Когда будете готовы — «Квиз», «Экзамен» или «Добавить лекцию».';
   return reply('stop', stopText, {{
     stop_session_id: hasOpen ? session.id : null,
-    stop_exam: examTrainingOpen,
+    stop_exam: examTrainingOpen || examTrainScratch,
+    cancel_exam_intake: examOpen || examTrainScratch,
+    cancel_lecture_intake: intakeOpen,
   }});
 }}
 
@@ -2363,9 +2364,37 @@ RETURNING id;
             chat_id="={{ $('Run — Route').first().json.chat_id }}",
         )
     )
+    nodes.append(
+        pg(
+            "DB — Stop Intakes",
+            """
+WITH exam AS (
+  DELETE FROM psy.exam_intake_sessions
+  WHERE user_id = NULLIF($1::text, '')::uuid
+    AND ($2::boolean OR $3::boolean)
+  RETURNING id
+), lec AS (
+  DELETE FROM psy.intake_sessions
+  WHERE user_id = NULLIF($1::text, '')::uuid
+    AND $4::boolean
+  RETURNING id
+)
+SELECT (SELECT count(*) FROM exam) AS exam_n, (SELECT count(*) FROM lec) AS lec_n;
+""".strip(),
+            1640,
+            560,
+            query_replacement=(
+                "={{ [$('Run — Route').first().json.user_id || '', "
+                "$('Run — Route').first().json.cancel_exam_intake === true, "
+                "$('Run — Route').first().json.stop_exam === true, "
+                "$('Run — Route').first().json.cancel_lecture_intake === true] }}"
+            ),
+        )
+    )
     link(connections, "Run — Switch Action", "DB — Stop Exam Session", src_output=cases.index("stop"))
     link(connections, "DB — Stop Exam Session", "DB — Stop Session")
-    link(connections, "DB — Stop Session", "Out — stop")
+    link(connections, "DB — Stop Session", "DB — Stop Intakes")
+    link(connections, "DB — Stop Intakes", "Out — stop")
 
     # ensure_user (+ optional redeem)
     nodes.append(
@@ -4089,6 +4118,7 @@ return [{{ json: {{
             "DB — Ensure User",
             "DB — Stop Exam Session",
             "DB — Stop Session",
+            "DB — Stop Intakes",
             "DB — Preempt Exam Session",
             "DB — Preempt Quiz Session",
             "DB — Preempt Intakes",

@@ -794,3 +794,16 @@ test('/stop mid-flow is the same as /cancel: session cleared, draft released', (
   assert.deepEqual(r.effects, [{ type: 'cancel_exam', exam_set_id: 'set-new', notify: false }]);
   assert.equal(r.outgoing[0].text, T.cancelled);
 });
+
+test('training scratch (data.train) is dropped so /exam can start', () => {
+  const scratch = {
+    step: 'pick_action',
+    data: { train: true, title: 'Набор тест' },
+    expires_at: new Date(NOW + 3600000).toISOString(),
+  };
+  assert.equal(isExamSession(scratch), false);
+  const r = run(scratch, cmd('exam'), ctx({ exam_sets_ready: READY }));
+  assert.equal(isExamSession(r.session), true);
+  assert.ok(r.outgoing.length);
+  assert.notEqual(r.outgoing[0].text, T.otherFlow);
+});
