@@ -1841,7 +1841,16 @@ return [{{ json: {{
 def exam_train_render_js() -> str:
     return f"""
 {load_exam_train_embed()}
-const st = $input.first().json || {{}};
+// Inputs differ by path: IF — Train Check LLM (false) hands over the DB — Persist Exam Train row,
+// IF — Train Check Skip hands over the train state, DB — Log Train Check Usage hands over a usage row.
+// Only the state carries `outgoing`; otherwise read it from the check map (LLM path) or the train step.
+let st = $input.first().json || {{}};
+if (!Array.isArray(st.outgoing)) {{
+  let src = null;
+  try {{ const m = $('Run — Train Check Map').first(); src = m && m.json; }} catch (_e) {{ src = null; }}
+  if (!src || !Array.isArray(src.outgoing)) src = $('Run — Exam Train Step').first().json;
+  st = src || {{}};
+}}
 const list = Array.isArray(st.outgoing) ? st.outgoing : [];
 const rendered = renderOutgoing(list, st.chat_id);
 if (!rendered.length && st.chat_id && st.finished) {{

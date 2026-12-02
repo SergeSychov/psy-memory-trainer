@@ -107,3 +107,51 @@ test('psy_08 local export: no filler panel message after /start or new-user welc
     assert.ok(!c || !(c.main || []).some((o) => (o || []).length), `${src} must not chain a second send`);
   }
 });
+
+// Regression: after DB — Persist Exam Train the render node got the persist row (no `outgoing`) and
+// rendered nothing, so the training start sent no message at all.
+function runTrainRender(input, nodes) {
+  const wf = loadWf();
+  const code = nodeByName(wf, 'Run — Train Render').parameters.jsCode;
+  const dollar = (name) => {
+    if (!(name in nodes)) throw new Error(`no data for ${name}`);
+    return { first: () => ({ json: nodes[name] }) };
+  };
+  const fn = new Function('$input', '$', 'items', code);
+  return fn({ first: () => ({ json: input }) }, dollar, [{ json: input }]).map((x) => x.json);
+}
+
+test('psy_08 Run — Train Render: persist row as input still renders the train step outgoing', () => {
+  const step = {
+    chat_id: '1',
+    finished: false,
+    outgoing: [
+      { to: { channel: 'telegram', external_chat_id: '1' }, text: 'Открываю тренировку.' },
+      {
+        to: { channel: 'telegram', external_chat_id: '1' },
+        text: 'Вопрос 1 из 34',
+        buttons: [[{ id: 'exam:stop', label: 'Стоп' }]],
+        expect: 'text',
+      },
+    ],
+  };
+  const persist = { training_id: 't', status: 'active', scratch_id: 's', quiz_stopped: null };
+  const rows = runTrainRender(persist, { 'Run — Exam Train Step': step });
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].out_text, /Открываю тренировку/);
+  assert.match(rows[1].out_text, /Вопрос 1 из 34/);
+});
+
+test('psy_08 Run — Train Render: state input is used as is; LLM path reads the check map', () => {
+  const mk = (text) => ({
+    chat_id: '1',
+    outgoing: [{ to: { channel: 'telegram', external_chat_id: '1' }, text }],
+  });
+  const direct = runTrainRender(mk('прямо'), { 'Run — Exam Train Step': mk('шаг') });
+  assert.match(direct[0].out_text, /прямо/);
+  const viaMap = runTrainRender({ ok: true }, {
+    'Run — Exam Train Step': mk('шаг'),
+    'Run — Train Check Map': mk('проверка'),
+  });
+  assert.match(viaMap[0].out_text, /проверка/);
+});
