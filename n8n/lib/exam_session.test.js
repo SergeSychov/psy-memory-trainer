@@ -157,7 +157,7 @@ test('choose: correct answer -> «Верно», Good, review row, explanation, n
   assert.doesNotMatch(r.outgoing[0].text, /Почему не/);
   assert.equal(r.state.phase, 'answered');
   assert.equal(r.state.stats.choose_correct, 1);
-  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:next:0']);
+  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:next:0', 'exam:flag:0']);
   assertExamIds(r);
   assert.deepEqual(r.reviewRow, {
     item_id: 'it-1',
@@ -276,6 +276,7 @@ test('submitOwnWords on a choose-mode MCQ opens the etalon; next question stays 
     'exam:rate:3:0',
     'exam:rate:4:0',
     'exam:check:0',
+    'exam:flag:0',
   ]);
   assertExamIds(r);
 
@@ -313,6 +314,7 @@ test('own_words: text -> etalon + bullets + rating buttons + «Проверь м
     'exam:rate:3:0',
     'exam:rate:4:0',
     'exam:check:0',
+    'exam:flag:0',
   ]);
   assert.ok(r.outgoing[0].buttons.every((row) => row.length <= LIMITS.max_buttons_per_row));
   assert.equal(r.reviewRow, null); // not rated yet
@@ -437,7 +439,7 @@ test('applyCheckResult: verdict text, missing points, rating buttons again; HTML
   assert.match(t, /Почти bверно\/b, но без деталей\./);
   assert.doesNotMatch(t, /[<>]/);
   assert.match(t, /Чего не хватает:\n• Признак два/);
-  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:rate:1:0', 'exam:rate:2:0', 'exam:rate:3:0', 'exam:rate:4:0']);
+  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:rate:1:0', 'exam:rate:2:0', 'exam:rate:3:0', 'exam:rate:4:0', 'exam:flag:0']);
   assert.equal(r.reviewRow, null);
   assertExamIds(r);
 

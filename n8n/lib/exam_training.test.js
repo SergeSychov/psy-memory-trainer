@@ -200,7 +200,8 @@ test('own words → etalon + bullets + rating 1–4; review uses FSRS review', (
   assert.equal(submitted.state.phase, 'etalon');
   assert.match(allText(submitted), /Эталон/);
   assert.match(allText(submitted), /Признак один/);
-  assert.equal(T.keyboardVariant(submitted.outgoing[0].buttons), 'ad');
+  // ratings + «Проверь мой ответ» + «Ошибка в вопросе»
+  assert.equal(T.keyboardVariant(submitted.outgoing[0].buttons), 'rate_check');
   assert.ok(allButtons(submitted).some((b) => b.id.startsWith('exam:check')));
 
   const rated = T.runTurn({

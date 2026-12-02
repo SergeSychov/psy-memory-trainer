@@ -40,6 +40,7 @@
  * on an old message cannot hit the current question):
  *   exam:ans:A|B|C|D[:i]  exam:rate:1|2|3|4[:i]  exam:check[:i]  exam:next[:i]
  *   exam:mode:choose  exam:mode:own  exam:stop
+ *   exam:flag[:i]   «Ошибка в вопросе» (effect `flag_item`; the adapter writes it to the DB)
  *
  * All user-facing text is plain Russian text (no HTML — adapters escape).
  */
@@ -66,6 +67,7 @@ const BTN = Object.freeze({
   rate: (n, idx) => `exam:rate:${n}${idx == null ? '' : `:${idx}`}`,
   check: (idx) => `exam:check${idx == null ? '' : `:${idx}`}`,
   next: (idx) => `exam:next${idx == null ? '' : `:${idx}`}`,
+  flag: (idx) => `exam:flag${idx == null ? '' : `:${idx}`}`,
 });
 
 // ------------------------------------------------------------------ ratings
@@ -110,6 +112,9 @@ const T = Object.freeze({
   checkLimit: `Проверок в одной тренировке не больше ${MAX_CHECKS}. Оцените ответ сами кнопками 1–4.`,
   checkAlready: 'Этот ответ уже проверен. Оцените его кнопками 1–4.',
   checkFailed: 'Не удалось проверить ответ. Оцените его сами кнопками 1–4.',
+  flagSent: 'Спасибо! Вопрос отмечен и будет проверен. Пока проверка не закончилась, он остаётся в тренировке.',
+  flagAlready: 'Этот вопрос уже отмечен.',
+  flagLabel: '⚠️ Ошибка в вопросе',
   modeChoose: 'Режим: варианты A–D. Начиная со следующего вопроса.',
   modeOwn: 'Режим: своими словами. Начиная со следующего вопроса.',
   ratingHelp: 'Оцените, насколько удалось вспомнить: 1 — не вспомнилось, 2 — с трудом, 3 — хорошо, 4 — легко.',
@@ -293,6 +298,17 @@ function questionMessage(state) {
   return mk(to, lines.join('\n'), { buttons: [], expect: 'text' });
 }
 
+function isFlagged(state, item) {
+  return !!(item && Array.isArray(state.flagged) && state.flagged.includes(item.item_id));
+}
+
+/** Rows + the «Ошибка в вопросе» row (omitted once the current question is flagged). */
+function withFlagRow(state, rows) {
+  const item = currentItem(state);
+  if (!item || isFlagged(state, item)) return rows;
+  return [...rows, [{ id: BTN.flag(state.index), label: T.flagLabel }]];
+}
+
 function ratingRows(index) {
   return [
     [
@@ -317,7 +333,7 @@ function etalonMessage(state, item) {
   if (state.checks_used < MAX_CHECKS && !state.check_requested) {
     rows.push([{ id: BTN.check(state.index), label: 'Проверь мой ответ' }]);
   }
-  return mk(state.to, lines.join('\n'), { buttons: rows, expect: null });
+  return mk(state.to, lines.join('\n'), { buttons: withFlagRow(state, rows), expect: null });
 }
 
 function feedbackMessage(state, item, chosen, correct) {
@@ -332,7 +348,7 @@ function feedbackMessage(state, item, chosen, correct) {
   if (why) lines.push('', `Пояснение: ${why}`);
   const last = state.index + 1 >= state.items.length;
   return mk(state.to, lines.join('\n'), {
-    buttons: [[{ id: BTN.next(state.index), label: last ? '🏁 Завершить' : 'Дальше ▶' }]],
+    buttons: withFlagRow(state, [[{ id: BTN.next(state.index), label: last ? '🏁 Завершить' : 'Дальше ▶' }]]),
     expect: null,
   });
 }
@@ -471,6 +487,7 @@ function startSession(p) {
     last_choice: null,
     check_requested: false,
     checks_used: 0,
+    flagged: [],
     stats: freshStats(),
     results: [],
     last_event_id: params.event_id == null ? null : String(params.event_id),
@@ -647,6 +664,23 @@ function requestCheckAnswer(state, ctx = {}) {
 }
 
 /**
+ * «Ошибка в вопросе»: remembers the flag in the session and asks the adapter to record it (`flag_item`).
+ * The question stays in the training; the expert review decides later. One flag per question per session.
+ */
+function flagItem(state, ctx = {}) {
+  if (!state) return out(null, []);
+  const g = guard(state, ctx);
+  if (g) return g;
+  const item = currentItem(state);
+  if (!item || state.phase === 'question') return out(state, [mk(state.to, T.staleButton)]);
+  if (isFlagged(state, item)) return out(state, [mk(state.to, T.flagAlready)]);
+  const flagged = Array.isArray(state.flagged) ? state.flagged : [];
+  const next = bump(state, { flagged: [...flagged, item.item_id] }, ctx, ctx.event_id);
+  const effect = { type: 'flag_item', exam_set_id: state.exam_set_id, item_id: item.item_id, index: state.index };
+  return out(next, [mk(state.to, T.flagSent)], { effects: [effect] });
+}
+
+/**
  * Outcome of `check_answer`: { type, ok, item_id?, verdict:'full'|'partial'|'miss', comment?, missing?[] }.
  * The check never rates the card: the user still picks 1-4.
  */
@@ -654,7 +688,7 @@ function applyCheckResult(state, res, ctx = {}) {
   if (!state || !res || typeof res !== 'object') return out(state || null, []);
   const item = currentItem(state);
   if (state.phase !== 'etalon' || !item || (res.item_id != null && String(res.item_id) !== item.item_id)) return noop(state);
-  const rows = ratingRows(state.index);
+  const rows = withFlagRow(state, ratingRows(state.index));
   if (!res.ok) return out(state, [mk(state.to, T.checkFailed, { buttons: rows, expect: null })]);
   const lines = [VERDICTS[res.verdict] || VERDICTS.partial];
   const comment = clip(res.comment, 600);
@@ -699,7 +733,7 @@ function parseSessionButton(id) {
   if (m) return { action: 'ans', choice: m[1], index: m[2] == null ? null : Number(m[2]) };
   m = /^exam:rate:([1-4])(?::(\d{1,4}))?$/.exec(id);
   if (m) return { action: 'rate', rating: Number(m[1]), index: m[2] == null ? null : Number(m[2]) };
-  m = /^exam:(check|next)(?::(\d{1,4}))?$/.exec(id);
+  m = /^exam:(check|next|flag)(?::(\d{1,4}))?$/.exec(id);
   if (m) return { action: m[1], index: m[2] == null ? null : Number(m[2]) };
   return null;
 }
@@ -744,6 +778,8 @@ function step(state, rawEvent, ctx = {}) {
         return requestCheckAnswer(state, withIdx);
       case 'next':
         return goNext(state, withIdx);
+      case 'flag':
+        return flagItem(state, withIdx);
       default:
         return out(state, [mk(to, T.staleButton)]);
     }
@@ -784,6 +820,7 @@ module.exports = {
   submitOwnWords,
   applySelfRating,
   requestCheckAnswer,
+  flagItem,
   applyCheckResult,
   goNext,
   setMode,

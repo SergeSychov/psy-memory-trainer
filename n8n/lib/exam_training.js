@@ -16,6 +16,7 @@ const {
   MODES,
   MAX_CHECKS,
   BTN,
+  T,
   parseSessionButton,
   startSession,
   step,
@@ -46,6 +47,9 @@ const T_MONTHLY = Object.freeze({
   trainingBusy: 'Сейчас идёт тренировка. Завершите её кнопкой «Стоп» внизу или дойдите до конца, затем нажмите «Экзамен» внизу.',
   chatFileRefuse:
     'Файл из чата в режиме экзамена не принимаю. Список вопросов — текстом сообщения или публичной ссылкой.',
+  flagLimit: 'В этом месяце уже отправлено 20 отметок об ошибках. Новые принимаются со следующего месяца.',
+  flagFailed: 'Не получилось отметить вопрос. Попробуйте позже.',
+  flagNotOwner: 'Отметить ошибку в вопросе может только владелец набора.',
 });
 
 const CHECK_SYSTEM =
@@ -198,6 +202,7 @@ function hydrateState(sessionRow, items, scratch, to) {
     last_choice: sc.last_choice || null,
     check_requested: !!sc.check_requested,
     checks_used: Number(sessionRow.check_answer_used) || Number(sc.checks_used) || 0,
+    flagged: Array.isArray(sc.flagged) ? sc.flagged.map(String) : [],
     stats,
     results: Array.isArray(sc.results) ? sc.results : [],
     last_event_id: sessionRow.last_callback_id == null ? null : String(sessionRow.last_callback_id),
@@ -218,6 +223,7 @@ function scratchFromState(state) {
     own_answer: state.own_answer,
     check_requested: !!state.check_requested,
     checks_used: state.checks_used || 0,
+    flagged: Array.isArray(state.flagged) ? state.flagged : [],
     asked_at: state.asked_at,
     last_choice: state.last_choice,
     results: state.results || [],
@@ -425,10 +431,11 @@ function keyboardVariant(rows) {
   const shape = rows.map((r) => (Array.isArray(r) ? r.length : 0)).join(',');
   // After dropping inline «Стоп»: A–D + mode and ratings + check share 2,2,1.
   if (shape === '2,2,1') return 'ad';
-  if (shape === '2,2,1,1') return 'rate_check'; // leftover shape; no longer emitted
+  if (shape === '2,2,1,1') return 'rate_check'; // ratings + «Проверь мой ответ» + «Ошибка в вопросе»
   if (shape === '2,2') return 'rate';
   if (shape === '2') return 'pair';
   if (shape === '1') return 'cancel';
+  if (shape === '1,1') return 'stack2'; // «Дальше» + «Ошибка в вопросе»
   return 'plain';
 }
 
@@ -664,18 +671,36 @@ function finalizeTurn(result, opts) {
     }
   }
 
+  const flagFx = effects.find((e) => e && e.type === 'flag_item');
   return {
     state,
     outgoing,
     effects,
     reviewRow,
     cardPatch,
+    flag_item_id: flagFx ? String(flagFx.item_id) : null,
     write_review: !!reviewRow,
     persist: state ? sessionPatchFromState(state) : { status: 'done', finished: true, cursor: 0, score_correct: 0, score_total: 0, check_answer_used: 0 },
     scratch: state ? scratchFromState(state) : null,
     check_llm,
     finished: !state,
   };
+}
+
+/**
+ * The reducer optimistically says «спасибо» when the flag button is tapped; the DB result
+ * (flag_exam_item: ok | already_flagged | limit | not_owner | not_found) can override that text.
+ * @param {object[]} outgoing messages of the turn
+ * @param {{flag_ok?: *, flag_reason?: *, error?: *}|null} row DB result row (null/error -> failure text)
+ */
+function applyFlagResult(outgoing, row) {
+  const list = Array.isArray(outgoing) ? outgoing : [];
+  const r = row && typeof row === 'object' ? row : null;
+  const ok = !!r && r.error === undefined && (r.flag_ok === true || r.flag_ok === 't' || r.flag_ok === 'true');
+  const reason = r && r.flag_reason ? String(r.flag_reason) : '';
+  if (ok) return list;
+  const text = reason === 'limit' ? T_MONTHLY.flagLimit : reason === 'not_owner' ? T_MONTHLY.flagNotOwner : T_MONTHLY.flagFailed;
+  return list.map((m) => (m && m.text === T.flagSent ? { ...m, text } : m));
 }
 
 /**
@@ -694,6 +719,7 @@ module.exports = {
   CHECK_MONTHLY_LIMIT,
   CHECK_SYSTEM,
   T_MONTHLY,
+  applyFlagResult,
   mapItem,
   parseScratch,
   isTrainScratch,

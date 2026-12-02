@@ -30,6 +30,7 @@ jobs:
           n8n/lib/exam_intake.test.js
           n8n/lib/exam_session.test.js
           n8n/lib/exam_training.test.js
+          n8n/lib/exam_flag.test.js
           n8n/lib/exam_review.test.js
           n8n/lib/exam_review_report.test.js
           n8n/lib/psy_08_menu_workflow.test.js
