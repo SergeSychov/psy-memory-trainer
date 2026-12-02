@@ -3160,21 +3160,11 @@ RETURNING id;
     )
     nodes.append(code("Run — After Insert", after_insert_js(quiz_lib), 2000, 1560))
     nodes.append(
-        tg_send(
-            "Out — Quiz Started",
-            2120,
-            1560,
-            text="Квиз начался. «Стоп» внизу завершит квиз.",
-            chat_id="={{ $('Run — After Insert').item.json.chat_id }}",
-            panel="mode",
-        )
-    )
-    nodes.append(
         tg_send_markup(
             "Out — First Question",
             2240,
             1560,
-            item_expr="$('Run — After Insert').item.json",
+            item_expr="$json",
             n_rows=1,
             cols=4,
         )
@@ -3195,8 +3185,7 @@ RETURNING id;
     link(connections, "IF — Has Questions", "DB — Insert Session", src_output=0)
     link(connections, "IF — Has Questions", "Out — No Questions", src_output=1)
     link(connections, "DB — Insert Session", "Run — After Insert")
-    link(connections, "Run — After Insert", "Out — Quiz Started")
-    link(connections, "Out — Quiz Started", "Out — First Question")
+    link(connections, "Run — After Insert", "Out — First Question")
     link(connections, "Run — After Insert", "Ack — Start")
 
     # answer branch

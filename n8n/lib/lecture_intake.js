@@ -183,7 +183,6 @@ function errorText(code) {
 
 const T = Object.freeze({
   pickCourse: 'Выберите курс, в который добавить лекцию, или создайте новый.',
-  modeOpen: 'Добавление лекции. «Стоп» внизу отменит добавление.',
   askCourseTitle: `Как назвать новый курс? Напишите название сообщением (от ${LIMITS.course_title_min} до ${LIMITS.course_title_max} символов, без ссылок).`,
   noCoursesYet: 'У вас пока нет курсов — создадим первый.',
   courseTitleBad: `Название должно быть от ${LIMITS.course_title_min} до ${LIMITS.course_title_max} символов и без ссылок. Попробуйте ещё раз.`,
@@ -445,11 +444,10 @@ function startNew(env) {
   if (session && session.data && session.data.request_id) effects.push(cancelEffect(session.data.request_id, false));
   const courses = normalizeCourses(ctx.courses);
   const data = { to, courses, offset: 0, pending: null };
-  const open = mk(to, T.modeOpen);
   if (!courses.length) {
-    return result(makeSession('new_course_title', data, event.event_id, now), [open, askTitleMessage(to, false)], effects);
+    return result(makeSession('new_course_title', data, event.event_id, now), [askTitleMessage(to, false)], effects);
   }
-  return result(makeSession('pick_course', data, event.event_id, now), [open, pickCourseMessage(to, courses, 0)], effects);
+  return result(makeSession('pick_course', data, event.event_id, now), [pickCourseMessage(to, courses, 0)], effects);
 }
 
 function cancelFlow(env, { announce = true } = {}) {

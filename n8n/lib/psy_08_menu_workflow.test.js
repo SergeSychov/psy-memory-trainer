@@ -63,7 +63,6 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
   const modeLabels = ['Стоп', 'Справка'];
   for (const name of [
     'Out — busy',
-    'Out — Quiz Started',
     'Out — Train Plain Mode',
     'Out — Exam Plain Mode',
     'Out — Intake Plain Mode',
@@ -99,9 +98,6 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
   const firstQ = nodeByName(wf, 'Out — First Question');
   assert.equal(firstQ.parameters.replyMarkup, 'inlineKeyboard');
   assert.equal(firstQ.parameters.replyKeyboard, undefined);
-  const to = (src, i) => ((((wf.connections[src] || {}).main || [])[i]) || []).map((c) => c.node);
-  assert.deepEqual(to('Run — After Insert', 0).filter((n) => n.startsWith('Out —')), ['Out — Quiz Started']);
-  assert.deepEqual(to('Out — Quiz Started', 0), ['Out — First Question']);
 
   const norm = nodeByName(wf, 'Run — Normalize').parameters.jsCode;
   assert.match(norm, /menu:\$\{|menu:\(quiz|MENU_LABEL_TO_CMD|menu_source/);

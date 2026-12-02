@@ -63,9 +63,6 @@ function runFiles(session, event, c) {
 function allText(res) {
   return res.outgoing.map((m) => m.text).join('\n');
 }
-function buttoned(res) {
-  return res.outgoing.find((m) => (m.buttons || []).some((row) => row && row.length));
-}
 
 function assertSafeText(str, label) {
   assert.ok(!/<\/?[a-z][^>]*>/i.test(str), `HTML in ${label}`);
@@ -105,20 +102,16 @@ test('/new with courses: pick_course session, course buttons with new: prefix, <
   assert.equal(r.session.step, 'pick_course');
   assert.ok(STEPS.includes(r.session.step));
   assert.equal(r.session.data.courses.length, 2);
-  assert.equal(r.outgoing.length, 2);
-  assert.equal(r.outgoing[0].text, T.modeOpen);
-  assert.deepEqual(r.outgoing[0].buttons || [], []);
+  assert.equal(r.outgoing.length, 1);
   assert.deepEqual(r.effects, []);
-  const pick = buttoned(r);
-  const ids = pick.buttons.flat().map((b) => b.id);
+  const ids = r.outgoing[0].buttons.flat().map((b) => b.id);
   assert.ok(ids.includes('new:course:0') && ids.includes('new:course:1') && ids.includes('new:newcourse') && ids.includes('new:cancel'));
   for (const id of ids) {
     assert.ok(id.startsWith('new:'));
     assert.ok(utf8Bytes(id) <= 48);
   }
   assert.doesNotThrow(() => validateOutgoing(r.outgoing[0]));
-  assert.doesNotThrow(() => validateOutgoing(pick));
-  assert.equal(pick.to.external_chat_id, '111');
+  assert.equal(r.outgoing[0].to.external_chat_id, '111');
   assert.ok(r.session.expires_at);
   assert.equal(Date.parse(r.session.expires_at), NOW + LIMITS.session_ttl_min * 60000);
 });
@@ -132,16 +125,14 @@ test('/new strips the bot suffix and works for any channel', () => {
 test('/new without courses goes straight to new_course_title', () => {
   const r = run(null, cmd('new'), ctx({ courses: [] }));
   assert.equal(r.session.step, 'new_course_title');
-  assert.equal(r.outgoing[0].text, T.modeOpen);
-  assert.match(r.outgoing[1].text, /назвать/);
-  assert.equal(r.outgoing[1].expect, 'text');
+  assert.match(r.outgoing[0].text, /назвать/);
+  assert.equal(r.outgoing[0].expect, 'text');
 });
 
 test('course list is paged: <=6 rows, <=2 per row, navigation works', () => {
   const many = Array.from({ length: 11 }, (_, i) => ({ id: `id-${i}`, title: `Курс ${i}` }));
   let r = run(null, cmd('new'), ctx({ courses: many }));
-  assert.equal(r.outgoing[0].text, T.modeOpen);
-  let rows = buttoned(r).buttons;
+  let rows = r.outgoing[0].buttons;
   assert.ok(rows.length <= 6);
   assert.ok(rows.flat().some((b) => b.id === 'new:page:4'));
   assert.ok(!rows.flat().some((b) => b.label.includes('Назад')));
@@ -158,7 +149,6 @@ test('course list is paged: <=6 rows, <=2 per row, navigation works', () => {
 test('long course title is shortened to the 40-char label limit', () => {
   const r = run(null, cmd('new'), ctx({ courses: [{ id: 'x', title: 'Я'.repeat(80) }] }));
   assert.doesNotThrow(() => validateOutgoing(r.outgoing[0]));
-  assert.doesNotThrow(() => validateOutgoing(buttoned(r)));
 });
 
 test('quota 0 -> refusal, no session, no effects', () => {
