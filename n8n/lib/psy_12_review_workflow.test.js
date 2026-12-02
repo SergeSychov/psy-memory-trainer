@@ -29,12 +29,16 @@ const C = {
   stop_ratio: 0.8,
   // ONE per-set cap for generate + review (no separate review allowance)
   set_cap_usd: 0.2,
-  est_review_cost_per_question_usd: 0.0032,
+  est_review_cost_per_question_usd: 0.0041,
   review_overrun: 1.3,
   max_output_tokens_item: 1100,
   est_output_tokens_item: 450,
   temperature: 0.2,
-  top_k: 3,
+  top_k: 6,
+  match_pool: 12,
+  min_chunk_chars: 200,
+  term_boost: 0.04,
+  max_terms: 6,
   strong_cosine: 0.55,
   strong_ts_rank: 0.05,
   thinking: { type: 'disabled' },
@@ -110,7 +114,9 @@ test('psy_12 review: load SQL takes pending items (set job) or one item (complai
   assert.match(q, /i\.review_status = 'pending'/);
   assert.match(q, /i\.id = NULLIF\(\$2::text, ''\)::uuid/);
   assert.match(q, /COALESCE\(\s*i\.source_fragments,/);
-  assert.match(q, /psy\.match_exam_chunks\(i\.exam_set_id, NULL, i\.question_text, 3\)/);
+  assert.match(q, /psy\.match_exam_chunks\(i\.exam_set_id, NULL, i\.question_text, 12\)/);
+  // old questions: the stored top-6 is not there, so it is recomputed with the same crumb filter and k = 6
+  assert.match(q, /length\(x\.text\) >= 200 ORDER BY x\.score DESC LIMIT 6/);
   // one cap per set: the gate reads everything spent on the set (generate + review), not review rows only
   assert.match(q, /spent_set_usd/);
   assert.match(q, /u\.exam_set_id = s\.id\n/);
@@ -174,26 +180,28 @@ test('psy_12 one cap per set: review draws on what generate already spent (no ex
 
 test('psy_12 generate leaves a reserve for the review: generate + review of one set fit the single $0.20 cap', () => {
   const nodes = { 'Run — Init': { constants: C } };
+  // six realistic fragments (the new top-6, ~700 characters each)
+  const SIX = JSON.stringify(Array.from({ length: 6 }, (_x, k) => ({ text: ('фрагмент ' + k + ' ').padEnd(700, 'а'), score: 0.7 - k * 0.01 })));
   const mk = (n, spent) => Array.from({ length: n }, (_x, i) => ({
     item_id: 'it-' + i, ordinal: i + 1, question_text: 'Синтетический вопрос ' + i + '?',
     spent_set_usd: spent, spent_month_usd: 0, query_embedded: false,
   }));
   const gen = (n, spent) => run('Run — Gen Build Request', {
-    nodes, all: { 'Run — Gen Attach Embedding': mk(n, spent) }, items: Array.from({ length: n }, () => ({ chunks: '[]' })),
+    nodes, all: { 'Run — Gen Attach Embedding': mk(n, spent) }, items: Array.from({ length: n }, () => ({ chunks: SIX })),
   });
   const small = gen(10, 0);
   assert.equal(small.length, 10);
   assert.equal(small[0].gate_fail, undefined);
-  // 40 questions: generate (~$0.05) plus the review reserve (40 x 0.0032 = $0.128) still fits $0.20;
-  // 60 questions reserve $0.192 for the review and generate cannot fit beside it
-  assert.equal(gen(40, 0)[0].gate_fail, undefined);
+  // 34 questions (a normal set): generate (~$0.05) plus the review reserve (34 x 0.0041 = $0.139) fits $0.20;
+  // 60 questions reserve $0.246 for the review and generate cannot fit beside it
+  assert.equal(gen(34, 0)[0].gate_fail, undefined);
   const big = gen(60, 0);
   assert.equal(big.length, 1);
   assert.equal(big[0].gate_fail, 'set_cap');
   // and the worst case never exceeds the cap: generate projection + reserve <= set cap whenever it passes
-  const ok = gen(40, 0);
+  const ok = gen(34, 0);
   const projected = ok[0].projected_total_usd;
-  assert.ok(projected + 40 * C.est_review_cost_per_question_usd <= C.set_cap_usd);
+  assert.ok(projected + 34 * C.est_review_cost_per_question_usd <= C.set_cap_usd);
 });
 
 function parseRun(rows, plan, responses, job = { job_id: 'j1', exam_set_id: 'set-1' }) {
@@ -355,11 +363,84 @@ test('psy_12 Gen Parse: MCQ self-check missing/failed is flagged; fragments are 
   assert.equal(genParse({ ...GEN, etalon_check: OK_CHECK, mcq: null }).source_fragments, null);
 });
 
-test('psy_12 generate: build request passes the top-3 fragments to the saved item; save SQL stores them and the flags', () => {
+test('psy_12 generate: build request passes the top-6 fragments to the saved item; save SQL stores them and the flags', () => {
   const build = node('Run — Gen Build Request').parameters.jsCode;
   assert.match(build, /source_fragments: chunks\.map/);
   const q = node('DB — Gen Save Item').parameters.query;
   assert.match(q, /source_fragments = CASE WHEN jsonb_typeof\(d\.j -> 'source_fragments'\) = 'array'/);
   assert.match(q, /gen_flags = CASE WHEN jsonb_typeof\(d\.j -> 'gen_flags'\) = 'array'/);
   assert.match(q, /review_status = 'pending'/);
+});
+
+// ---- retrieval (top-6, crumbs, named terms) ------------------------------------------------------
+
+test('psy_12 retrieval: constants, match SQL (pool, search text) and Gen Plan terms', () => {
+  const init = node('Run — Init').parameters.jsCode;
+  assert.match(init, /top_k: 6,/);
+  assert.match(init, /match_pool: 12,/);
+  assert.match(init, /min_chunk_chars: 200,/);
+  assert.match(init, /est_review_cost_per_question_usd: 0\.0041,/);
+  const m = node('DB — Gen Match Chunks');
+  assert.match(m.parameters.query, /\$3::text,\s+\$4::int\s*\) m/);
+  assert.match(m.parameters.options.queryReplacement, /\$json\.search_text \|\| \$json\.question_text, \$\('Run — Init'\)\.first\(\)\.json\.constants\.match_pool/);
+  const out = run('Run — Gen Plan', {
+    nodes: { 'Run — Init': { constants: { ...C, ollama_base: '', ollama_embed_model: 'm', embed_dim: 4 } } },
+    items: [{ item_id: 'a', ordinal: 1, question_text: 'Расскажите про синтетическую квадратуру и кольцевую пентаграмму.', spent_set_usd: 0, spent_month_usd: 0, chunk_total: 5, chunk_embedded: 0 }],
+  });
+  assert.ok(out[0].terms.length >= 2 && out[0].terms.length <= 6);
+  assert.match(out[0].search_text, /^Расскажите про синтетическую квадратуру/);
+  assert.match(out[0].search_text, /квадратуру/);
+  assert.equal(out[0].use_embed, false);
+});
+
+test('psy_12 retrieval: Gen Build Request keeps 6 fragments, drops crumbs and prefers chunks with the named terms', () => {
+  const nodes = { 'Run — Init': { constants: C } };
+  const long = (tag, extra = '') => (tag + ' ' + extra + ' ').padEnd(300, 'о');
+  const cands = [
+    { text: 'Заголовок', score: 0.9 }, // crumb: shortest, best score, still dropped
+    { text: long('a1'), score: 0.70 },
+    { text: long('a2'), score: 0.69 },
+    { text: long('a3'), score: 0.68 },
+    { text: long('a4'), score: 0.67 },
+    { text: long('a5'), score: 0.66 },
+    { text: long('a6'), score: 0.65 },
+    { text: long('target', 'квадратура пентаграмма'), score: 0.64 },
+    { text: long('a8'), score: 0.50 },
+  ];
+  const out = run('Run — Gen Build Request', {
+    nodes,
+    all: { 'Run — Gen Attach Embedding': [{ item_id: 'x', ordinal: 1, question_text: 'Что такое квадратура?', terms: ['квадра', 'пентагр'], spent_set_usd: 0, spent_month_usd: 0, query_embedded: true }] },
+    items: [{ chunks: JSON.stringify(cands) }],
+  });
+  const frags = out[0].source_fragments;
+  assert.equal(frags.length, 6);
+  assert.ok(!frags.some((f) => f === 'Заголовок'));
+  assert.ok(frags.some((f) => f.startsWith('target')), 'the chunk with both terms moved into the top 6');
+  assert.equal(out[0].coverage, 'strong');
+  // keyword-only candidates (no score above the threshold) stay weak
+  const weak = run('Run — Gen Build Request', {
+    nodes,
+    all: { 'Run — Gen Attach Embedding': [{ item_id: 'x', ordinal: 1, question_text: 'q', terms: [], spent_set_usd: 0, spent_month_usd: 0, query_embedded: true }] },
+    items: [{ chunks: JSON.stringify([{ text: long('w'), score: 0.2 }]) }],
+  });
+  assert.equal(weak[0].coverage, 'weak');
+});
+
+test('psy_12 retrieval: Parse Chunk merges crumbs (headings stay with their text)', () => {
+  const body = ['Заголовок', 'а'.repeat(500), 'б'.repeat(700), 'хвост'].join('\n\n');
+  const out = run('Run — Parse Chunk', {
+    nodes: {
+      'Run — Init': { constants: { chunk_chars: 800, chunk_overlap_chars: 100, min_chunk_chars: 200, max_chunks: 100 } },
+      'DB — Claim Job': { job_id: 'j', exam_set_id: 's' },
+    },
+    all: {
+      'DB — Parse Load Sources': [{ source_id: 'src', kind: 'lecture', text: body }],
+      'Run — Parse Split': [],
+    },
+    items: [],
+  });
+  const chunks = JSON.parse(out[0].chunks_json);
+  assert.ok(chunks.every((c) => c.text.length >= 200), 'no crumbs: ' + chunks.map((c) => c.text.length));
+  assert.ok(chunks[0].text.startsWith('Заголовок'));
+  assert.ok(chunks[chunks.length - 1].text.endsWith('хвост'));
 });

@@ -115,10 +115,10 @@ const constants = {
 __LLM__
   daily_cap: 10,
   // Pipeline cap per exam set (confirm_exam_set p_set_cap_usd) and the per-question estimate used for
-  // psy.exam_sets.estimated_cost_usd (peak prices: generate ~1800 in / ~450 out tokens per question = 0.0011,
-  // plus the expert review of that question = 0.0032 padded; ONE cap covers generate + review).
+  // psy.exam_sets.estimated_cost_usd (peak prices: generate ~3000 in (top-6 fragments) / ~450 out tokens per question = 0.0015,
+  // plus the expert review of that question = 0.0041 padded; ONE cap covers generate + review).
   set_cap_usd: 0.2,
-  est_cost_per_question_usd: 0.0043,
+  est_cost_per_question_usd: 0.0056,
   // Optional list parser (cheap LLM, only for messy lists): input / output limits.
   parse_input_max_chars: 24000,
   parse_max_output_tokens: 8000,

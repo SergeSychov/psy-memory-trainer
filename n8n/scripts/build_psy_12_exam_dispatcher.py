@@ -99,7 +99,14 @@ __LLM__
   max_output_tokens_item: 1100,
   est_output_tokens_item: 450,
   temperature: 0.2,
-  top_k: 3,
+  // Retrieval (lib/exam_retrieval.js): ask match_exam_chunks for match_pool candidates, drop crumbs shorter than
+  // min_chunk_chars (also merged away at chunking time), boost chunks that carry the question's named terms
+  // by up to term_boost (cosine scale), keep top_k for the generator AND the reviewer.
+  top_k: 6,
+  match_pool: 12,
+  min_chunk_chars: 200,
+  term_boost: 0.04,
+  max_terms: 6,
   // Knowledge base chunking / embeddings (bge-m3 = 1024 dims, migration 0010).
   chunk_chars: 800,
   chunk_overlap_chars: 100,
@@ -114,7 +121,7 @@ __LLM__
   // Expert review (step `review`) spends from the SAME set_cap_usd as generate (no separate allowance):
   // generate leaves est_review_cost_per_question_usd per question unspent (peak prices, both review calls,
   // already padded), and the review gate checks everything spent on the set so far plus its padded estimate.
-  est_review_cost_per_question_usd: 0.0032,
+  est_review_cost_per_question_usd: 0.0041,
   review_overrun: 1.3,
 };
 return [{ json: { constants } }];
@@ -284,40 +291,14 @@ items.forEach((it, idx) => {
   else skippedExtra += 1;
 });
 
-function chunkText(text, size, overlap) {
-  const paras = String(text || '')
-    .replace(/\r/g, '')
-    .split(/\n{2,}/)
-    .map((p) => p.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-  const out = [];
-  let cur = '';
-  const flush = () => {
-    if (cur.trim()) out.push(cur.trim());
-    cur = '';
-  };
-  for (const p of paras) {
-    if (p.length > size) {
-      flush();
-      for (let i = 0; i < p.length; i += size - overlap) {
-        out.push(p.slice(i, i + size));
-        if (i + size >= p.length) break;
-      }
-      continue;
-    }
-    if (cur && (cur + '\n' + p).length > size) flush();
-    cur = cur ? cur + '\n' + p : p;
-  }
-  flush();
-  return out;
-}
+__RETR__
 
 const chunks = [];
 const perKind = {};
 for (const r of rows) {
   const text = r.kind === 'extra_file' ? fetched[r.source_id] : r.text;
   if (!text) continue;
-  const parts = chunkText(text, C.chunk_chars, C.chunk_overlap_chars);
+  const parts = chunkText(text, C.chunk_chars, C.chunk_overlap_chars, C.min_chunk_chars);
   parts.forEach((t, ordinal) => {
     if (chunks.length < C.max_chunks) chunks.push({ source_id: r.source_id, ordinal, text: t });
   });
@@ -473,18 +454,26 @@ const rows = items.map((i) => i.json).filter((r) => r && r.item_id);
 if (!rows.length) return [{ json: { gen_empty: true } }];
 if (!Number(rows[0].chunk_total)) return [{ json: { gate_fail: 'no_knowledge_base' } }];
 const useEmbed = !!C.ollama_base && Number(rows[0].chunk_embedded) > 0;
-return rows.map((r) => ({
+__RETR__
+return rows.map((r) => {
+  const terms = namedTerms(r.question_text, { max_terms: C.max_terms });
+  return {
   json: {
     item_id: r.item_id,
     ordinal: r.ordinal,
     question_text: r.question_text,
+    // keyword path (and the ts fallback) searches question + named terms; the embedding is of the question
+    // alone: appending the terms to the embedded text measurably dilutes it (bge-m3 coverage check)
+    search_text: buildQuery(r.question_text, terms),
+    terms: terms.map((t) => t.stem),
     spent_set_usd: Number(r.spent_set_usd) || 0,
     spent_month_usd: Number(r.spent_month_usd) || 0,
     use_embed: useEmbed,
     ollama_url: C.ollama_base + '/api/embeddings',
     body: JSON.stringify({ model: C.ollama_embed_model, prompt: String(r.question_text || '').slice(0, 2000) }),
   },
-}));
+  };
+});
 """.strip()
 
 GEN_ATTACH_EMBEDDING_JS = r"""
@@ -508,7 +497,7 @@ FROM psy.match_exam_chunks(
   CASE WHEN NULLIF($2::text, '') IS NULL THEN NULL
        ELSE ARRAY(SELECT jsonb_array_elements_text(($2::text)::jsonb)::float4) END,
   $3::text,
-  3
+  $4::int
 ) m"""
 
 GEN_SYSTEM = (
@@ -566,6 +555,7 @@ GEN_BUILD_REQUEST_JS = r"""
 const C = $('Run — Init').first().json.constants;
 const plan = $('Run — Gen Attach Embedding').all().map((i) => i.json);
 const SYSTEM = __SYSTEM__;
+__RETR__
 const parseJ = (v) => {
   if (typeof v === 'string') {
     try { return JSON.parse(v); } catch (_e) { return null; }
@@ -577,8 +567,13 @@ const cpt = C.chars_per_token || 2;
 let projected = 0;
 const out = plan.map((p, idx) => {
   const m = (items[idx] && items[idx].json) || {};
-  const chunks = (m.error === undefined ? parseJ(m.chunks) || [] : []).slice(0, C.top_k);
-  const top = chunks.length ? Number(chunks[0].score) : 0;
+  const cands = m.error === undefined ? parseJ(m.chunks) || [] : [];
+  const chunks = rankChunks(
+    cands,
+    (p.terms || []).map((stem) => ({ stem })),
+    { top_k: C.top_k, min_chunk_chars: C.min_chunk_chars, term_boost: C.term_boost },
+  );
+  const top = chunks.length ? Math.max(...chunks.map((c) => Number(c.score) || 0)) : 0;
   const thr = p.query_embedded ? C.strong_cosine : C.strong_ts_rank;
   const coverage = chunks.length && top >= thr ? 'strong' : 'weak';
   const user =
@@ -809,7 +804,9 @@ REVIEW_LOAD_SQL = """SELECT
   i.review_status,
   COALESCE(
     i.source_fragments,
-    (SELECT jsonb_agg(m.text ORDER BY m.score DESC) FROM psy.match_exam_chunks(i.exam_set_id, NULL, i.question_text, 3) m),
+    (SELECT jsonb_agg(m.text ORDER BY m.score DESC) FROM (
+       SELECT x.text, x.score FROM psy.match_exam_chunks(i.exam_set_id, NULL, i.question_text, 12) x
+       WHERE length(x.text) >= 200 ORDER BY x.score DESC LIMIT 6) m),
     '[]'::jsonb
   ) AS fragments,
   COALESCE((
@@ -1251,6 +1248,9 @@ def build() -> tuple[str, list, dict]:
     libs = js_check_placeholders(
         embed_libs(LIB_FILES, {"exam_intake": ("renderExamNotification",)}), "libs"
     )
+    def retr_libs(*names: str) -> str:
+        return js_check_placeholders(embed_libs(("exam_retrieval.js",), {"exam_retrieval": names}), "retrieval libs")
+
     review_libs = js_check_placeholders(
         embed_libs(
             ("exam_review.js",),
@@ -1394,7 +1394,7 @@ def build() -> tuple[str, list, dict]:
     # whisper extract-text has 2 slots (409 busy beyond that) and the HTTP node fires items without
     # waiting for the previous one: a Loop (batch 1) sends the next file only after the previous answer.
     add(loop_one("Run — Loop Extra Files", 3040, -300))
-    add(code("Run — Parse Chunk", PARSE_CHUNK_JS, 3400, -120))
+    add(code("Run — Parse Chunk", PARSE_CHUNK_JS.replace("__RETR__", retr_libs("chunkText")), 3400, -120))
     add(harden(pg("DB — Insert Chunks", INSERT_CHUNKS_SQL, 3640, -120, "={{ [ $json.exam_set_id, $json.chunks_json ] }}")))
     add(code("Run — Parse Finish", PARSE_FINISH_JS, 3880, -120))
     link(conn, "Run — Switch Step", "DB — Parse Seed Sources", 0)
@@ -1445,7 +1445,7 @@ def build() -> tuple[str, list, dict]:
 
     # ---- generate branch (row y = 720)
     add(harden(pg("DB — Gen Load Items", LOAD_ITEMS_SQL, 2200, 720, "={{ [ $json.exam_set_id ] }}")))
-    add(code("Run — Gen Plan", GEN_PLAN_JS, 2440, 720))
+    add(code("Run — Gen Plan", GEN_PLAN_JS.replace("__RETR__", retr_libs("namedTerms", "buildQuery")), 2440, 720))
     add(if_bool("IF — Gen Has Items", "={{ !!$json.item_id }}", 2680, 720))
     add(if_bool("IF — Gen Use Embed", "={{ $json.use_embed === true }}", 2920, 660))
     add(
@@ -1471,14 +1471,14 @@ def build() -> tuple[str, list, dict]:
                 MATCH_CHUNKS_SQL,
                 3640,
                 660,
-                f"={{{{ [ {cid}, $json.query_embedding_json || '', $json.question_text ] }}}}",
+                f"={{{{ [ {cid}, $json.query_embedding_json || '', $json.search_text || $json.question_text, $('Run — Init').first().json.constants.match_pool ] }}}}",
             )
         )
     )
     add(
         code(
             "Run — Gen Build Request",
-            GEN_BUILD_REQUEST_JS,
+            GEN_BUILD_REQUEST_JS.replace("__RETR__", retr_libs("rankChunks")),
             3880,
             660,
         )

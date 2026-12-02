@@ -28,6 +28,7 @@
 
 const PROMPT_VERSION = 'exam_review_v2';
 const LETTERS = ['A', 'B', 'C', 'D'];
+const MAX_FRAGMENTS = 6; // = RETRIEVAL.top_k of exam_retrieval.js: the reviewer sees what the generator saw
 
 const STATUS = Object.freeze({
   PENDING: 'pending',
@@ -213,7 +214,7 @@ function itemHasMcq(item) {
 }
 
 function fragmentList(fragments) {
-  return asArray(fragments).map((f) => (typeof f === 'string' ? f : f && f.text)).map((f) => clean(f, 1200)).filter(Boolean).slice(0, 3);
+  return asArray(fragments).map((f) => (typeof f === 'string' ? f : f && f.text)).map((f) => clean(f, 1200)).filter(Boolean).slice(0, MAX_FRAGMENTS);
 }
 
 // ------------------------------------------------------------------- request
@@ -247,7 +248,7 @@ function buildReviewUser(kind, item, fragments, opts) {
 /**
  * @param {'mcq'|'etalon'} kind
  * @param {object} item exam_items row (question_text, etalon, bullets, choice_a..d, coverage, gen_flags)
- * @param {Array<string|{text:string}>} fragments the same top-3 fragments the generator saw
+ * @param {Array<string|{text:string}>} fragments the same top-6 fragments the generator saw
  */
 function buildReviewRequest(kind, item, fragments, opts) {
   const o = opts || {};

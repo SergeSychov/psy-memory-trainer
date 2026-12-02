@@ -3,7 +3,7 @@
 
   ssh <host> "PSY_DB_CONTAINER=<db container> PSY_SETS=<hex prefix>[,<hex prefix>] python3 -" < n8n/scripts/exam_review_collect.py > collected.json
 
-For every set prefix it prints the items and, per question, the same top-3 fragments the generator saw
+For every set prefix it prints the items and, per question, the same top-6 fragments the generator saw
 (bge-m3 query embedding through the Ollama container + psy.match_exam_chunks, a SELECT-only function).
 No writes, no LLM calls, no secrets: container names come from the environment, nothing is hard-coded.
 The output holds course text: keep it OUTSIDE git (e.g. ~/.config/psy-memory-trainer/...).
@@ -88,7 +88,8 @@ for prefix in SETS:
                 arr = ""
         out = psql(
             "SELECT COALESCE(json_agg(json_build_object('text', m.text, 'score', m.score) ORDER BY m.score DESC), '[]'::json) "
-            "FROM psy.match_exam_chunks(%s::uuid, %s, %s, 3) m;" % (lit(set_id), arr if arr else "NULL", lit(it["question_text"]))
+            "FROM (SELECT x.text, x.score FROM psy.match_exam_chunks(%s::uuid, %s, %s, 12) x "
+            "WHERE length(x.text) >= 200 ORDER BY x.score DESC LIMIT 6) m;" % (lit(set_id), arr if arr else "NULL", lit(it["question_text"]))
         )
         frags[str(it["ordinal"])] = json.loads(out or "[]")
     result["sets"][prefix] = {"exam_set_id_prefix": set_id[:8], "items": items, "fragments": frags}

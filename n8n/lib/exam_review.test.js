@@ -293,3 +293,10 @@ test('cost projection uses chars/2 and the peak prices from the generator', () =
   assert.ok(c > 0.0003 && c < 0.003, String(c));
   assert.ok(R.estimateReviewCostUsd(r.request_body, { prices: { miss: 0, hit: 0, out: 0 } }) === 0);
 });
+
+test('fragmentList keeps up to 6 fragments (what the generator saw) and drops empty ones', () => {
+  const { fragmentList } = require('./exam_review');
+  const many = Array.from({ length: 9 }, (_x, i) => 'фрагмент ' + i);
+  assert.equal(fragmentList(many).length, 6);
+  assert.deepEqual(fragmentList([{ text: 'один' }, '', null, 'два']), ['один', 'два']);
+});
