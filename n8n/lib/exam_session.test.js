@@ -393,7 +393,7 @@ test('applyCheckResult: verdict text, missing points, rating buttons again; HTML
     c0,
   );
   const t = r.outgoing[0].text;
-  assert.match(t, /частично верный/);
+  assert.match(t, /частично совпадает/);
   assert.match(t, /Почти bверно\/b, но без деталей\./);
   assert.doesNotMatch(t, /[<>]/);
   assert.match(t, /Чего не хватает:\n• Признак два/);

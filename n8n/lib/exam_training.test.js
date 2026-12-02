@@ -484,3 +484,12 @@ test('item_order is persisted in scratch and hydrate keeps the shuffled question
   assert.equal(ans.state.items[0].ordinal, 2);
   assert.equal(ans.persist.cursor, 0); // still on this question until goNext / rating path for choose is awaiting_next
 });
+
+test('check prompt: friendly wording, no awkward phrase, handles «не помню»', () => {
+  const { CHECK_SYSTEM } = T;
+  assert.match(CHECK_SYSTEM, /доброжелательный/);
+  assert.match(CHECK_SYSTEM, /на «вы»/);
+  assert.match(CHECK_SYSTEM, /не помню/);
+  assert.match(CHECK_SYSTEM, /Не используй формулировки/);
+  assert.match(CHECK_SYSTEM, /"verdict":"full"\|"partial"\|"miss"/);
+});

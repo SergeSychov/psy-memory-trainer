@@ -4006,7 +4006,7 @@ const usage_row = usage ? {{
   exam_set_id: st.exam_set_id || '',
   workflow_name: 'psy_08_telegram_quiz',
   workflow_version: '{WF_VER}',
-  prompt_version: 'exam_check_v1',
+  prompt_version: 'exam_check_v2',
   step: 'exam_check_answer',
   ...usage,
 }} : null;
@@ -4014,7 +4014,7 @@ const lines = [];
 if (!verdict.ok) {{
   lines.push('Не удалось проверить ответ. Оцените его сами кнопками 1–4.');
 }} else {{
-  const map = {{ full: 'Ответ полный: основное совпадает с эталоном.', partial: 'Ответ частично верный.', miss: 'Ответ расходится с эталоном.' }};
+  const map = {{ full: 'Ответ полный: основное совпадает с эталоном.', partial: 'Ответ частично совпадает с эталоном.', miss: 'Пока почти ничего не совпало с эталоном.' }};
   lines.push(map[verdict.verdict] || map.partial);
   if (verdict.comment) lines.push('', String(verdict.comment));
   if (Array.isArray(verdict.missing) && verdict.missing.length) {{

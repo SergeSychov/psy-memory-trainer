@@ -80,7 +80,7 @@ function runGenParse(llmContent, plan) {
   const C = {
     workflow_name: 't', workflow_version: 'v', llm_model: 'm',
     prices_usd_per_1m: { miss: 0.3, hit: 0.006, out: 1.2 },
-    prompt_versions: { generate: 'exam_gen_v2' },
+    prompt_versions: { generate: 'exam_gen_v3' },
   };
   const item = { item_id: 'it-1', coverage: 'strong', ...plan };
   const resp = { model: 'm', choices: [{ message: { content: JSON.stringify(llmContent) } }], usage: { prompt_tokens: 100, completion_tokens: 50 } };
@@ -121,7 +121,7 @@ test('psy_12 generation prompt: polarity, supported pairs, no tell-tale words, s
   assert.match(code, /key_matches_question/);
   assert.match(code, /one_correct/);
   assert.match(code, /pairs_supported/);
-  assert.match(nodeByName(wf, 'Run — Init').parameters.jsCode, /generate: 'exam_gen_v2'/);
+  assert.match(nodeByName(wf, 'Run — Init').parameters.jsCode, /generate: 'exam_gen_v3'/);
 });
 
 test('psy_12 Gen Parse: a clean MCQ is kept, answer slot is deterministic', () => {
@@ -155,4 +155,22 @@ test('psy_12 Gen Parse: absolutes only in wrong options, or «все переч�
   assert.ok(both.answer_key);
   // a missing check is accepted (older outputs)
   assert.ok(runGenParse({ ...BASE, mcq: mcq() }).answer_key);
+});
+
+test('psy_12 generation prompt v3: etalon answers every part of the question, defines named terms, stays on topic', () => {
+  const wf = loadWf();
+  const code = nodeByName(wf, 'Run — Gen Build Request').parameters.jsCode;
+  assert.match(code, /ответить на КАЖДУЮ часть/);
+  assert.match(code, /Каждый термин, названный в вопросе, определи/);
+  assert.match(code, /Не уходи в соседние темы/);
+  assert.match(code, /etalon_check/);
+  assert.match(code, /covers_every_part/);
+  assert.match(code, /defines_named_terms/);
+  assert.match(code, /on_topic/);
+});
+
+test('psy_12 Gen Parse: etalon_check does not break parsing and the etalon is kept', () => {
+  const f = runGenParse({ ...BASE, etalon_check: { covers_every_part: true, defines_named_terms: true, on_topic: true }, mcq: null });
+  assert.match(f.etalon, /Фоо/);
+  assert.equal(f.answer_key, null);
 });
