@@ -120,7 +120,7 @@ test('A–D correct: explanation, applyQuiz Good, write_review, exam: callbacks 
     op: 'start',
     to: TO,
     items: ITEMS,
-    start: { exam_set_id: 'set-1', title: 'Набор тест' },
+    start: { shuffle: false,  exam_set_id: 'set-1', title: 'Набор тест' },
     fsrs,
     now: NOW,
   });
@@ -154,7 +154,7 @@ test('A–D correct: explanation, applyQuiz Good, write_review, exam: callbacks 
 
 test('A–D wrong: why_wrong for distractor + Again via applyQuiz', () => {
   const started = T.runTurn({
-    op: 'start', to: TO, items: ITEMS, start: { exam_set_id: 'set-1' }, fsrs, now: NOW,
+    op: 'start', to: TO, items: ITEMS, start: { shuffle: false,  exam_set_id: 'set-1' }, fsrs, now: NOW,
   });
   const ans = T.runTurn({
     op: 'step',
@@ -182,7 +182,7 @@ test('own words → etalon + bullets + rating 1–4; review uses FSRS review', (
     op: 'start',
     to: TO,
     items: ITEMS,
-    start: { exam_set_id: 'set-1', mode: 'own_words' },
+    start: { shuffle: false,  exam_set_id: 'set-1', mode: 'own_words' },
     fsrs,
     now: NOW,
   });
@@ -228,7 +228,7 @@ test('monthly check limit exhausted: etalon path keeps rating buttons, no LLM', 
     op: 'start',
     to: TO,
     items: ITEMS,
-    start: { exam_set_id: 'set-1', mode: 'own_words' },
+    start: { shuffle: false,  exam_set_id: 'set-1', mode: 'own_words' },
     now: NOW,
   });
   const submitted = T.runTurn({
@@ -301,7 +301,7 @@ test('gateCheckAnswer + buildCheckPrompt / parseCheckVerdict (mocked LLM body)',
 
 test('/stop finishes session without review write; duplicate callback is no-op', () => {
   const started = T.runTurn({
-    op: 'start', to: TO, items: ITEMS, start: { exam_set_id: 'set-1' }, fsrs, now: NOW,
+    op: 'start', to: TO, items: ITEMS, start: { shuffle: false,  exam_set_id: 'set-1' }, fsrs, now: NOW,
   });
   const stop = T.runTurn({
     op: 'step',
@@ -450,4 +450,37 @@ test('renderOutgoing uses the main panel on a finished summary', () => {
   );
   assert.equal(rendered.length, 1);
   assert.equal(rendered[0].keyboard_variant, 'plain_main');
+});
+
+test('item_order is persisted in scratch and hydrate keeps the shuffled question under the cursor', () => {
+  const rng = () => 0; // 3 items become 3,2,1
+  const started = T.runTurn({
+    op: 'start',
+    to: TO,
+    items: ITEMS,
+    start: { exam_set_id: 'set-1', title: 'Набор тест', rng },
+    now: NOW,
+  });
+  assert.deepEqual(started.state.items.map((it) => it.ordinal), [2, 3, 1]);
+  assert.deepEqual(started.scratch.item_order, started.state.item_order);
+  assert.match(allText(started), /Вопрос 1 из 3/);
+  assert.match(allText(started), /Фоо номер 2/);
+
+  const hydrated = T.hydrateState(sessionRow({ cursor: 0 }), ITEMS, started.scratch, TO);
+  assert.deepEqual(hydrated.items.map((it) => it.ordinal), [2, 3, 1]);
+  assert.equal(hydrated.items[hydrated.index].ordinal, 2);
+
+  const ans = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow({ cursor: 0 }),
+    scratch: started.scratch,
+    event: ev('button', { button_id: 'exam:ans:B:0' }),
+    now: NOW + 3000,
+    event_id: 'cb-shuf',
+  });
+  assert.match(allText(ans), /✅ Верно/);
+  assert.equal(ans.state.items[0].ordinal, 2);
+  assert.equal(ans.persist.cursor, 0); // still on this question until goNext / rating path for choose is awaiting_next
 });

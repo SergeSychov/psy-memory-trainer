@@ -21,6 +21,7 @@ const {
   step,
   onEffectResult,
   ratingFromChoice,
+  applyItemOrder,
 } = require('./exam_session');
 
 const PHASE_STATUS = Object.freeze({
@@ -162,7 +163,8 @@ function hydrateState(sessionRow, items, scratch, to) {
   const list = (Array.isArray(items) ? items : []).map(mapItem).filter(Boolean);
   if (!list.length) return null;
   const sc = parseScratch(scratch) || {};
-  const index = Math.min(Math.max(Number(sessionRow.cursor) || 0, 0), list.length - 1);
+  const listOrdered = applyItemOrder(list, sc.item_order);
+  const index = Math.min(Math.max(Number(sessionRow.cursor) || 0, 0), listOrdered.length - 1);
   const mode = sessionRow.mode === MODES.OWN ? MODES.OWN : MODES.CHOOSE;
   const phase = phaseFromStatus(sessionRow.status);
   const stats = sc.stats && typeof sc.stats === 'object'
@@ -183,7 +185,8 @@ function hydrateState(sessionRow, items, scratch, to) {
       external_chat_id: String(sessionRow.external_chat_id || ''),
     },
     mode,
-    items: list,
+    items: listOrdered,
+    item_order: listOrdered.map((it) => it.item_id),
     index,
     phase,
     asked_at: sc.asked_at || sessionRow.started_at || null,
@@ -205,6 +208,9 @@ function scratchFromState(state) {
   return {
     train: true,
     title: state.title || null,
+    item_order: Array.isArray(state.item_order)
+      ? state.item_order
+      : (state.items || []).map((it) => it.item_id),
     own_answer: state.own_answer,
     check_requested: !!state.check_requested,
     checks_used: state.checks_used || 0,
@@ -510,6 +516,8 @@ function runTurn(p) {
       title: start.title,
       now,
       event_id: params.event_id,
+      shuffle: start.shuffle,
+      rng: start.rng,
     });
     return finalizeTurn(result, { fsrsLib, now, items });
   }

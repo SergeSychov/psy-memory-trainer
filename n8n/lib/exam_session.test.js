@@ -18,6 +18,9 @@ const {
   computeCardPatch,
   parseSessionButton,
   startSession,
+  shuffleList,
+  orderItemsForSession,
+  applyItemOrder,
   applyChoice,
   submitOwnWords,
   applySelfRating,
@@ -74,7 +77,7 @@ function assertExamIds(r) {
 }
 
 function start(mode, items = ITEMS) {
-  const r = startSession({ to: TO, items, mode, exam_set_id: 'set-1', title: 'Набор тест', now: NOW });
+  const r = startSession({ to: TO, items, mode, exam_set_id: 'set-1', title: 'Набор тест', now: NOW, shuffle: false });
   assert.ok(r.state);
   return r;
 }
@@ -616,4 +619,52 @@ test('inline keyboards have no «Стоп»; exam:stop callback still stops (old
   const fromCmd = step(typed.state, cmd('stop'), c0);
   assert.equal(fromCmd.state, null);
   assert.equal(fromCmd.effects[0].reason, 'stopped');
+});
+
+// ------------------------------------------------------------ session order
+
+test('startSession shuffles items and stores item_order; counter is position in this run', () => {
+  // rng()=0 → Fisher–Yates always swaps with index 0, reversing 3 items: 3,2,1
+  const rng = () => 0;
+  const r = startSession({ to: TO, items: ITEMS, exam_set_id: 'set-1', title: 'Набор тест', now: NOW, rng });
+  assert.deepEqual(r.state.items.map((it) => it.ordinal), [2, 3, 1]);
+  assert.deepEqual(r.state.item_order, r.state.items.map((it) => it.item_id));
+  assert.match(r.outgoing[1].text, /Вопрос 1 из 3/);
+  assert.match(r.outgoing[1].text, /Фоо номер 2/);
+  assert.doesNotMatch(r.outgoing[0].text, /уже отвечали/);
+});
+
+test('well-rated not-due items go after fresh ones; header mentions prior answers', () => {
+  const dueLater = new Date(NOW + 3 * 86400000).toISOString();
+  const withCards = [
+    item(1, { card: { reps: 2, due: dueLater } }),
+    item(2, { card: { reps: 1, due: dueLater } }),
+    item(3, { card: { reps: 0, due: new Date(NOW).toISOString() } }),
+  ];
+  const r = startSession({
+    to: TO, items: withCards, exam_set_id: 'set-1', title: 'Набор тест', now: NOW, rng: () => 0,
+  });
+  assert.equal(r.state.items[0].ordinal, 3);
+  assert.deepEqual(r.state.items.map((it) => it.ordinal).slice(-2).sort(), [1, 2]);
+  assert.match(r.outgoing[0].text, /Раньше вы уже отвечали на 2 из 3/);
+  assert.match(r.outgoing[1].text, /Вопрос 1 из 3/);
+  assert.match(r.outgoing[1].text, /Фоо номер 3/);
+});
+
+test('applyItemOrder restores a stored permutation and appends leftovers', () => {
+  const list = ITEMS.map((it, i) => ({ item_id: it.item_id || it.id, ordinal: i + 1 }));
+  // item() uses id: `it-${n}` or similar — use normalize via start
+  const started = startSession({ to: TO, items: ITEMS, now: NOW, shuffle: false });
+  const ids = started.state.items.map((it) => it.item_id);
+  const rotated = [ids[2], ids[0], ids[1]];
+  const got = applyItemOrder(started.state.items, rotated).map((it) => it.item_id);
+  assert.deepEqual(got, rotated);
+  const extra = applyItemOrder(started.state.items, [ids[1]]);
+  assert.equal(extra[0].item_id, ids[1]);
+  assert.equal(extra.length, 3);
+});
+
+test('shuffle:false keeps input order', () => {
+  const r = startSession({ to: TO, items: ITEMS, now: NOW, shuffle: false });
+  assert.deepEqual(r.state.items.map((it) => it.ordinal), [1, 2, 3]);
 });

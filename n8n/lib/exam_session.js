@@ -365,6 +365,72 @@ function finish(state, ctx, why) {
 
 // ------------------------------------------------------------------ session
 
+
+/**
+ * Fisher–Yates copy. `rng` is a 0..1 function (default Math.random).
+ * Kept separate from FSRS scheduling so a later weak-first order can reuse it.
+ */
+function shuffleList(list, rng) {
+  const a = (list || []).slice();
+  const rand = typeof rng === 'function' ? rng : Math.random;
+  for (let i = a.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = a[i];
+    a[i] = a[j];
+    a[j] = tmp;
+  }
+  return a;
+}
+
+/** Well-rated and not yet due: defer to the end (still shuffled among themselves). */
+function isDeferredWellRated(item, now) {
+  const c = item && item.card;
+  if (!c || !(Number(c.reps) > 0)) return false;
+  const due = toMs(c.due);
+  return due != null && due > now;
+}
+
+/**
+ * Per-session order: shuffle, then move currently-due-later well-rated cards
+ * to the end so a new run does not start with the same already-known items.
+ * Compatible with a later FSRS weak-first scheduler (same item_order slot).
+ */
+function orderItemsForSession(items, params) {
+  const opts = params || {};
+  const list = Array.isArray(items) ? items.slice() : [];
+  if (opts.shuffle === false) return list;
+  const shuffled = shuffleList(list, opts.rng);
+  const now = opts.now != null ? (toMs(opts.now) != null ? toMs(opts.now) : opts.now) : Date.now();
+  const fresh = [];
+  const later = [];
+  for (const it of shuffled) {
+    if (isDeferredWellRated(it, now)) later.push(it);
+    else fresh.push(it);
+  }
+  if (!fresh.length || !later.length) return shuffled;
+  return fresh.concat(later);
+}
+
+function applyItemOrder(items, order) {
+  const list = Array.isArray(items) ? items.slice() : [];
+  if (!Array.isArray(order) || !order.length) return list;
+  const byId = new Map();
+  for (const it of list) byId.set(String(it.item_id), it);
+  const used = new Set();
+  const out = [];
+  for (const id of order) {
+    const it = byId.get(String(id));
+    if (it) {
+      out.push(it);
+      used.add(String(id));
+    }
+  }
+  for (const it of list) {
+    if (!used.has(String(it.item_id))) out.push(it);
+  }
+  return out;
+}
+
 /**
  * Open a training session on the first question.
  * @param {{to: object, items: object[], mode?: 'choose'|'own_words', exam_set_id?: string, title?: string, now?: *, event_id?: string}} p
@@ -373,11 +439,17 @@ function startSession(p) {
   const params = p || {};
   const to = params.to;
   if (!to || typeof to !== 'object') throw new TypeError('startSession: `to` is required');
-  const items = (Array.isArray(params.items) ? params.items : []).map(normalizeItem).filter(Boolean);
-  if (!items.length) return out(null, [mk(to, T.noItems)]);
-  const mode = params.mode === MODES.OWN ? MODES.OWN : MODES.CHOOSE;
+  const rawItems = (Array.isArray(params.items) ? params.items : []).map(normalizeItem).filter(Boolean);
+  if (!rawItems.length) return out(null, [mk(to, T.noItems)]);
   const ctx = { now: params.now };
   const ms = nowMs(ctx);
+  const items = orderItemsForSession(rawItems, {
+    shuffle: params.shuffle !== false,
+    rng: params.rng,
+    now: ms,
+  });
+  const mode = params.mode === MODES.OWN ? MODES.OWN : MODES.CHOOSE;
+  const priorAnswered = rawItems.filter((it) => it.card && Number(it.card.reps) > 0).length;
   const state = {
     flow: 'exam_train',
     exam_set_id: params.exam_set_id == null ? null : String(params.exam_set_id),
@@ -385,6 +457,7 @@ function startSession(p) {
     to: { channel: to.channel, external_chat_id: to.external_chat_id },
     mode,
     items,
+    item_order: items.map((it) => it.item_id),
     index: 0,
     phase: 'question',
     asked_at: new Date(ms).toISOString(),
@@ -397,7 +470,13 @@ function startSession(p) {
     last_event_id: params.event_id == null ? null : String(params.event_id),
     expires_at: expiresIso(ms),
   };
-  const head = state.title ? [mk(to, `Тренировка: «${state.title}». Вопросов: ${items.length}. Остановить — «Стоп» внизу.`)] : [];
+  let headText = state.title
+    ? `Тренировка: «${state.title}». Вопросов: ${items.length}. Остановить — «Стоп» внизу.`
+    : null;
+  if (headText && priorAnswered > 0) {
+    headText += `\nРаньше вы уже отвечали на ${priorAnswered} из ${rawItems.length}.`;
+  }
+  const head = headText ? [mk(to, headText)] : [];
   return out(state, [...head, questionMessage(state)]);
 }
 
@@ -691,6 +770,9 @@ module.exports = {
   computeCardPatch,
   parseSessionButton,
   startSession,
+  shuffleList,
+  orderItemsForSession,
+  applyItemOrder,
   applyChoice,
   submitOwnWords,
   applySelfRating,
