@@ -72,6 +72,21 @@ test('etalon request carries etalon and bullets, not the options', () => {
   assert.match(weak.user, /слабо покрывают/);
 });
 
+test('qwen provider: enable_thinking off by default, no DeepSeek thinking field, default model qwen-flash', () => {
+  const b = R.buildReviewRequest('mcq', ITEM, FRAGS, { provider: 'qwen' }).request_body;
+  assert.equal(b.enable_thinking, false);
+  assert.equal(b.model, 'qwen-flash');
+  assert.ok(!('thinking' in b));
+  const on = R.buildReviewRequest('mcq', ITEM, FRAGS, { provider: 'qwen', thinking: true }).request_body;
+  assert.equal(on.enable_thinking, true);
+  assert.equal(R.buildReviewRequest('mcq', ITEM, FRAGS, { provider: 'qwen', model: 'qwen-plus' }).request_body.model, 'qwen-plus');
+  // default provider is unchanged (DeepSeek)
+  const d = R.buildReviewRequest('mcq', ITEM, FRAGS).request_body;
+  assert.deepEqual(d.thinking, { type: 'disabled' });
+  assert.ok(!('enable_thinking' in d));
+  assert.equal(d.model, 'deepseek-flash');
+});
+
 test('thinking is explicit and gets a larger output allowance (reasoning tokens count as output)', () => {
   const t = R.buildReviewRequest('mcq', ITEM, FRAGS, { thinking: true }).request_body;
   assert.deepEqual(t.thinking, { type: 'enabled' });

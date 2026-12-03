@@ -82,11 +82,16 @@ INIT_JS = (
 // $env may be blocked by the instance (n8n 2.x Code nodes): then the defaults below still apply.
 let ollamaBase = 'http://ollama:11434';
 let ollamaModel = 'bge-m3';
+// Workspace OpenAI-compatible base for a Qwen critic (no trailing slash). Set QWEN_COMPAT_BASE on the
+// n8n instance; never put the real host in git.
+let qwenBase = '';
 try {
   const envBase = String($env.OLLAMA_BASE_URL || '').trim().replace(/\/+$/, '');
   if (envBase) ollamaBase = envBase;
   const envModel = String($env.OLLAMA_EMBED_MODEL || '').trim();
   if (envModel) ollamaModel = envModel;
+  const envQwen = String($env.QWEN_COMPAT_BASE || '').trim().replace(/\/+$/, '');
+  if (envQwen) qwenBase = envQwen;
 } catch (_e) {}
 const constants = {
   workflow_version: '__WF_VER__',
@@ -118,6 +123,11 @@ __LLM__
   strong_cosine: 0.55,
   strong_ts_rank: 0.05,
   prompt_versions: { generate: 'exam_gen_v3' },
+  // Review HTTP still uses DeepSeek until a separate deploy. For Qwen, set critic_provider to 'qwen'
+  // and QWEN_COMPAT_BASE in the n8n env (the workspace URL is never stored in this repo).
+  critic_provider: 'deepseek',
+  critic_model: '',
+  critic_compat_base: qwenBase,
   // Expert review (step `review`) spends from the SAME set_cap_usd as generate (no separate allowance):
   // generate leaves est_review_cost_per_question_usd per question unspent (peak prices, both review calls,
   // already padded), and the review gate checks everything spent on the set so far plus its padded estimate.
@@ -856,7 +866,11 @@ for (const r of rows) {
   const frags = parseJ(r.fragments) || [];
   const kinds = itemHasMcq(item) ? ['mcq', 'etalon'] : ['etalon'];
   for (const kind of kinds) {
-    const q = buildReviewRequest(kind, item, frags, { thinking: false });
+    const q = buildReviewRequest(kind, item, frags, {
+      thinking: false,
+      provider: C.critic_provider || 'deepseek',
+      model: C.critic_model || undefined,
+    });
     projected += estimateReviewCostUsd(q.request_body, { prices: P, chars_per_token: C.chars_per_token });
     reqs.push({ item_id: r.item_id, kind, request_body: q.request_body });
   }

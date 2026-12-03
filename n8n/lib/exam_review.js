@@ -265,9 +265,15 @@ function buildReviewRequest(kind, item, fragments, opts) {
     response_format: { type: 'json_object' },
     stream: false,
   };
-  if (o.thinking === true) body.thinking = { type: 'enabled' };
+  const provider = o.provider || 'deepseek';
+  if (provider === 'qwen') {
+    // DashScope compatible-mode uses enable_thinking, not DeepSeek's thinking object.
+    // The workspace base URL is not part of this body: it belongs in the HTTP node / n8n env, never in git.
+    body.model = o.model || 'qwen-flash';
+    body.enable_thinking = o.thinking === true;
+  } else if (o.thinking === true) body.thinking = { type: 'enabled' };
   else body.thinking = { type: 'disabled' };
-  return { kind, system, user, request_body: body };
+  return { kind, system, user, request_body: body, provider };
 }
 
 /** Pre-flight projection (chars / 2 per token like the generator gate); output is the cap, not the average. */
