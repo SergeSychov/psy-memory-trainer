@@ -770,6 +770,10 @@ test('renderExamNotification: ready / failed / expired; no links, no HTML', () =
   assert.match(ready, /«Экзамен» внизу/);
   assert.match(ready, /Осталось лекций в квоте: 1/);
   assertSafeText(ready, 'ready');
+  const clamped = renderExamNotification('exam_ready', { title: 'x', item_count: 2, quota_remaining: -1 });
+  assert.match(clamped, /Осталось лекций в квоте: 0/);
+  assert.doesNotMatch(clamped, /-/);
+
   assert.match(renderExamNotification('exam_ready', { item_count: 1 }), /1 вопрос\./);
   const failed = renderExamNotification('exam_failed', { title: 'Набор', error_code: 'budget' });
   assert.match(failed, /Квота не списана/);

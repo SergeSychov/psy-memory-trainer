@@ -186,7 +186,7 @@ function quotaNote(ctx) {
   if (ctx && ctx.has_exam_grant) return 'Квота лекций не расходуется: у вас есть доступ к экзаменам.';
   const q = ctx ? ctx.quota_remaining : undefined;
   if (q === null) return 'Квота без ограничений.';
-  const left = typeof q === 'number' ? ` Осталось лекций в квоте: ${q}.` : '';
+  const left = typeof q === 'number' ? ` Осталось лекций в квоте: ${Math.max(0, q)}.` : '';
   return `За успешно подготовленный набор спишется 1 лекция из квоты.${left}`;
 }
 
@@ -916,7 +916,7 @@ function renderExamNotification(kind, payload) {
       const count = Number.isFinite(n) && n > 0 ? `: ${questionsWord(n)}` : '';
       let quota = '';
       if (p.quota_remaining === null) quota = ' Квота без ограничений.';
-      else if (typeof p.quota_remaining === 'number') quota = ` Осталось лекций в квоте: ${p.quota_remaining}.`;
+      else if (typeof p.quota_remaining === 'number') quota = ` Осталось лекций в квоте: ${Math.max(0, p.quota_remaining)}.`;
       return `Экзаменационный набор${named} готов${count}. Начать тренировку — нажмите «Экзамен» внизу.${quota}`;
     }
     case 'exam_failed':

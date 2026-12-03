@@ -1259,3 +1259,14 @@ test('error texts mention concrete limits from LIMITS', () => {
   assert.ok(!/\d+\s*КБ|\d+\s*МБ/.test(T.fileTooBig));
   assert.match(T.chatFilesDisabled, /Файлы через чат пока не принимаю/);
 });
+
+test('quota display never goes negative', () => {
+  const done = renderNotification('request_done', { lecture_title: 'x', quota_remaining: -1 });
+  assert.match(done, /Осталось лекций в квоте: 0/);
+  assert.doesNotMatch(done, /-/);
+  assert.match(renderNotification('request_done', { lecture_title: 'x', quota_remaining: 0 }), /Осталось лекций в квоте: 0/);
+  assert.match(renderNotification('request_done', { lecture_title: 'x', quota_remaining: 2 }), /Осталось лекций в квоте: 2/);
+  const card = confirmationText({ course_title: 'Курс А', source_kind: 'text' }, -3);
+  assert.match(card, /Осталось лекций в квоте: 0/);
+  assert.doesNotMatch(card, /-:|-3/);
+});

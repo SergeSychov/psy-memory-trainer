@@ -229,7 +229,7 @@ const T = Object.freeze({
 function quotaLine(quota) {
   if (quota === undefined) return '';
   if (quota === null) return ' Квота без ограничений.';
-  return ` Осталось лекций в квоте: ${quota}.`;
+  return ` Осталось лекций в квоте: ${Math.max(0, Number(quota) || 0)}.`;
 }
 
 // ---------------------------------------------------------------- messages
@@ -319,7 +319,7 @@ function confirmationText(card, quotaRemaining) {
   const dur = formatDuration(c.duration_sec);
   if (dur) lines.push(`Длительность: ${dur}`);
   if (quotaRemaining !== undefined) {
-    lines.push(quotaRemaining === null ? 'Квота: без ограничений.' : `Осталось лекций в квоте: ${quotaRemaining}.`);
+    lines.push(quotaRemaining === null ? 'Квота: без ограничений.' : `Осталось лекций в квоте: ${Math.max(0, Number(quotaRemaining) || 0)}.`);
   }
   lines.push('Квота списывается только если лекция успешно обработана. Если не получится — квота останется.');
   lines.push('Нажмите «Начать», чтобы поставить лекцию в очередь.');
