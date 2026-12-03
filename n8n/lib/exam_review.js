@@ -23,7 +23,7 @@
  *   estimateReviewCostUsd(...)                      -> pre-flight projection for the budget gate
  *
  * review_status: pending | ok | fixed | own_words | needs_review | legacy
- * visible in training: ok, fixed, own_words, legacy.
+ * visible in training: ok, fixed, own_words, legacy, needs_review (soft flag: marked for the owner, never auto-hidden).
  */
 
 const PROMPT_VERSION = 'exam_review_v2';
@@ -38,7 +38,7 @@ const STATUS = Object.freeze({
   NEEDS_REVIEW: 'needs_review',
   LEGACY: 'legacy',
 });
-const VISIBLE_STATUSES = Object.freeze([STATUS.OK, STATUS.FIXED, STATUS.OWN_WORDS, STATUS.LEGACY]);
+const VISIBLE_STATUSES = Object.freeze([STATUS.OK, STATUS.FIXED, STATUS.OWN_WORDS, STATUS.LEGACY, STATUS.NEEDS_REVIEW]);
 
 const MCQ_CODES = Object.freeze([
   'key_mismatch', 'polarity', 'multiple_correct', 'no_correct', 'distractor_true', 'distractor_absurd',
@@ -64,6 +64,7 @@ const SYSTEM_MCQ = [
   '1. stem: прочитай вопрос как вопрос, а не как заголовок темы. polarity — о каком по знаку явлении спрашивают: negative (нарушения, ошибки, неблагоприятное, «дис-», «не-»), positive или neutral. named_terms — термины и понятия, названные в вопросе.',
   '2. key_check (ещё до собственного решения): проверь отмеченный ключ. matches_polarity — описывает ли ключ явление с тем же знаком, что в вопросе (вопрос про дисгармоничное — ключ не про гармоничное; про нарушение — не про норму). terms_ok — относится ли ключ именно к названным в вопросе терминам, а не к соседним или противоположным. counter_argument — самый сильный довод (1–2 предложения), почему ключ может быть НЕВЕРНЫМ. counter_quote — цитата из фрагментов, на которой этот довод держится. key_is_wrong — true только если такая цитата есть и она показывает, что ключ не отвечает на вопрос.',
   '3. own_choice: теперь реши сам по фрагментам, как будто ключа нет: буква A–D, а если ни один вариант не подходит или фрагменты не дают ответа — null. own_quote — цитата из фрагментов, подтверждающая твой выбор.',
+  'Если own_choice совпал с отмеченным ключом, не ставь key_mismatch и укажи key_is_wrong=false: это не расхождение ключа.',
   '4. also_defensible: буквы ДРУГИХ вариантов, которые тоже можно защитить по фрагментам. Нет таких — []. also_quote — цитата в их поддержку.',
   '5. absurd: буквы вариантов, не связанных с вопросом или нелепых. Хороший неверный вариант — типичная путаница с соседним понятием, а не нелепость.',
   '6. pairs_supported: true, если все пары «термин — определение» и утверждения варианта-ключа прямо есть во фрагментах. Если false — укажи цитату в counter_quote.',
@@ -386,7 +387,14 @@ function parseMcq(obj, item, confidence, fr) {
   const alsoOk = quoteFound(obj.also_quote, fr);
   if (own == null) addEvidenced(issues, 'no_correct', counterOk, 'reviewer found no option supported by the fragments');
   else if (key && own !== key) addEvidenced(issues, 'key_mismatch', ownOk || counterOk, `reviewer chose ${own}, key is ${key}`);
-  if (kc.key_is_wrong === true) addEvidenced(issues, 'key_mismatch', counterOk, 'the key does not answer the question');
+  // own_choice === key: the reviewer actually agrees with the key. Drop key_mismatch even if the
+  // model also set key_is_wrong or listed it in issues (known Qwen self-contradiction).
+  if (kc.key_is_wrong === true && own !== key) addEvidenced(issues, 'key_mismatch', counterOk, 'the key does not answer the question');
+  if (own && key && own === key) {
+    for (let i = issues.length - 1; i >= 0; i -= 1) {
+      if (issues[i].code === 'key_mismatch') issues.splice(i, 1);
+    }
+  }
   if (kc.matches_polarity === false) addEvidenced(issues, 'polarity', counterOk, 'the key has the opposite polarity to the question');
   if (kc.terms_ok === false) addEvidenced(issues, 'unsupported_pair', counterOk, 'the key is about other terms than the question names');
   if (obj.pairs_supported === false) addEvidenced(issues, 'unsupported_pair', counterOk, 'a pair or statement of the key is not in the fragments');
@@ -437,9 +445,10 @@ function parseEtalon(obj, item, confidence, fr) {
 /**
  * Item-level decision from the reviewed parts. `parts` = { mcq?: parsed, etalon?: parsed }.
  * One repair attempt only (the reviewer's own fix, re-validated by the deterministic guards); no second pass.
- *   etalon reject / fix unusable -> needs_review (hidden)
+ *   etalon reject / fix unusable -> needs_review (visible soft flag; no auto-hide)
  *   mcq reject / fix unusable    -> A-D dropped, etalon kept (own_words)
  *   locked (manual_lock)         -> content is never changed; anything but ok -> needs_review
+ *   soft_only                    -> never patch the item; problems become needs_review (still visible)
  * @returns {{status: string, verdict: string, issues: object[], patch: object|null, applied: boolean}}
  */
 function decideItem(item, parts, opts) {
@@ -460,6 +469,10 @@ function decideItem(item, parts, opts) {
     const weakFlag = asArray(it.gen_flags).includes('etalon_check_failed') && eta && eta.confidence === 'low';
     if (weakFlag) return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };
     return { status: o.locked ? keep : base, verdict: 'ok', issues, patch: null, applied: false };
+  }
+  // Production default for this deploy: mark for the owner, never hide, never rewrite the question.
+  if (o.soft_only) {
+    return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };
   }
   if (o.locked) {
     return { status: STATUS.NEEDS_REVIEW, verdict: 'reject', issues, patch: null, applied: false };

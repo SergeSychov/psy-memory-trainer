@@ -79,17 +79,21 @@ test('psy_12 review: switch has a review output, unknown step moved to the fallb
   assert.deepEqual(to('Run — Switch Step', 4), ['Run — Unknown Step']);
   assert.deepEqual(to('DB — Review Load Items', 0), ['Run — Review Plan']);
   assert.deepEqual(to('Run — Review Plan', 0), ['IF — Review Has Requests']);
-  assert.deepEqual(to('IF — Review Has Requests', 0), ['HTTP — DeepSeek Review']);
+  assert.deepEqual(to('IF — Review Has Requests', 0), ['HTTP — Qwen Review']);
   assert.deepEqual(to('IF — Review Has Requests', 1), ['Run — Review Finish']);
-  assert.deepEqual(to('HTTP — DeepSeek Review', 0), ['Run — Review Parse']);
+  assert.deepEqual(to('HTTP — Qwen Review', 0), ['Run — Review Parse']);
   assert.deepEqual(to('Run — Review Parse', 0), ['DB — Review Save']);
   assert.deepEqual(to('DB — Review Save', 0), ['Run — Review Finish']);
   assert.deepEqual(to('Run — Review Finish', 0), ['IF — Job OK']);
 });
 
-test('psy_12 review: DeepSeek call uses the shared credential node, errors continue', () => {
-  const n = node('HTTP — DeepSeek Review');
-  assert.equal(n.parameters.nodeCredentialType, 'deepSeekApi');
+test('psy_12 review: Qwen call uses the DashScope header cred, URL from constants, errors continue', () => {
+  const n = node('HTTP — Qwen Review');
+  assert.equal(n.parameters.authentication, 'genericCredentialType');
+  assert.equal(n.parameters.genericAuthType, 'httpHeaderAuth');
+  assert.equal(n.credentials.httpHeaderAuth.name, 'Qwen DashScope');
+  assert.match(String(n.parameters.url), /critic_compat_base/);
+  assert.doesNotMatch(String(n.parameters.url), /aliyuncs|ws-/);
   assert.equal(n.onError, 'continueRegularOutput');
   assert.match(n.parameters.jsonBody, /request_body/);
 });
@@ -225,28 +229,23 @@ test('psy_12 review parse: both ok -> ok, usage rows per call, nothing patched',
   assert.ok(o.cost_usd > 0);
 });
 
-test('psy_12 review parse: key mismatch with a valid fix -> fixed with a re-slotted key', () => {
+test('psy_12 review parse: key mismatch with a valid fix -> soft flag only (no rewrite)', () => {
   const [o] = parseRun([row()], PLAN_BOTH, [
     mcqResp({ own_choice: 'C', own_quote: 'синтетический фрагмент два', verdict: 'fix', fix: FIX }),
     etaResp(),
   ]);
-  assert.equal(o.status, 'fixed');
-  const patch = JSON.parse(o.patch_json);
-  assert.ok(['A', 'B', 'C', 'D'].includes(patch.answer_key));
-  assert.equal(patch['choice_' + patch.answer_key.toLowerCase()], 'новый верный');
+  assert.equal(o.status, 'needs_review');
+  assert.equal(o.patch_json, 'null');
   assert.deepEqual(JSON.parse(o.issues_json).map((i) => i.code), ['key_mismatch']);
 });
 
-test('psy_12 review parse: key mismatch without a fix -> own-words mode (A-D cleared, etalon kept)', () => {
+test('psy_12 review parse: key mismatch without a fix -> soft flag only (question unchanged)', () => {
   const [o] = parseRun([row()], PLAN_BOTH, [mcqResp({ own_choice: 'C', own_quote: 'синтетический фрагмент два', verdict: 'reject' }), etaResp()]);
-  assert.equal(o.status, 'own_words');
-  const patch = JSON.parse(o.patch_json);
-  assert.equal(patch.answer_key, null);
-  assert.equal(patch.choice_a, null);
-  assert.equal('etalon' in patch, false);
+  assert.equal(o.status, 'needs_review');
+  assert.equal(o.patch_json, 'null');
 });
 
-test('psy_12 review parse: etalon problem without a valid fix -> needs_review (hidden)', () => {
+test('psy_12 review parse: etalon problem without a valid fix -> needs_review (visible soft flag)', () => {
   const [o] = parseRun([row()], PLAN_BOTH, [mcqResp(), etaResp({ covers_every_part: false, uncovered_part: 'Синтетический вопрос', uncovered_fragment_quote: 'синтетический фрагмент один', verdict: 'reject' })]);
   assert.equal(o.status, 'needs_review');
   assert.equal(o.apply, true);

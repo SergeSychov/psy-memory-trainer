@@ -1,0 +1,484 @@
+{
+  "name": "psy_13_healthcheck",
+  "nodes": [
+    {
+      "id": "958e8511-b408-4fc4-9973-38bbc9e078f7",
+      "name": "NOTE — In",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {
+        "content": "Ручной запуск и ежедневно в 09:00 по Москве. Проверка вопросов моделью здесь не делается. Сообщение только админу.",
+        "width": 640,
+        "height": 180,
+        "color": 5
+      }
+    },
+    {
+      "id": "e73b70a5-c9f1-443b-b484-04e834f74e34",
+      "name": "In — Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "40ab75a1-59f2-432e-ad71-62a6b73126a1",
+      "name": "In — Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        500
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7eeeb1ca-4f22-433e-af38-e5b1cd713d99",
+      "name": "Run — Init",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const constants = {\n  workflow_version: 'psy_13_healthcheck_v1',\n  workflow_name: 'psy_13_healthcheck',\n  test_course_title: 'test_course',\n  monthly_budget_usd: 5,\n  stop_ratio: 0.8,\n  stuck_pipeline_minutes: 120,\n  stuck_flag_review_hours: 24,\n};\nlet qwenBase = '';\ntry {\n  qwenBase = String($env.QWEN_COMPAT_BASE || '').trim().replace(/\\/+$/, '');\n} catch (_e) {}\nconst trigger = ($('In — Schedule').isExecuted) ? 'schedule' : 'manual';\nreturn [{ json: { constants, trigger, critic_compat_base: qwenBase, started_at: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "fe21a8ac-8a9d-4f58-a290-34e7ed2177f4",
+      "name": "Load — Admin Chat",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  (SELECT count(*) FROM psy.users u\n    WHERE u.is_system_admin\n      AND EXISTS (\n        SELECT 1 FROM psy.user_identities ui\n        WHERE ui.user_id = u.id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL\n      )\n  )::int AS admin_chats,\n  (\n    SELECT ui.external_chat_id\n    FROM psy.users u\n    JOIN psy.user_identities ui ON ui.user_id = u.id AND ui.channel = 'telegram'\n    WHERE u.is_system_admin AND ui.external_chat_id IS NOT NULL\n    ORDER BY u.created_at\n    LIMIT 1\n  ) AS chat_id",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "3b546ef1-24d0-4aaa-8c7d-924fa82cf19a",
+      "name": "Load — DB Integrity",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        760,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  EXISTS(SELECT 1 FROM psy.courses c WHERE c.title = 'test_course') AS test_course_ok,\n  (SELECT count(*) FROM psy.exam_sets s JOIN psy.courses c ON c.id = s.course_id\n     WHERE c.title = 'test_course' AND s.title = 'flag_button_smoke')::int AS smoke_sets,\n  EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace\n     WHERE n.nspname = 'psy' AND p.proname = 'flag_exam_item') AS flag_fn_ok,\n  EXISTS(SELECT 1 FROM information_schema.tables\n     WHERE table_schema = 'psy' AND table_name = 'exam_item_reviews') AS reviews_table_ok,\n  EXISTS(SELECT 1 FROM information_schema.tables\n     WHERE table_schema = 'psy' AND table_name = 'healthcheck_runs') AS healthcheck_table_ok,\n  (\n    SELECT count(*) FROM psy.exam_jobs j\n    WHERE j.step IN ('parse', 'embed', 'generate')\n      AND j.status IN ('queued', 'running')\n      AND COALESCE(j.started_at, j.created_at) < now() - interval '120 minutes'\n  )::int AS stuck_pipeline,\n  (\n    SELECT count(*) FROM psy.exam_jobs j\n    WHERE j.step = 'review' AND (j.payload ? 'item_id')\n      AND j.status IN ('queued', 'running')\n      AND j.created_at < now() - interval '24 hours'\n  )::int AS stuck_flag_review,\n  (\n    SELECT COALESCE(sum(lu.cost_usd), 0)\n    FROM psy.llm_usage lu\n    WHERE lu.created_at >= date_trunc('month', timezone('Europe/Moscow', now())) AT TIME ZONE 'Europe/Moscow'\n  ) AS spent_month_usd,\n  (\n    SELECT ok FROM psy.flag_exam_item(\n      (SELECT c.user_id FROM psy.courses c WHERE c.title = 'test_course'),\n      (SELECT i.id FROM psy.exam_items i\n        JOIN psy.exam_sets s ON s.id = i.exam_set_id\n        JOIN psy.courses c ON c.id = s.course_id\n        WHERE c.title = 'test_course' AND s.title = 'flag_button_smoke' AND i.ordinal = 1)\n    )\n  ) AS smoke_flag_ok,\n  (\n    SELECT reason FROM psy.flag_exam_item(\n      (SELECT c.user_id FROM psy.courses c WHERE c.title = 'test_course'),\n      (SELECT i.id FROM psy.exam_items i\n        JOIN psy.exam_sets s ON s.id = i.exam_set_id\n        JOIN psy.courses c ON c.id = s.course_id\n        WHERE c.title = 'test_course' AND s.title = 'flag_button_smoke' AND i.ordinal = 1)\n    )\n  ) AS smoke_flag_reason,\n  (\n    SELECT reason FROM psy.flag_exam_item(\n      gen_random_uuid(),\n      (SELECT i.id FROM psy.exam_items i\n        JOIN psy.exam_sets s ON s.id = i.exam_set_id\n        JOIN psy.courses c ON c.id = s.course_id\n        WHERE c.title = 'test_course' AND s.title = 'flag_button_smoke' AND i.ordinal = 1)\n    )\n  ) AS smoke_foreign_reason",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "64c789ad-a71d-4633-b4e6-6516f4fd8185",
+      "name": "Run — Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const st = $('Run — Init').first().json;\nconst admin = $('Load — Admin Chat').first().json || {};\nconst db = $('Load — DB Integrity').first().json || {};\nconst problems = [];\nconst push = (ok, code) => { if (!ok) problems.push(code); };\n\npush(db.error === undefined, 'db_integrity_error');\npush(db.test_course_ok === true || db.test_course_ok === 't', 'test_course_missing');\npush(Number(db.smoke_sets) >= 1, 'smoke_set_missing');\npush(db.flag_fn_ok === true || db.flag_fn_ok === 't', 'flag_fn_missing');\npush(db.reviews_table_ok === true || db.reviews_table_ok === 't', 'reviews_table_missing');\npush(Number(db.stuck_pipeline) === 0, 'stuck_pipeline');\npush(Number(db.stuck_flag_review) === 0, 'stuck_flag_review');\nconst flagReason = String(db.smoke_flag_reason || '');\nconst flagOk = db.smoke_flag_ok === true || db.smoke_flag_ok === 't' || db.smoke_flag_ok === true;\npush(flagOk && (flagReason === 'already_flagged' || flagReason === ''), 'smoke_flag_unexpected');\npush(String(db.smoke_foreign_reason || '') === 'not_owner', 'smoke_flag_owner_check');\n\nconst spent = Number(db.spent_month_usd) || 0;\nconst cap = st.constants.monthly_budget_usd;\nconst stop = cap * st.constants.stop_ratio;\nif (spent >= cap) problems.push('budget_exhausted');\nelse if (spent >= stop) problems.push('budget_stop');\n\nreturn [{ json: {\n  ...st,\n  chat_id: admin.chat_id || null,\n  can_notify: Number(admin.admin_chats) === 1 && !!admin.chat_id,\n  spent_month_usd: spent,\n  db_problems: problems,\n} }];"
+      }
+    },
+    {
+      "id": "520ce067-d074-414a-96e2-f13f0df9ff05",
+      "name": "Run — DeepSeek Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const st = $json;\nreturn [{ json: { ...st, request_body: { model: 'deepseek-flash', messages: [{ role: 'user', content: 'ping' }], max_tokens: 5, temperature: 0, stream: false } } }];"
+      }
+    },
+    {
+      "id": "72682e37-c35a-4726-a9a3-28b8ca0b4ad0",
+      "name": "HTTP — DeepSeek Ping",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1480,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepseek.com/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "sendBody": true,
+        "options": {
+          "timeout": 30000
+        },
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request_body) }}",
+        "nodeCredentialType": "deepSeekApi"
+      },
+      "credentials": {
+        "deepSeekApi": {
+          "id": "xyaJwQg88odvtCfC",
+          "name": "DeepSeek account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ca86e29b-2e6a-4836-83f4-513eb4627733",
+      "name": "Run — Qwen Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const st = $('Run — Score').first().json;\nreturn [{ json: { ...st, request_body: { model: 'qwen-flash', enable_thinking: false, messages: [{ role: 'user', content: 'ping' }], max_tokens: 5, temperature: 0, stream: false } } }];"
+      }
+    },
+    {
+      "id": "3165f2b9-6158-4597-bb81-c0293f2a4658",
+      "name": "HTTP — Qwen Ping",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1960,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($('Run — Init').first().json.constants.critic_compat_base || '').replace(/\\/+$/, '') + '/chat/completions' }}",
+        "authentication": "genericCredentialType",
+        "sendBody": true,
+        "options": {
+          "timeout": 30000
+        },
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request_body) }}",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "y2pi5kX13sZRHJbM",
+          "name": "Qwen DashScope"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a3c35849-b5ae-410f-a7fd-695d3b4220a9",
+      "name": "Fin — Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const st = $('Run — Score').first().json;\nconst ds = $('HTTP — DeepSeek Ping').first().json || {};\nconst qw = $('HTTP — Qwen Ping').first().json || {};\nconst problems = Array.isArray(st.db_problems) ? st.db_problems.slice() : [];\nconst pingCost = (j) => {\n  const u = j.usage || {};\n  const p = Number(u.prompt_tokens) || 0;\n  const c = Number(u.completion_tokens) || 0;\n  return (p * 0.3 + c * 1.2) / 1e6; // conservative peak; pings are tiny\n};\nif (ds.error !== undefined || !Array.isArray(ds.choices)) problems.push('deepseek_ping');\nif (qw.error !== undefined || !Array.isArray(qw.choices)) problems.push('qwen_ping');\nif (!st.critic_compat_base) {\n  if (!problems.includes('qwen_ping')) problems.push('qwen_base_missing');\n}\nconst cost = Number((pingCost(ds) + pingCost(qw)).toFixed(6));\nconst unique = [...new Set(problems)];\nconst verdict = unique.length === 0 ? 'ok' : 'problems';\nconst checks_total = 10;\nconst checks_failed = unique.length;\nconst when = new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });\nconst label = verdict === 'ok'\n  ? `Проверки ${when} МСК: ${checks_total} из ${checks_total} ок`\n  : `Проверки ${when} МСК: ${checks_failed} проблем: ${unique.join(', ')}`;\nreturn [{ json: {\n  trigger: st.trigger,\n  verdict,\n  checks_total,\n  checks_failed,\n  problem_codes: unique,\n  cost_usd: cost,\n  can_notify: !!st.can_notify,\n  chat_id: st.can_notify ? st.chat_id : null,\n  text: label,\n  detail: { spent_month_usd: st.spent_month_usd, cost_usd: cost },\n} }];"
+      }
+    },
+    {
+      "id": "06665ffa-b22d-4e31-bfee-ac0eedf4c517",
+      "name": "DB — Save Run",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2440,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO psy.healthcheck_runs (\n  trigger, verdict, checks_total, checks_failed, problem_codes, cost_usd, detail, finished_at\n) VALUES (\n  $1, $2, $3::int, $4::int, string_to_array($5, ',')::text[], $6::numeric, $7::jsonb, now()\n) RETURNING id, verdict",
+        "options": {
+          "queryReplacement": "={{ [\n  $json.trigger || 'manual',\n  $json.verdict,\n  $json.checks_total,\n  $json.checks_failed,\n  ($json.problem_codes || []).join(','),\n  $json.cost_usd || 0,\n  JSON.stringify($json.detail || {})\n] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "506b5c68-d8f7-4fa1-bf84-5dc0775a5a44",
+      "name": "Run — After Save",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2680,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const r = $('Fin — Report').first().json;\nreturn [{ json: r }];"
+      }
+    },
+    {
+      "id": "a8ef6532-ee1e-4f46-b5b4-48d6314da9c9",
+      "name": "IF — Can Notify",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2920,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "01a2473e-b55a-477f-b722-f7249933dce5",
+              "leftValue": "={{ $json.can_notify === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "d003f2e7-4a0e-402f-a940-0e792adec338",
+      "name": "Out — Admin Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3160,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "xxaZ5HTQ7zihMvte",
+          "name": "TelegramStudy"
+        }
+      },
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        },
+        "replyMarkup": "none"
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "In — Manual": {
+      "main": [
+        [
+          {
+            "node": "Run — Init",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In — Schedule": {
+      "main": [
+        [
+          {
+            "node": "Run — Init",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Init": {
+      "main": [
+        [
+          {
+            "node": "Load — Admin Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load — Admin Chat": {
+      "main": [
+        [
+          {
+            "node": "Load — DB Integrity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load — DB Integrity": {
+      "main": [
+        [
+          {
+            "node": "Run — Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Score": {
+      "main": [
+        [
+          {
+            "node": "Run — DeepSeek Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — DeepSeek Body": {
+      "main": [
+        [
+          {
+            "node": "HTTP — DeepSeek Ping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — DeepSeek Ping": {
+      "main": [
+        [
+          {
+            "node": "Run — Qwen Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Qwen Body": {
+      "main": [
+        [
+          {
+            "node": "HTTP — Qwen Ping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Qwen Ping": {
+      "main": [
+        [
+          {
+            "node": "Fin — Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fin — Report": {
+      "main": [
+        [
+          {
+            "node": "DB — Save Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB — Save Run": {
+      "main": [
+        [
+          {
+            "node": "Run — After Save",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — After Save": {
+      "main": [
+        [
+          {
+            "node": "IF — Can Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Can Notify": {
+      "main": [
+        [
+          {
+            "node": "Out — Admin Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Moscow"
+  },
+  "active": false
+}

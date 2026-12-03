@@ -16,6 +16,9 @@ LIB = REPO / "n8n" / "lib"
 TG = {"telegramApi": {"id": "xxaZ5HTQ7zihMvte", "name": "TelegramStudy"}}
 DEEPSEEK = {"deepSeekApi": {"id": "xyaJwQg88odvtCfC", "name": "DeepSeek account"}}
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
+QWEN = {"httpHeaderAuth": {"id": "y2pi5kX13sZRHJbM", "name": "Qwen DashScope"}}
+# Compatible-mode path only. The workspace host comes from n8n env QWEN_COMPAT_BASE (Init constants), never from git.
+QWEN_CHAT_URL = "={{ ($('Run — Init').first().json.constants.critic_compat_base || '').replace(/\\/+$/, '') + '/chat/completions' }}"
 
 
 def _strip_comments(src: str) -> str:
@@ -142,6 +145,24 @@ def deepseek(name: str, x: int, y: int, *, timeout_ms: int = 180000) -> dict:
         auth="predefinedCredentialType",
         creds=DEEPSEEK,
         node_cred_type="deepSeekApi",
+        timeout_ms=timeout_ms,
+    )
+    node["onError"] = "continueRegularOutput"
+    return node
+
+
+def qwen(name: str, x: int, y: int, *, timeout_ms: int = 180000) -> dict:
+    """Qwen critic call: HTTP header cred «Qwen DashScope», URL from Init constants (env), never a host in git."""
+    node = http(
+        name,
+        method="POST",
+        url=QWEN_CHAT_URL,
+        x=x,
+        y=y,
+        body="={{ JSON.stringify($json.request_body) }}",
+        auth="genericCredentialType",
+        creds=QWEN,
+        generic_auth="httpHeaderAuth",
         timeout_ms=timeout_ms,
     )
     node["onError"] = "continueRegularOutput"

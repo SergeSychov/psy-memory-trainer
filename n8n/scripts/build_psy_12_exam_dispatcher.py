@@ -13,7 +13,7 @@ Flow: cheap SQL "is there work" -> GET /health (whisper busy flag) -> claim ONE 
         generate per question: retrieval (match_exam_chunks) -> DeepSeek flash (thinking off) ->
                  etalon + bullets + A-D block + explanations -> psy.exam_items; every call -> psy.llm_usage
                  (exam_set_id). Pre-flight cost gate: set cap and monthly stop (80% of $5).
-        review   expert check (prompt exam_review_v2, deepseek-flash, temperature 0): per question an MCQ
+        review   expert check (prompt exam_review_v2, qwen-flash, thinking off, soft flags only): per question an MCQ
                  call (key checked for polarity/terms, then solved) and an etalon call; block issues need a verified quote; verdicts are computed by code (lib exam_review.js),
                  fixes are re-validated, one repair attempt, manual_lock is never overwritten. Needs migration 0011.
                  Also runs for one question after a user complaint (payload.item_id, set already ready).
@@ -21,9 +21,10 @@ Flow: cheap SQL "is there work" -> GET /health (whisper busy flag) -> claim ONE 
       -> psy.outbox exam_ready / exam_failed -> Telegram (renderExamNotification from exam_intake.js).
 
 One job per tick: the schedule drives progress (parse -> embed -> generate = three ticks plus run time).
-Credentials (names only): psy Supabase (psy_n8n), psy Whisper token, TelegramStudy, DeepSeek account.
+Credentials (names only): psy Supabase (psy_n8n), psy Whisper token, TelegramStudy, DeepSeek account, Qwen DashScope.
 Env names read by the Code node (optional, no values in git): OLLAMA_BASE_URL
-(default http://ollama:11434), OLLAMA_EMBED_MODEL (default bge-m3, dim 1024).
+(default http://ollama:11434), OLLAMA_EMBED_MODEL (default bge-m3, dim 1024),
+QWEN_COMPAT_BASE (workspace OpenAI-compatible URL, never stored in git).
 The builder never calls any API.
 
 Usage:
@@ -41,6 +42,7 @@ from _exam_common import (
     LLM_CONSTANTS_JS,
     PARSE_DEEPSEEK_JS,
     deepseek,
+    qwen,
     embed_libs,
     harden,
     if_bool,
@@ -123,11 +125,11 @@ __LLM__
   strong_cosine: 0.55,
   strong_ts_rank: 0.05,
   prompt_versions: { generate: 'exam_gen_v3' },
-  // Review HTTP still uses DeepSeek until a separate deploy. For Qwen, set critic_provider to 'qwen'
-  // and QWEN_COMPAT_BASE in the n8n env (the workspace URL is never stored in this repo).
-  critic_provider: 'deepseek',
-  critic_model: '',
+  // Qwen critic: set QWEN_COMPAT_BASE on the n8n instance (the workspace URL is never stored in this repo).
+  critic_provider: 'qwen',
+  critic_model: 'qwen-flash',
   critic_compat_base: qwenBase,
+  critic_prices_usd_per_1m: { miss: 0.05, hit: 0.05, out: 0.40 },
   // Expert review (step `review`) spends from the SAME set_cap_usd as generate (no separate allowance):
   // generate leaves est_review_cost_per_question_usd per question unspent (peak prices, both review calls,
   // already padded), and the review gate checks everything spent on the set so far plus its padded estimate.
@@ -912,7 +914,10 @@ plan.forEach((q, idx) => {
     g.failed = true;
     return;
   }
-  const parsed = parseDeepSeek(j, C);
+  const parseC = (C.critic_provider === 'qwen')
+    ? { ...C, llm_model: C.critic_model || 'qwen-flash', prices_usd_per_1m: C.critic_prices_usd_per_1m || C.prices_usd_per_1m }
+    : C;
+  const parsed = parseDeepSeek(j, parseC);
   const u = parsed.usage;
   g.usage.push({
     model: u.model,
@@ -956,7 +961,7 @@ for (const g of byItem.values()) {
     review_status: r.review_status,
     gen_flags: parseJ(r.gen_flags) || [],
   };
-  const d = decideItem(item, g.parts, { locked: r.manual_lock === true, keep_status: r.review_status });
+  const d = decideItem(item, g.parts, { locked: r.manual_lock === true, keep_status: r.review_status, soft_only: true });
   const conf = Object.values(g.parts).some((p) => p.confidence === 'low') ? 'low' : 'high';
   const issues = (d.issues || []).map((i) => ({ code: i.code, severity: i.severity, part: i.part }));
   out.push({
@@ -1014,7 +1019,7 @@ const job = $('DB — Claim Job').first().json;
 const base = { job_id: job.job_id, exam_set_id: job.exam_set_id };
 const first = (items[0] && items[0].json) || {};
 if (first.gate_fail) {
-  // Gate failed before any call (nothing was spent): no point in retrying. Fail-closed: the questions stay hidden.
+  // Gate failed before any call (nothing was spent): no point in retrying. The set stays preparing (not ready).
   return [{ json: { ...base, ok: false, permanent: true, code: String(first.gate_fail), detail: 'projected_usd=' + (first.projected_usd == null ? '' : first.projected_usd) } }];
 }
 if (first.review_empty) {
@@ -1320,7 +1325,7 @@ def build() -> tuple[str, list, dict]:
             "**generate**: retrieval → DeepSeek flash (thinking off, tokens ≈ chars/2) → etalon, bullets, A–D; `llm_usage.exam_set_id`. "
             "Gate before any call: set cap $0.20, month stop 80% of $5. No chunks → `no_knowledge_base` (no invented course facts).\n"
             "**review** (migration 0011): MCQ check + etalon check (`exam_review_v2`, flash, temp 0; block issues need a verified quote), verdicts by code, "
-            "one repair, manual_lock kept; own gate (review cap $0.10 per set + month stop). Gate or budget failure = fail-closed (questions stay hidden, set fails, quota not charged).",
+            "one repair, manual_lock kept; own gate (review cap $0.10 per set + month stop). Gate or budget failure = set stays not ready (quota not charged). Soft flags never hide a question.",
             1720,
             -300,
             3600,
@@ -1535,7 +1540,7 @@ def build() -> tuple[str, list, dict]:
     )
     add(code("Run — Review Plan", REVIEW_PLAN_JS.replace("__LIBS__", review_libs), 2440, 1000))
     add(if_bool("IF — Review Has Requests", "={{ !!$json.kind }}", 2680, 1000))
-    add(deepseek("HTTP — DeepSeek Review", 2920, 940, timeout_ms=180000))
+    add(qwen("HTTP — Qwen Review", 2920, 940, timeout_ms=180000))
     add(
         code(
             "Run — Review Parse",
@@ -1549,9 +1554,9 @@ def build() -> tuple[str, list, dict]:
     link(conn, "Run — Switch Step", "DB — Review Load Items", 3)
     link(conn, "DB — Review Load Items", "Run — Review Plan")
     link(conn, "Run — Review Plan", "IF — Review Has Requests")
-    link(conn, "IF — Review Has Requests", "HTTP — DeepSeek Review", 0)
+    link(conn, "IF — Review Has Requests", "HTTP — Qwen Review", 0)
     link(conn, "IF — Review Has Requests", "Run — Review Finish", 1)  # gate_fail / nothing pending: nothing is called
-    link(conn, "HTTP — DeepSeek Review", "Run — Review Parse")
+    link(conn, "HTTP — Qwen Review", "Run — Review Parse")
     link(conn, "Run — Review Parse", "DB — Review Save")
     link(conn, "DB — Review Save", "Run — Review Finish")
 

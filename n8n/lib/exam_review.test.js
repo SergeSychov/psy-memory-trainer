@@ -33,6 +33,7 @@ const goodFix = {
 test('prompt is generic, v2: key check before solving, argue against the key, quotes required, JSON-only answer', () => {
   assert.equal(R.PROMPT_VERSION, 'exam_review_v2');
   assert.match(R.SYSTEM_MCQ, /own_choice/);
+  assert.match(R.SYSTEM_MCQ, /Если own_choice совпал с отмеченным ключом/);
   assert.match(R.SYSTEM_MCQ, /положительном или отрицательном|negative/);
   assert.match(R.SYSTEM_MCQ, /key_check/);
   assert.match(R.SYSTEM_MCQ, /matches_polarity/);
@@ -113,6 +114,17 @@ test('mcq parse: reviewer agrees with the key and nothing else is wrong -> ok', 
   assert.deepEqual(p.issues, []);
 });
 
+test('mcq parse: own_choice equals the key -> drop key_mismatch (even if key_is_wrong or issues list it)', () => {
+  const p = P('mcq', mcqJ({
+    own_choice: 'A',
+    key_check: { matches_polarity: true, terms_ok: true, counter_argument: 'довод', counter_quote: Q1, key_is_wrong: true },
+    issues: [{ code: 'key_mismatch', severity: 'block', quote: Q1, detail: 'модель сама себе противоречит' }],
+  }));
+  assert.ok(!p.issues.some((i) => i.code === 'key_mismatch'));
+  assert.equal(p.own_choice, 'A');
+  assert.equal(p.verdict, 'ok');
+});
+
 test('mcq parse v2: own choice differs from the key -> key_mismatch BLOCK only with a verified quote', () => {
   const withQuote = P('mcq', mcqJ({ own_choice: 'C', own_quote: Q1 }));
   assert.equal(withQuote.verdict, 'reject');
@@ -135,7 +147,7 @@ test('mcq parse v2: arguing against the key - polarity, terms, key_is_wrong need
   assert.ok(pol.issues.some((i) => i.code === 'polarity' && i.severity === 'block'));
   const terms = P('mcq', mcqJ(kc({ terms_ok: false })));
   assert.ok(terms.issues.some((i) => i.code === 'unsupported_pair' && i.severity === 'block'));
-  const wrong = P('mcq', mcqJ(kc({ key_is_wrong: true })));
+  const wrong = P('mcq', mcqJ({ ...kc({ key_is_wrong: true }), own_choice: 'C' }));
   assert.ok(wrong.issues.some((i) => i.code === 'key_mismatch' && i.severity === 'block'));
   assert.equal(wrong.verdict, 'reject');
   // the same claims without a verified quote do not block
@@ -245,12 +257,24 @@ test('decide: A-D rejected -> block dropped, etalon kept (own_words)', () => {
   assert.ok(!('etalon' in d.patch));
 });
 
-test('decide: etalon rejected -> needs_review (hidden), nothing is written', () => {
+test('decide: etalon rejected -> needs_review (visible soft flag), nothing is written', () => {
   const eta = P('etalon', etaJ({ covers_every_part: false, uncovered_part: 'Что такое Фоо', uncovered_fragment_quote: Q0 }));
   const d = R.decideItem(ITEM, { mcq: ok('mcq'), etalon: eta });
   assert.equal(d.status, 'needs_review');
   assert.equal(d.patch, null);
-  assert.ok(!R.VISIBLE_STATUSES.includes(d.status));
+  assert.ok(R.VISIBLE_STATUSES.includes(d.status));
+});
+
+test('decide: soft_only never patches; problems become a visible needs_review flag', () => {
+  const mcq = P('mcq', mcqJ({ own_choice: 'C', own_quote: Q1, fix: goodFix }));
+  const d = R.decideItem(ITEM, { mcq, etalon: ok('etalon') }, { soft_only: true });
+  assert.equal(d.status, 'needs_review');
+  assert.equal(d.patch, null);
+  assert.equal(d.applied, false);
+  assert.ok(R.VISIBLE_STATUSES.includes(d.status));
+  const fine = R.decideItem(ITEM, { mcq: ok('mcq'), etalon: ok('etalon') }, { soft_only: true });
+  assert.equal(fine.status, 'ok');
+  assert.equal(fine.patch, null);
 });
 
 test('decide: usable fixes are applied once and give status fixed', () => {
