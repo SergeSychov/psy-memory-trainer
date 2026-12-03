@@ -14,6 +14,8 @@ test('LIMITS has the agreed numbers and is frozen', () => {
   assert.equal(LIMITS.chat_file_max_bytes, 12 * 1024);
   assert.equal(LIMITS.link_max_bytes, 4 * 1024 * 1024 * 1024);
   assert.equal(LIMITS.text_min_chars, 2000);
+  assert.equal(LIMITS.exam_list_min_chars, 200);
+  assert.ok(LIMITS.exam_list_min_chars < LIMITS.text_min_chars);
   assert.equal(LIMITS.text_max_chars, 250000);
   assert.equal(LIMITS.doc_link_max_bytes, 40 * 1024 * 1024);
   assert.equal(LIMITS.doc_max_pages, 300);
@@ -357,6 +359,8 @@ test('checkLimits: too_large is reported before too_long when both exceed', () =
 });
 
 test('checkLimits: text 2000..250000 chars', () => {
+  assert.deepEqual(checkLimits({ kind: 'text', text_chars: 200 }), { ok: false, error: 'text_too_short' });
+  assert.deepEqual(checkLimits({ kind: 'text', text_chars: 400 }), { ok: false, error: 'text_too_short' });
   assert.deepEqual(checkLimits({ kind: 'text', text_chars: 1999 }), { ok: false, error: 'text_too_short' });
   assert.equal(checkLimits({ kind: 'text', text_chars: 2000 }).ok, true);
   assert.equal(checkLimits({ kind: 'text', text_chars: 250000 }).ok, true);

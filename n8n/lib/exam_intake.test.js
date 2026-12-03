@@ -283,8 +283,30 @@ test('fewer than 2 questions: hint, still await_list, no LLM call for short inpu
   const r = run(toAwaitList(), text('1. Что такое Фоо?'));
   assert.equal(r.session.step, 'await_list');
   assert.deepEqual(r.effects, []);
-  assert.equal(r.outgoing[0].text, T.needList);
+  assert.equal(r.outgoing[0].text, T.listTooShort);
+  assert.match(r.outgoing[0].text, new RegExp(String(LIMITS.exam_list_min_chars)));
   assert.equal(r.session.data.list == null, true);
+});
+
+test('a short but valid 2-question list is accepted (below the lecture 2000-char floor)', () => {
+  const short = '1) Что такое Фоо?\n2) Чем Бар отличается от Баз?';
+  assert.ok([...short].length < 200);
+  const r = run(toAwaitList(), text(short));
+  assert.equal(r.session.step, 'confirm_list');
+  assert.deepEqual(r.effects, []);
+  assert.equal(r.session.data.list.questions.length, 2);
+});
+
+test('a 300-char numbered list is accepted and does not use the lecture text floor', () => {
+  const q = 'Что такое Фоо и как это связано с Бар в контексте Баз?';
+  const body = `1. ${q}\n2. ${q}\n3. ${q}\n4. ${q}`;
+  const chars = [...body].length;
+  assert.ok(chars >= 200 && chars <= 400, chars);
+  assert.ok(chars < LIMITS.text_min_chars);
+  const r = run(toAwaitList(), text(body));
+  assert.equal(r.session.step, 'confirm_list');
+  assert.deepEqual(r.effects, []);
+  assert.equal(r.session.data.list.questions.length, 4);
 });
 
 test('chat file in await_list is refused (lecture style), session unchanged, no effects', () => {
@@ -390,7 +412,7 @@ test('list by link: text that has no list in it -> hint (short) after extract', 
   const extracting = onEffectResult(probing, { type: 'probe_source', ok: true, resolved_kind: 'text', size_bytes: 100 }, ctx()).session;
   const r = onEffectResult(extracting, { type: 'extract_text', ok: true, text: 'Всего одна строка.' }, ctx());
   assert.equal(r.session.step, 'await_list');
-  assert.equal(r.outgoing[0].text, T.listNotRecognized);
+  assert.equal(r.outgoing[0].text, T.listTooShort);
 });
 
 test('a message with a link AND a numbered list uses the list text', () => {

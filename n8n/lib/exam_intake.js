@@ -169,6 +169,7 @@ const T = Object.freeze({
   needList: `Не получилось найти список: нужно минимум ${MIN_QUESTIONS} пронумерованных вопроса («1. …», «2) …»). Пришлите список сообщением или публичной ссылкой на файл.`,
   listNotRecognized: `Не удалось разобрать список: нужно минимум ${MIN_QUESTIONS} вопроса. Пришлите их пронумерованным списком («1. …», «2. …») — каждый вопрос с новой строки.`,
   listTooLong: `Список слишком длинный: больше ${LIST_MAX_CHARS} символов. Пришлите только вопросы или разделите на части.`,
+  listTooShort: `Текста маловато для списка вопросов: нужно не меньше ${LIMITS.exam_list_min_chars} символов или хотя бы ${MIN_QUESTIONS} пронумерованных вопроса («1. …», «2. …»).`,
   tooMany: `В списке больше ${MAX_QUESTIONS} вопросов — это слишком много для одного набора. Разделите список на части.`,
   needSourceLink: 'Не вижу ссылки. Пришлите публичную ссылку на PDF, DOCX или текстовый файл либо нажмите «Без материалов».',
   sourceDup: 'Эта ссылка уже добавлена. Пришлите другую или нажмите «Готово».',
@@ -599,6 +600,8 @@ function afterParse(session, to, parsed, text, meta) {
     return result(next, [], [{ type: 'parse_list', text, source_kind: meta.source_kind }]);
   }
   if (parsed.ok) return confirmListResult(session, to, parsed, { ...meta, method: 'rules' });
+  const chars = codePointLength(String(text || '').trim());
+  if (chars < LIMITS.exam_list_min_chars) return listError(session, to, T.listTooShort);
   return listError(session, to, meta.source_kind === 'link' ? T.listNotRecognized : T.needList);
 }
 

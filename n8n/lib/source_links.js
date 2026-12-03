@@ -33,9 +33,12 @@ const LIMITS = Object.freeze({
   // documents (PDF / DOCX, step 2c): by link up to 40 MiB; chat files use chat_file_max_bytes when enabled
   doc_link_max_bytes: 40 * MiB,
   doc_max_pages: 300,
-  // text lecture
+  // text lecture (unchanged). Exam lists use exam_list_min_chars, not this floor.
   text_min_chars: 2000,
   text_max_chars: 250000,
+  // Exam question list (paste or extracted file). A valid 2-question list is
+  // accepted even if shorter; unstructured text below this goes back with a hint.
+  exam_list_min_chars: 200,
   // dialog
   session_ttl_min: 30,
   course_title_min: 2,
