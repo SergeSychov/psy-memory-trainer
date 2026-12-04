@@ -10,8 +10,8 @@ test('LIMITS has the agreed numbers and is frozen', () => {
   assert.equal(LIMITS.default_quota, 2);
   assert.equal(LIMITS.max_duration_sec, 7200);
   assert.equal(LIMITS.duration_tolerance_sec, 60);
-  assert.equal(LIMITS.chat_files_enabled, false);
-  assert.equal(LIMITS.chat_file_max_bytes, 12 * 1024);
+  assert.equal(LIMITS.chat_files_enabled, true);
+  assert.equal(LIMITS.chat_file_max_bytes, 20 * 1024 * 1024);
   assert.equal(LIMITS.link_max_bytes, 4 * 1024 * 1024 * 1024);
   assert.equal(LIMITS.text_min_chars, 2000);
   assert.equal(LIMITS.exam_list_min_chars, 200);

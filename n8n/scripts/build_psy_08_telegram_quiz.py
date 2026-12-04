@@ -39,7 +39,7 @@ LIB = REPO / "n8n" / "lib"
 
 TG = {"telegramApi": {"id": "xxaZ5HTQ7zihMvte", "name": "TelegramStudy"}}
 WF_NAME = "psy_08_telegram_quiz"
-WF_VER = "psy_08_telegram_quiz_v4"
+WF_VER = "psy_08_telegram_quiz_v5"
 SLUG = "psy_08_telegram_quiz"
 BOT_USERNAME = "natasha_study_bot"
 # psy_09_lecture_core id: `local` until the first import writes the real n8n id into the .id file.
@@ -49,8 +49,15 @@ PSY_11_SLUG = "psy_11_exam_core"
 # Training reducer (exam_session.js) wired into this adapter (scratch in exam_intake_sessions.data.train).
 EXAM_TRAINING_WIRED = True
 # Sync with LIMITS.chat_files_enabled / chat_file_max_bytes (source_links.js).
-CHAT_FILES_ENABLED = False  # off until separate Telegram egress (option A)
-TG_FILE_MAX_BYTES = 12 * 1024
+# Chat files go Telegram -> Cloudflare Worker -> whisper /inbox/upload (upload v1, option C):
+# n8n only sends the file_id to the Worker "push-file" path; it never downloads the bytes itself.
+CHAT_FILES_ENABLED = True
+TG_FILE_MAX_BYTES = 20 * 1024 * 1024
+# Bearer credential holding the shared push secret (created in n8n; the value is never in git).
+FILE_PUSH = {"httpBearerAuth": {"id": "2ArBaw9L70DvmPuJ", "name": "psy File Push Secret"}}
+# The real push URL (it contains the Worker path secret) is NOT in git: the committed JSON keeps this
+# placeholder and the private import step replaces it in the live workflow only.
+PUSH_URL_PLACEHOLDER = "https://push-url.invalid/__PUSH_FILE_URL__"
 
 
 def load_quiz_js() -> str:
@@ -842,7 +849,7 @@ if (ev && (intakeCmd || intakeBtn || intakeFlow)) {{
     if (mime.startsWith('audio/') || mime.startsWith('video/') || mediaExt.includes(ext)) return true;
     return false;
   }}
-  // Chat downloads gated by LIMITS.chat_files_enabled (false until Telegram egress option A).
+  // Chat files gated by LIMITS.chat_files_enabled; the Worker pushes them to whisper (option C).
   const chatFilesEnabled = {'true' if CHAT_FILES_ENABLED else 'false'};
   const canDownload = !!(chatFilesEnabled && f && ev.kind === 'file' && intakeOpen && intakeRow.intake_step === 'await_source' &&
     isAcceptedChatFile(f) &&
@@ -1212,27 +1219,9 @@ def read_psy_09_id() -> str:
     return id_path.read_text(encoding="utf-8").strip() if id_path.exists() else "local"
 
 
-def tg_get_file(name: str, x: int, y: int) -> dict:
-    """Telegram getFile with binary download (only when size <= chat_file_max_bytes)."""
-    return {
-        "id": nid(),
-        "name": name,
-        "type": "n8n-nodes-base.telegram",
-        "typeVersion": 1.2,
-        "position": [x, y],
-        "credentials": TG,
-        "parameters": {
-            "resource": "file",
-            "operation": "get",
-            "fileId": "={{ $('Run — Route').first().json.intake_file_id }}",
-            "download": True,
-        },
-        "onError": "continueRegularOutput",
-    }
-
-
-def http_upload_inbox(name: str, x: int, y: int) -> dict:
-    """POST raw binary (property `data` from getFile) to whisper /inbox/upload. Bearer by credential name only."""
+def http_push_file(name: str, x: int, y: int) -> dict:
+    """POST {file_id, inbox_name} to the Worker push-file path. The Worker downloads the file from
+    Telegram and streams it to whisper /inbox/upload. Bearer by credential name only; URL = placeholder."""
     return {
         "id": nid(),
         "name": name,
@@ -1241,15 +1230,42 @@ def http_upload_inbox(name: str, x: int, y: int) -> dict:
         "position": [x, y],
         "parameters": {
             "method": "POST",
-            "url": (
-                "=" + WHISPER_BASE + "/inbox/upload?path=inbox/"
-                "{{ $('Run — Route').first().json.intake_inbox_name }}"
-            ),
+            "url": PUSH_URL_PLACEHOLDER,
             "authentication": "genericCredentialType",
             "genericAuthType": "httpBearerAuth",
             "sendBody": True,
-            "contentType": "binaryData",
-            "inputDataFieldName": "data",
+            "contentType": "json",
+            "specifyBody": "json",
+            "jsonBody": (
+                "={{ JSON.stringify({ file_id: $('Run — Route').first().json.intake_file_id, "
+                "inbox_name: $('Run — Route').first().json.intake_inbox_name }) }}"
+            ),
+            "options": {"timeout": 120000},
+        },
+        "credentials": FILE_PUSH,
+        "onError": "continueRegularOutput",
+    }
+
+
+def http_extract_text(name: str, x: int, y: int) -> dict:
+    """.txt/.md from chat: after the push, read the text from inbox/ via whisper /source/extract-text."""
+    return {
+        "id": nid(),
+        "name": name,
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [x, y],
+        "parameters": {
+            "method": "POST",
+            "url": WHISPER_BASE + "/source/extract-text",
+            "authentication": "genericCredentialType",
+            "genericAuthType": "httpBearerAuth",
+            "sendBody": True,
+            "contentType": "json",
+            "specifyBody": "json",
+            "jsonBody": (
+                "={{ JSON.stringify({ path: 'inbox/' + $('Run — Route').first().json.intake_inbox_name }) }}"
+            ),
             "options": {"timeout": 120000},
         },
         "credentials": WHISPER,
@@ -1284,8 +1300,8 @@ return [{ json: { incoming_event: route.incoming_event, skip_exec: false } }];
 """.strip()
 
 INTAKE_DECODE_TEXT_JS = r"""
-// .txt/.md from chat: decode UTF-8 and turn the event into kind='text' so the core creates a `text` request.
-// Never send these files to extract/ffmpeg.
+// .txt/.md from chat: the Worker pushed the file to inbox/, whisper /source/extract-text returned the UTF-8 text.
+// Turn the event into kind='text' so the core creates a `text` request. Never send these files to extract/ffmpeg.
 const route = $('Run — Route').first().json;
 const ev = route.incoming_event;
 const failText = """ + json.dumps(INTAKE_TELEGRAM_FILE_FAIL, ensure_ascii=False) + r""";
@@ -1304,14 +1320,16 @@ function failOut() {
     },
   }];
 }
-let buf = null;
+let pushed = {};
 try {
-  buf = await this.helpers.getBinaryDataBuffer(0, 'data');
+  pushed = $('HTTP — Worker Push File').first().json || {};
 } catch (_e) {
-  buf = null;
+  pushed = {};
 }
-if (!buf || !buf.length) return failOut();
-let file_text = buf.toString('utf8');
+if (pushed.ok !== true || pushed.error) return failOut();
+const ext = $input.first().json || {};
+if (ext.error || typeof ext.text !== 'string' || !ext.text.length) return failOut();
+let file_text = ext.text;
 if (file_text.charCodeAt(0) === 0xfeff) file_text = file_text.slice(1);
 const textEvent = { ...ev, kind: 'text', text: file_text };
 delete textEvent.file;
@@ -1319,12 +1337,13 @@ return [{ json: { incoming_event: textEvent, file_text, skip_exec: false } }];
 """.strip()
 
 INTAKE_ATTACH_INBOX_JS = r"""
-// Result of /inbox/upload: success => pass the inbox path (always inbox/<safe name>) to psy_09.
-// getFile/upload failure: do NOT call psy_09 (no «Принимаю файл» / internal) — refuse with a clear text.
+// Result of the Worker push-file call ({ok, path, size_bytes}): success => pass the inbox path
+// (always inbox/<safe name>) to psy_09.
+// Push failure: do NOT call psy_09 (no «Принимаю файл» / internal) — refuse with a clear text.
 const route = $('Run — Route').first().json;
 const up = $input.first().json || {};
 const name = route.intake_inbox_name || '';
-const ok = !up.error && !!name && (up.size_bytes != null || !!up.path);
+const ok = up.ok === true && !up.error && !!name && Number(up.size_bytes) >= 1;
 const failText = """ + json.dumps(INTAKE_TELEGRAM_FILE_FAIL, ensure_ascii=False) + r""";
 if (!ok) {
   const ev = route.incoming_event || {};
@@ -3421,7 +3440,7 @@ RETURNING id, status;
     nodes.append(
         sticky(
             "NOTE — Lecture intake",
-            "## /new adapter\nRun — Route -> `lecture_intake` -> (optional getFile + whisper /inbox/upload) -> "
+            "## /new adapter\nRun — Route -> `lecture_intake` -> (optional Worker push-file; text files then whisper extract-text) -> "
             "Execute psy_09_lecture_core (wait) -> Render -> Out.\n"
             "psy_09 id from `psy_09_lecture_core.id` (`local` until first import).\n"
             "Media + PDF/DOCX: upload to inbox/ (core calls /source/extract-text). "
@@ -3465,7 +3484,7 @@ RETURNING id, status;
             op="equals",
         )
     )
-    nodes.append(tg_get_file("TG — Get File", 1520, y0))
+    nodes.append(http_push_file("HTTP — Worker Push File", 1520, y0))
     nodes.append(
         iff(
             "IF — Intake File Is Text",
@@ -3476,8 +3495,8 @@ RETURNING id, status;
             op="equals",
         )
     )
-    nodes.append(code("Run — Intake Decode Text", INTAKE_DECODE_TEXT_JS, 2000, y0 - 80))
-    nodes.append(http_upload_inbox("HTTP — Whisper Inbox Upload", 2000, y0 + 100))
+    nodes.append(code("Run — Intake Decode Text", INTAKE_DECODE_TEXT_JS, 2240, y0 - 80))
+    nodes.append(http_extract_text("HTTP — Whisper Extract Text", 2000, y0 - 80))
     nodes.append(code("Run — Intake Attach Inbox", INTAKE_ATTACH_INBOX_JS, 2240, y0 + 100))
     nodes.append(code("Run — Intake Direct", INTAKE_DIRECT_JS, 1520, y0 + 260))
     nodes.append(
@@ -3495,12 +3514,12 @@ RETURNING id, status;
     link(connections, "Run — Switch Action", "IF — Intake Has Callback", src_output=cases.index("lecture_intake"))
     link(connections, "IF — Intake Has Callback", "Ack — Intake", src_output=0)
     link(connections, "Run — Switch Action", "IF — Intake Needs Download", src_output=cases.index("lecture_intake"))
-    link(connections, "IF — Intake Needs Download", "TG — Get File", src_output=0)
+    link(connections, "IF — Intake Needs Download", "HTTP — Worker Push File", src_output=0)
     link(connections, "IF — Intake Needs Download", "Run — Intake Direct", src_output=1)
-    link(connections, "TG — Get File", "IF — Intake File Is Text")
-    link(connections, "IF — Intake File Is Text", "Run — Intake Decode Text", src_output=0)
-    link(connections, "IF — Intake File Is Text", "HTTP — Whisper Inbox Upload", src_output=1)
-    link(connections, "HTTP — Whisper Inbox Upload", "Run — Intake Attach Inbox")
+    link(connections, "HTTP — Worker Push File", "IF — Intake File Is Text")
+    link(connections, "IF — Intake File Is Text", "HTTP — Whisper Extract Text", src_output=0)
+    link(connections, "HTTP — Whisper Extract Text", "Run — Intake Decode Text")
+    link(connections, "IF — Intake File Is Text", "Run — Intake Attach Inbox", src_output=1)
     link(connections, "Run — Intake Decode Text", "IF — Intake Skip Core")
     link(connections, "Run — Intake Attach Inbox", "IF — Intake Skip Core")
     link(connections, "Run — Intake Direct", "IF — Intake Skip Core")

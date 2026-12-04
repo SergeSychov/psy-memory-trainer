@@ -25,10 +25,10 @@ const LIMITS = Object.freeze({
   // media
   max_duration_sec: 7200,
   duration_tolerance_sec: 60,
-  // Chat files via tg. Worker from VPS break ≥20 KiB; off until separate Telegram egress (option A).
-  chat_files_enabled: false,
-  // Kept for when chat_files_enabled is turned back on (≤15 KiB ok, ≥20 KiB ETIMEDOUT).
-  chat_file_max_bytes: 12 * KiB,
+  // Chat files via Telegram: the Cloudflare Worker downloads the file and pushes it to the server
+  // (upload v1, option C; n8n only sends the file_id). Bot API ceiling is 20 MiB.
+  chat_files_enabled: true,
+  chat_file_max_bytes: 20 * MiB,
   link_max_bytes: 4 * GiB,
   // documents (PDF / DOCX, step 2c): by link up to 40 MiB; chat files use chat_file_max_bytes when enabled
   doc_link_max_bytes: 40 * MiB,

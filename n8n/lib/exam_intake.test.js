@@ -97,8 +97,8 @@ function toConfirmPrepare(c) {
 
 // ------------------------------------------------------------ contract
 
-test('chat files stay disabled and the prefix is exam:', () => {
-  assert.equal(LIMITS.chat_files_enabled, false);
+test('exam stays text/link only (chat files are on for /new but never here) and the prefix is exam:', () => {
+  assert.equal(LIMITS.chat_files_enabled, true);
   assert.equal(PREFIX, 'exam:');
   assert.deepEqual([...STEPS], ['pick_course', 'await_list', 'confirm_list', 'await_sources', 'confirm_prepare']);
   for (const id of [BTN.OK, BTN.CANCEL, BTN.SKIP_SRC, BTN.GO, BTN.NEW, BTN.course(3), BTN.page(8), BTN.train(1)]) {

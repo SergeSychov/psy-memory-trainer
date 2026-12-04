@@ -104,7 +104,7 @@ JSON-экспорт и `.id` файлы. Деплой: `python3 n8n/scripts/pull
 | | |
 |---|---|
 | Триггер | `In — Telegram` (`message` + `callback_query`), credential **TelegramStudy** (`@natasha_study_bot`) |
-| Credentials | `TelegramStudy`, `psy Supabase (psy_n8n)`, `psy Whisper token` (только загрузка файла из чата в `/inbox/upload`) |
+| Credentials | `TelegramStudy`, `psy Supabase (psy_n8n)`, `psy Whisper token` (чтение `.txt`/`.md` из `inbox/` через `/source/extract-text`), `psy File Push Secret` (файл из чата: Worker скачивает его у Telegram и сам кладёт в `inbox/`, см. `docs/upload_v1_stage2.md`) |
 | Логика | `n8n/lib/quiz_session.js` (встраивается при `build_psy_08_telegram_quiz.py`); без LLM. Диалог `/new` — в `psy_09` (адаптер здесь) |
 | Доступ | `/start` создаёт `users` + `workspaces`; курсы — свои (`workspace`) или `course_members`; приглашение `?start=<код>` |
 | Команды | `/start`, `/help`, `/quiz`, `/stop`, **`/new`**, **`/exam`** (+ `/cancel`, `/status` — только для диалога загрузки/экзамена); владельцу: `/invite`, `/invites`. Слэш-команды работают как раньше |

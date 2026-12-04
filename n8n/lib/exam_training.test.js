@@ -371,9 +371,9 @@ test('renderOutgoing escapes HTML, splitText, keyboard variants', () => {
   assert.ok(rendered[0].keyboard.inline_keyboard);
 });
 
-test('chat files stay disabled; help/welcome mention exam without slash lists', () => {
-  assert.equal(CHAT_FILES_ENABLED, false);
-  assert.equal(LIMITS.chat_files_enabled, false);
+test('chat files are on for /new, exam still refuses them; help/welcome mention exam without slash lists', () => {
+  assert.equal(CHAT_FILES_ENABLED, true);
+  assert.equal(LIMITS.chat_files_enabled, true);
   assert.match(T.T_MONTHLY.chatFileRefuse, /не принимаю/);
   const help = helpText({ ownsCourses: true });
   assert.match(help, /Экзамен/);

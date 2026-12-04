@@ -433,20 +433,20 @@ test('welcome/help have no slash-command list; mention buttons instead', () => {
   }
 });
 
-test('helpText mentions PDF/DOCX for lecture add (Disk link or message text; chat files off)', () => {
+test('helpText mentions PDF/DOCX for lecture add (chat file up to 20 MB or Disk link)', () => {
   const { CHAT_FILE_MAX_BYTES, CHAT_FILES_ENABLED } = require('./quiz_session');
   const { LIMITS } = require('./source_links');
   assert.equal(CHAT_FILE_MAX_BYTES, LIMITS.chat_file_max_bytes);
-  assert.equal(CHAT_FILES_ENABLED, false);
-  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.equal(CHAT_FILES_ENABLED, true);
+  assert.equal(LIMITS.chat_files_enabled, true);
   for (const ownsCourses of [false, true]) {
     const h = helpText({ ownsCourses });
     const lines = h.split('\n').filter((l) => /PDF/.test(l));
     assert.equal(lines.length, 1);
     assert.match(lines[0], /DOCX/);
     assert.doesNotMatch(lines[0], /небольшим файлом|\d+\s*КБ/);
+    assert.match(lines[0], /файлом \(до 20 МБ\)/);
     assert.match(lines[0], /ссылкой на Диск/);
-    assert.match(lines[0], /текстом сообщением/);
     assert.match(lines[0], /скан/);
     assert.match(lines[0], /Добавить лекцию/);
     assert.ok(h.length < 4096);
@@ -456,14 +456,14 @@ test('helpText mentions PDF/DOCX for lecture add (Disk link or message text; cha
   assert.doesNotMatch(welcomeText({ isNew: true }), /PDF/);
 });
 
-test('help mentions exam list as text/public link; chat files off; welcome stays short', () => {
+test('help mentions exam list as text/public link; exam takes no chat files; welcome stays short', () => {
   for (const ownsCourses of [false, true]) {
     const h = helpText({ ownsCourses });
     assert.match(h, /Экзамен/);
     assert.match(h, /текстом сообщения или публичной ссылкой/);
     assert.match(h, /файлы из чата пока не принима/);
     assert.equal(h.split('\n').filter((l) => /PDF/.test(l)).length, 1);
-    assert.match(h, /ссылкой на Диск или текстом сообщением/);
+    assert.match(h, /файлом \(до 20 МБ\) или ссылкой на Диск/);
     assert.ok(h.length < 4096);
   }
   for (const w of [

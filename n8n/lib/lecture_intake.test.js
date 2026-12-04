@@ -51,9 +51,14 @@ function ctx(extra) {
   return { now: NOW, courses: COURSES, quota_remaining: 2, active_request: null, ...extra };
 }
 
-/** Override LIMITS.chat_files_enabled for upload-path tests (default is off). */
+/** Chat files are on by default now; kept explicit for the upload-path tests. */
 function ctxFiles(extra) {
   return ctx({ chat_files_enabled: true, ...extra });
+}
+
+/** Context with chat files switched off (the old behaviour; still supported by the reducer). */
+function ctxNoFiles(extra) {
+  return ctx({ chat_files_enabled: false, ...extra });
 }
 
 function runFiles(session, event, c) {
@@ -189,9 +194,11 @@ test('pick existing course -> await_source with the source prompt', () => {
   assert.equal(r.session.step, 'await_source');
   assert.equal(r.session.data.course_id, COURSES[1].id);
   assert.match(r.outgoing[0].text, /Курс Б/);
-  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.equal(LIMITS.chat_files_enabled, true);
   assert.doesNotMatch(r.outgoing[0].text, /небольшим файлом|\d+\s*КБ/);
   assert.match(r.outgoing[0].text, /ссылкой/);
+  assert.match(r.outgoing[0].text, /файл[а-я]* из чата \(до 20 МБ\)/);
+  assert.match(r.outgoing[0].text, /голосов/);
   assert.match(r.outgoing[0].text, /сообщением/);
   assert.match(r.outgoing[0].text, /2000/);
   assert.equal(r.outgoing[0].expect, 'link');
@@ -389,8 +396,7 @@ test('probe file name containing a link is sanitised in the card', () => {
 
 // ----------------------------------------------------------- files
 
-test('chat files disabled: any chat media refused, no upload effect, await_source kept', () => {
-  assert.equal(LIMITS.chat_files_enabled, false);
+test('chat files switched off in ctx: any chat media refused, no upload effect, await_source kept', () => {
   for (const f of [
     { kind: 'document', name: 'lec.pdf', mime: 'application/pdf', size_bytes: 1000 },
     { kind: 'audio', name: 'lec.mp3', mime: 'audio/mpeg', size_bytes: 1000 },
@@ -398,7 +404,7 @@ test('chat files disabled: any chat media refused, no upload effect, await_sourc
     { kind: 'audio', name: 'voice.ogg', mime: 'audio/ogg', size_bytes: 500 }, // Telegram voice → audio in Normalize
     { kind: 'document', name: 'old.doc', mime: 'application/msword', size_bytes: 1000 },
   ]) {
-    const r = run(toAwaitSource(), file(f));
+    const r = run(toAwaitSource(), file(f), ctxNoFiles());
     assert.deepEqual(r.effects, [], f.name);
     assert.equal(r.outgoing[0].text, T.chatFilesDisabled, f.name);
     assert.match(r.outgoing[0].text, /Файлы через чат пока не принимаю/);
@@ -410,8 +416,8 @@ test('chat files disabled: any chat media refused, no upload effect, await_sourc
   }
 });
 
-test('chat files disabled: link after file refuse still probes', () => {
-  let r = run(toAwaitSource(), file({ kind: 'document', name: 'a.pdf', mime: 'application/pdf', size_bytes: 2000 }));
+test('chat files switched off in ctx: link after file refuse still probes', () => {
+  let r = run(toAwaitSource(), file({ kind: 'document', name: 'a.pdf', mime: 'application/pdf', size_bytes: 2000 }), ctxNoFiles());
   assert.equal(r.outgoing[0].text, T.chatFilesDisabled);
   assert.equal(r.session.step, 'await_source');
   r = run(r.session, text('https://yadi.sk/i/AbCdEf123_-x'));
@@ -782,19 +788,21 @@ test('error texts: meaning of each code (spec table)', () => {
   assert.match(ERROR_TEXTS.text_too_short, /2000/);
 });
 
-test('hints mention PDF/DOCX (links + message text; no chat-file KB while disabled)', () => {
-  assert.equal(LIMITS.chat_files_enabled, false);
+test('hints mention PDF/DOCX (links, chat files up to 20 MB, message text)', () => {
+  assert.equal(LIMITS.chat_files_enabled, true);
   const prompt = allText(run(run(null, cmd('new')).session, btn('new:course:0')));
   assert.match(prompt, /PDF/);
   assert.match(prompt, /DOCX/);
   assert.match(prompt, /скан/);
   assert.match(prompt, /книг/);
   assert.doesNotMatch(prompt, /небольшим файлом|\d+\s*КБ/);
+  assert.match(prompt, /до 20 МБ/);
   assert.match(prompt, /ссылкой/);
   assert.match(prompt, /сообщением/);
   assert.match(prompt, /250000/);
   const refused = allText(run(toAwaitSource(), file({ kind: 'document', name: 'a.doc', size_bytes: 10 })));
-  assert.equal(refused, T.chatFilesDisabled);
+  assert.match(refused, /\.doc/);
+  assert.doesNotMatch(refused, /\d+\s*КБ/);
   const need = allText(run(toAwaitSource(), text('просто привет')));
   assert.match(need, /ссылк/);
   assert.doesNotMatch(need, /\d+\s*КБ/);
@@ -1254,7 +1262,8 @@ test('error texts mention concrete limits from LIMITS', () => {
   assert.match(ERROR_TEXTS.too_long, /2 часа/);
   assert.match(ERROR_TEXTS.too_large, /4 ГБ/);
   assert.match(ERROR_TEXTS.too_large, /40 МБ/);
-  assert.equal(LIMITS.chat_files_enabled, false);
+  assert.equal(LIMITS.chat_files_enabled, true);
+  assert.match(ERROR_TEXTS.too_large, /из чата — до 20 МБ/);
   assert.doesNotMatch(ERROR_TEXTS.too_large, /\d+\s*КБ/);
   assert.ok(!/\d+\s*КБ|\d+\s*МБ/.test(T.fileTooBig));
   assert.match(T.chatFilesDisabled, /Файлы через чат пока не принимаю/);
