@@ -1023,3 +1023,46 @@ def test_existing_routes_still_registered():
         "/source/extract-text",
         "/inbox/upload",
     } <= paths
+
+
+# --- /inbox/upload: отдельный токен для внешнего загрузчика -------------------------
+
+EXT = "e" * 24  # >= 16 символов; тестовое значение, не секрет
+
+
+def test_upload_external_token_only_for_upload(client, data_dir, monkeypatch):
+    monkeypatch.setattr(sources, "reject_unsafe_container", lambda *_a, **_k: None)
+    monkeypatch.setenv("INBOX_UPLOAD_TOKEN", EXT)
+    ext = {"Authorization": f"Bearer {EXT}"}
+    assert client.post("/inbox/upload?path=inbox/x1.bin", content=b"x").status_code == 401
+    assert client.post("/inbox/upload?path=inbox/x1.bin", content=b"x", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert client.post("/inbox/upload?path=inbox/x1.bin", content=b"x", headers=ext).status_code == 200
+    # внутренний токен по-прежнему работает на upload
+    assert client.post("/inbox/upload?path=inbox/x2.bin", content=b"x", headers=AUTH).status_code == 200
+    # внешний токен не открывает другие ручки
+    probe = {"kind": "direct_url", "url": "http://example.invalid/a.mp3"}
+    assert client.post("/source/probe", json=probe, headers=ext).status_code == 401
+    assert client.post("/extract-audio", json={"input_path": "inbox/m.wav"}, headers=ext).status_code == 401
+    assert client.post("/transcribe", json={"audio_path": "inbox/m.wav"}, headers=ext).status_code == 401
+
+
+def test_upload_external_token_too_short_is_disabled(client, data_dir, monkeypatch):
+    monkeypatch.setattr(sources, "reject_unsafe_container", lambda *_a, **_k: None)
+    monkeypatch.setenv("INBOX_UPLOAD_TOKEN", "short")
+    headers = {"Authorization": "Bearer short"}
+    assert client.post("/inbox/upload?path=inbox/s.bin", content=b"x", headers=headers).status_code == 401
+
+
+def test_upload_external_token_has_own_limit(client, data_dir, monkeypatch):
+    monkeypatch.setattr(sources, "reject_unsafe_container", lambda *_a, **_k: None)
+    monkeypatch.setenv("INBOX_UPLOAD_TOKEN", EXT)
+    monkeypatch.setenv("INBOX_UPLOAD_MAX_BYTES", "5000")
+    monkeypatch.setenv("INBOX_UPLOAD_EXTERNAL_MAX_BYTES", "1000")
+    ext = {"Authorization": f"Bearer {EXT}"}
+    assert client.post("/inbox/upload?path=inbox/l1.bin", content=b"x" * 1001, headers=ext).status_code == 413
+    assert client.post("/inbox/upload?path=inbox/l2.bin", content=b"x" * 1000, headers=ext).status_code == 200
+    assert client.post("/inbox/upload?path=inbox/l3.bin", content=b"x" * 3000, headers=AUTH).status_code == 200
+
+
+def test_upload_external_default_limit_is_20_mb(data_dir):
+    assert app_module.load_settings().inbox_upload_external_max_bytes == 20 * 1024 * 1024

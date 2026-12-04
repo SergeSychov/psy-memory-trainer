@@ -193,6 +193,8 @@ Self-hosted распознавание. Платного API речи нет. В
 
 Сырое тело запроса (не JSON, не multipart) → файл `inbox/<имя>`. Для файлов из чата, которые n8n уже скачал через Bot API. Токен `WHISPER_TOKEN` **обязателен**. Лимит `INBOX_UPLOAD_MAX_BYTES` (25 МБ): по `Content-Length` и по фактическому объёму (`413 too_large`), тело пишется потоком в `.part`. Имя — один сегмент `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`, без `.part`, существующий файл перезаписывается; иное → `400`. Пустое тело → `400`. После записи — та же проверка `format_name` ffprobe, что у fetch. Замок не занимает.
 
+Внешний загрузчик (Cloudflare Worker) ходит сюда по публичному HTTPS отдельным токеном `INBOX_UPLOAD_TOKEN` (не короче 16 символов; пусто или короче — выключен). Он принимается **только** на `/inbox/upload`, остальные ручки его не знают, а лимит для него `INBOX_UPLOAD_EXTERNAL_MAX_BYTES` (20 МБ). Внутренний `WHISPER_TOKEN` на этой ручке работает как раньше. Наружу обратным прокси открыт только путь `/inbox/upload`.
+
 Выход: `{"path": "/data/inbox/<имя>", "size_bytes": 12345}`.
 
 ### Коды ошибок источников
@@ -271,6 +273,8 @@ Self-hosted распознавание. Платного API речи нет. В
 | `SOURCE_EXTRACT_MAX_SEC` | `120` | Таймаут `pdftotext` |
 | `SOURCE_EXTRACT_MAX_CONCURRENT` | `2` | Параллельные `/source/extract-text` |
 | `INBOX_UPLOAD_MAX_BYTES` | `26214400` (25 МБ) | Потолок тела `/inbox/upload` |
+| `INBOX_UPLOAD_TOKEN` | пусто | Отдельный токен только для `/inbox/upload` (≥ 16 символов) для внешнего загрузчика |
+| `INBOX_UPLOAD_EXTERNAL_MAX_BYTES` | `20971520` (20 МБ) | Потолок тела для `INBOX_UPLOAD_TOKEN` |
 | `SOURCE_YANDEX_API_BASE` | `https://cloud-api.yandex.net` | Меняется только в тестах |
 | `SOURCE_GDRIVE_BASE` | `https://drive.google.com` | Меняется только в тестах |
 

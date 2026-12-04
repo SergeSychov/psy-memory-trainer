@@ -23,6 +23,7 @@ os.environ.setdefault("MKL_ENABLE_INSTRUCTIONS", "AVX512")
 import ctypes
 import gc
 import hashlib
+import hmac
 import json
 import logging
 import mimetypes
@@ -130,6 +131,7 @@ class Settings(BaseModel):
     source_fetch_max_sec: int = 3300
     source_min_bytes_per_min: int = 64 * 1024
     inbox_upload_max_bytes: int = 25 * 1024 * 1024
+    inbox_upload_external_max_bytes: int = 20 * 1024 * 1024
     source_yandex_api_base: str = "https://cloud-api.yandex.net"
     source_gdrive_base: str = "https://drive.google.com"
     source_gdocs_base: str = "https://docs.google.com"
@@ -277,6 +279,9 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         source_fetch_max_sec=max(1, _env_int("SOURCE_FETCH_MAX_SEC", 3300, env)),
         source_min_bytes_per_min=max(1, _env_int("SOURCE_MIN_BYTES_PER_MIN", 64 * 1024, env)),
         inbox_upload_max_bytes=max(1, _env_int("INBOX_UPLOAD_MAX_BYTES", 25 * 1024 * 1024, env)),
+        inbox_upload_external_max_bytes=max(
+            1, _env_int("INBOX_UPLOAD_EXTERNAL_MAX_BYTES", 20 * 1024 * 1024, env)
+        ),
         source_yandex_api_base=_env("SOURCE_YANDEX_API_BASE", "https://cloud-api.yandex.net", env).rstrip("/"),
         source_gdrive_base=_env("SOURCE_GDRIVE_BASE", "https://drive.google.com", env).rstrip("/"),
         source_gdocs_base=_env("SOURCE_GDOCS_BASE", "https://docs.google.com", env).rstrip("/"),
@@ -461,6 +466,39 @@ def require_token_strict(
     if not expected:
         raise HTTPException(401, "unauthorized")
     if authorization == f"Bearer {expected}" or x_whisper_token == expected:
+        return
+    raise HTTPException(401, "unauthorized")
+
+
+INBOX_UPLOAD_TOKEN_MIN_LEN = 16
+
+
+def require_inbox_upload_token(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_whisper_token: str | None = Header(default=None),
+) -> None:
+    """Только для /inbox/upload: внутренний WHISPER_TOKEN (n8n) ИЛИ отдельный INBOX_UPLOAD_TOKEN.
+
+    INBOX_UPLOAD_TOKEN выдаётся только внешнему загрузчику (Worker), годится только на этой
+    ручке и работает с меньшим лимитом (INBOX_UPLOAD_EXTERNAL_MAX_BYTES, 20 МБ). Короче 16
+    символов или пустой — отключён. Остальные ручки его не принимают.
+    """
+    request.state.upload_scope = "internal"
+    presented = [
+        v
+        for v in (
+            authorization[len("Bearer ") :] if authorization and authorization.startswith("Bearer ") else None,
+            x_whisper_token,
+        )
+        if v
+    ]
+    internal = os.environ.get("WHISPER_TOKEN", "").strip()
+    if internal and any(hmac.compare_digest(v, internal) for v in presented):
+        return
+    external = os.environ.get("INBOX_UPLOAD_TOKEN", "").strip()
+    if len(external) >= INBOX_UPLOAD_TOKEN_MIN_LEN and any(hmac.compare_digest(v, external) for v in presented):
+        request.state.upload_scope = "external"
         return
     raise HTTPException(401, "unauthorized")
 
@@ -1370,14 +1408,16 @@ def source_fetch_route(body: SourceFetchRequest) -> dict[str, object]:
         end_job()
 
 
-@app.post("/inbox/upload", dependencies=[Depends(require_token_strict)])
+@app.post("/inbox/upload", dependencies=[Depends(require_inbox_upload_token)])
 async def inbox_upload_route(
     request: Request, path: str = Query(min_length=1, max_length=4096)
 ) -> dict[str, object]:
-    """Сырое тело в inbox/<имя>. Лимит INBOX_UPLOAD_MAX_BYTES (25 МБ), стрим на диск."""
+    """Сырое тело в inbox/<имя>. Лимит INBOX_UPLOAD_MAX_BYTES (25 МБ; 20 МБ для INBOX_UPLOAD_TOKEN), стрим на диск."""
     settings = load_settings()
     dst = resolve_inbox_path(path, settings.data_dir, flat=True)
     limit = settings.inbox_upload_max_bytes
+    if getattr(request.state, "upload_scope", "internal") == "external":
+        limit = min(limit, settings.inbox_upload_external_max_bytes)
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > limit:
         raise HTTPException(413, "too_large")
