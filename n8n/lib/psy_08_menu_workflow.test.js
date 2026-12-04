@@ -29,7 +29,7 @@ function nodeByName(wf, name) {
   return n;
 }
 
-test('psy_08 local export: reply panel on plain outs and welcome, menu inline on help', () => {
+test('psy_08 local export: reply panel on plain outs, welcome and idle help (no duplicate inline menu)', () => {
   const wf = loadWf();
   const idleLabels = ['Квиз', 'Экзамен', 'Добавить лекцию', 'Справка'];
 
@@ -50,6 +50,7 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
     'Out — Train Plain Main',
     'Out — Intake Plain Main',
     'Out — Summary',
+    'Out — help',
   ]) {
     const n = nodeByName(wf, name);
     assert.equal(n.parameters.replyMarkup, 'replyKeyboard', name);
@@ -80,18 +81,20 @@ test('psy_08 local export: reply panel on plain outs and welcome, menu inline on
     assert.equal(n.parameters.replyMarkup, 'none', name);
   }
 
-  for (const name of ['Out — help']) {
-    const n = nodeByName(wf, name);
-    assert.equal(n.parameters.replyMarkup, 'inlineKeyboard', name);
+  // The 4-button main menu lives only on the persistent reply keyboard.
+  // An inline copy under help / «Не понял» would duplicate the bottom bar.
+  for (const n of wf.nodes || []) {
+    const ik = n.parameters && n.parameters.inlineKeyboard;
+    if (!ik) continue;
     const cbs = [];
-    for (const row of n.parameters.inlineKeyboard.rows || []) {
+    for (const row of ik.rows || []) {
       for (const b of (row.row && row.row.buttons) || []) {
-        cbs.push(b.additionalFields.callback_data);
-        assert.ok(Buffer.byteLength(b.additionalFields.callback_data, 'utf8') <= 64);
+        const cb = b.additionalFields && b.additionalFields.callback_data;
+        if (cb) cbs.push(cb);
       }
     }
-    assert.deepEqual(cbs, ['menu:quiz', 'menu:exam', 'menu:new', 'menu:help'], name);
-    assert.ok(!cbs.includes('menu:stop'), name);
+    assert.ok(!cbs.includes('menu:quiz'), n.name);
+    assert.ok(!cbs.includes('menu:new'), n.name);
   }
 
   // Inline quiz outs must not also carry replyKeyboard.

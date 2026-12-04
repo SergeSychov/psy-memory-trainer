@@ -2289,18 +2289,20 @@ LEFT JOIN LATERAL (
     nodes.append(switch_action(1080, 300, cases))
 
     # Shared simple replies. Telegram allows one reply_markup per message:
-    # welcome (/start, new user) carries the sticky idle reply panel itself (no filler message);
-    # idle help carries the menu:* inline buttons (no Stop). busy uses the mode panel (session is open);
-    # stop_idle uses the idle panel. menu:* callbacks also need answerCallbackQuery.
+    # welcome, idle help and the «Не понял» fallback (also action=help) carry the sticky idle
+    # reply panel themselves — no menu:* inline keyboard, it would duplicate the bottom bar.
+    # busy uses the mode panel (session is open); stop_idle uses the idle panel.
+    # menu:* callbacks also need answerCallbackQuery.
     y_simple = 0
     for i, action in enumerate(["welcome", "help", "busy", "stop_idle"]):
         if action == "help":
-            send = tg_send_menu_inline(
+            send = tg_send(
                 "Out — help",
                 1520,
                 y_simple + i * 120,
                 text="={{ $json.out_text }}",
                 chat_id="={{ $json.chat_id }}",
+                panel="main",
             )
             nodes.append(
                 iff(
