@@ -1450,6 +1450,13 @@ DETAIL_REQUEUE_SQL = """WITH rem AS (
         ELSE now()
       END,
       error = NULL,
+      -- a pregen batch that produced at least one ready explanation is progress, not a failed attempt: reset attempts,
+      -- otherwise the claim (attempts < 3) stops the set after 3 batches. A batch with 0 ready keeps counting (bounded).
+      attempts = CASE
+        WHEN $3::boolean AND (SELECT n FROM rem) > 0
+             AND COALESCE(NULLIF(($2::text)::jsonb #>> '{detail,ready}', '')::int, 0) > 0 THEN 0
+        ELSE j.attempts
+      END,
       payload = COALESCE(payload, '{}'::jsonb) || ($2::text)::jsonb,
       started_at = CASE
         WHEN $3::boolean AND (SELECT n FROM rem) > 0 THEN NULL

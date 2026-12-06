@@ -213,3 +213,12 @@ test('embedded lib bundles load at runtime (every require() is embedded in the s
   }
   assert.deepEqual(bad, []);
 });
+
+test('detail pregen requeue resets attempts only after a productive batch', () => {
+  const wf = JSON.parse(fs.readFileSync(WF, 'utf8'));
+  const n = wf.nodes.find((x) => x.name === 'DB — Detail Job Done');
+  const sql = n.parameters.query;
+  assert.match(sql, /attempts = CASE/);
+  assert.match(sql, /\{detail,ready\}/);
+  assert.match(sql, /ELSE j\.attempts/);
+});
