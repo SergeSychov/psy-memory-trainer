@@ -25,6 +25,8 @@ const REQUIRED_FUNCTIONS = [
   'enqueue_exam_detail_item',
   'exam_detail_click_limit',
   'exam_detail_click_quota',
+  'exam_detail_pending_stale_interval',
+  'fail_exam_detail_pending',
 ];
 const STATUSES = ['none', 'pending', 'ready', 'failed', 'skipped_budget'];
 const DROPPABLE_CONSTRAINTS = [
@@ -113,14 +115,31 @@ function analyze(sql) {
   const enq = functionBody(code, 'enqueue_exam_detail');
   if (!/status\s*=\s*'ready'/i.test(enq)) v.push('enqueue_exam_detail requires ready set');
   if (!/on\s+conflict/i.test(enq)) v.push('enqueue_exam_detail must be idempotent');
+  if (!/do\s+update/i.test(enq) || !/status\s+in\s*\(\s*'done'\s*,\s*'failed'\s*\)/i.test(enq)) {
+    v.push('enqueue_exam_detail must revive done/failed jobs on conflict');
+  }
+  if (!/attempts\s*=\s*0/i.test(enq)) v.push('enqueue_exam_detail revive must reset attempts');
   const item = functionBody(code, 'enqueue_exam_detail_item');
   if (!/not_owner/.test(item) || !/limit/.test(item)) v.push('enqueue_exam_detail_item: owner check and monthly limit required');
   if (!/already_pending/.test(item)) v.push('enqueue_exam_detail_item must be idempotent on pending');
+  if (!/do\s+update/i.test(item) || !/status\s+in\s*\(\s*'done'\s*,\s*'failed'\s*\)/i.test(item)) {
+    v.push('enqueue_exam_detail_item must revive done/failed jobs on conflict');
+  }
+  if (!/exam_detail_pending_stale_interval\s*\(/i.test(item)) {
+    v.push('enqueue_exam_detail_item must treat stale pending via exam_detail_pending_stale_interval');
+  }
+  if (!/enqueue_failed/.test(item)) v.push('enqueue_exam_detail_item must rollback with enqueue_failed');
   if (!/europe\/moscow/i.test(functionBody(code, 'exam_detail_click_quota'))
       && !/europe\/moscow/i.test(item)) {
     v.push('detail click quota counts a Moscow calendar month');
   }
   if (!/100/.test(functionBody(code, 'exam_detail_click_limit'))) v.push('click limit must be 100 per month');
+  const stale = functionBody(code, 'exam_detail_pending_stale_interval');
+  if (!/30\s+minutes/i.test(stale)) v.push('stale pending threshold must be 30 minutes');
+  const failPend = functionBody(code, 'fail_exam_detail_pending');
+  if (!/detail_status\s*=\s*'failed'/i.test(failPend)) v.push('fail_exam_detail_pending must set detail_status=failed');
+  if (!/detail_status\s*=\s*'pending'/i.test(failPend)) v.push('fail_exam_detail_pending must only touch pending items');
+  if (!/item_id/i.test(failPend)) v.push('fail_exam_detail_pending must scope by payload.item_id or whole set');
 
   if (/https?:\/\//i.test(sql)) v.push('links are forbidden');
   return v;

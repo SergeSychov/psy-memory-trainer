@@ -115,6 +115,9 @@ test('psy_12 review: claim, has-work, enqueue and fail-sets know the review step
   const fail = node('DB — Fail Sets').parameters.query;
   assert.match(fail, /j\.step = 'review' AND \(j\.payload ->> 'item_id'\) IS NULL/);
   assert.match(fail, /j\.status IN \('queued', 'running'\)/);
+  // terminal detail fail: pending items -> failed (set stays ready); same helper on expire
+  assert.match(node('DB — Job Fail').parameters.query, /psy\.fail_exam_detail_pending/);
+  assert.match(node('DB — Expire Stale Jobs').parameters.query, /psy\.fail_exam_detail_pending/);
 });
 
 test('psy_12 review: load SQL takes pending items (set job) or one item (complaint job), stored fragments first', () => {

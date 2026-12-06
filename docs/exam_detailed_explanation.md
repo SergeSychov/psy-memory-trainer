@@ -30,9 +30,12 @@ finalize_exam_set (ready)
 клик «Подробнее»
   → enqueue_exam_detail_item(user, item)
        ready → сразу отдать текст из psy_08
-       pending → «Уже готовлю…»
-       none → pending + job detail (notify) → psy_12 → outbox exam_detail
+       свежий pending (< 30 мин) → «Уже готовлю…» (без новой задачи)
+       none / failed / stale pending → pending + поставить/оживить job detail (notify)
+         → psy_12 → outbox exam_detail
 ```
+
+Идемпотентность очереди: ключи `exam_detail:<set>` и `exam_detail_item:<item>` уникальны. При `done`/`failed` повторная постановка **оживляет** ту же строку (`queued`, `attempts=0`); при `queued`/`running` — no-op. Если оживить не удалось — статус вопроса откатывается (`enqueue_failed`), клик не «сгорает» зря. Окончательный провал задачи detail (attempts исчерпаны / expire): `fail_exam_detail_pending` переводит её pending-вопросы в `failed` (набор остаётся `ready`; у review при провале падает весь набор — здесь иначе).
 
 Подробности **не** хранятся в state сессии — адаптер грузит по `item_id`.
 
@@ -44,7 +47,9 @@ finalize_exam_set (ready)
 - `exam_jobs.step` + `detail`.
 - `outbox.kind` + `exam_detail`.
 - `exam_detail_usage` + лимит кликов 100/мес (Москва).
-- `enqueue_exam_detail(set)`, `enqueue_exam_detail_item(user, item)`.
+- `exam_detail_pending_stale_interval()` — 30 минут.
+- `enqueue_exam_detail(set)`, `enqueue_exam_detail_item(user, item)` — с оживлением done/failed.
+- `fail_exam_detail_pending(job_id)` — pending → failed при терминальном fail задачи (psy_12: Job Fail / Expire Stale Jobs).
 
 SQL-тест: `tests/sql/step3_detail.sql`. Статика: `n8n/lib/migration_0013.test.js`.
 

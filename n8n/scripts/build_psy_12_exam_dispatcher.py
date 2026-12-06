@@ -1466,24 +1466,37 @@ RETURNING id, status"""
 JOB_DONE_PARAMS = "={{ [ $json.job_id, JSON.stringify($json.payload || {}) ] }}"
 
 # error holds a machine code (matches exam_sets.error_code format); the readable detail goes to payload.
-JOB_FAIL_SQL = """UPDATE psy.exam_jobs j
-SET status = CASE WHEN $3::boolean OR j.attempts >= 3 THEN 'failed' ELSE 'queued' END,
-    attempts = CASE WHEN $3::boolean THEN 3 ELSE j.attempts END,
-    error = CASE WHEN $2::text ~ '^[a-z][a-z0-9_]{1,39}$' THEN $2::text ELSE 'pipeline_failed' END,
-    finished_at = CASE WHEN $3::boolean OR j.attempts >= 3 THEN now() ELSE NULL END,
-    started_at = CASE WHEN $3::boolean OR j.attempts >= 3 THEN j.started_at ELSE NULL END,
-    payload = COALESCE(j.payload, '{}'::jsonb)
-      || jsonb_build_object('last_error', left(regexp_replace(COALESCE($4::text, ''), 'https?://[^[:space:]]+', '[url]', 'gi'), 300))
-WHERE j.id = $1::uuid AND j.status = 'running'
-RETURNING j.id, j.status, j.attempts"""
+# Final failed detail job: pending items of that job -> failed (psy.fail_exam_detail_pending; set stays ready).
+JOB_FAIL_SQL = """WITH u AS (
+  UPDATE psy.exam_jobs j
+  SET status = CASE WHEN $3::boolean OR j.attempts >= 3 THEN 'failed' ELSE 'queued' END,
+      attempts = CASE WHEN $3::boolean THEN 3 ELSE j.attempts END,
+      error = CASE WHEN $2::text ~ '^[a-z][a-z0-9_]{1,39}$' THEN $2::text ELSE 'pipeline_failed' END,
+      finished_at = CASE WHEN $3::boolean OR j.attempts >= 3 THEN now() ELSE NULL END,
+      started_at = CASE WHEN $3::boolean OR j.attempts >= 3 THEN j.started_at ELSE NULL END,
+      payload = COALESCE(j.payload, '{}'::jsonb)
+        || jsonb_build_object('last_error', left(regexp_replace(COALESCE($4::text, ''), 'https?://[^[:space:]]+', '[url]', 'gi'), 300))
+  WHERE j.id = $1::uuid AND j.status = 'running'
+  RETURNING j.id, j.status, j.attempts, j.step
+), f AS (
+  SELECT psy.fail_exam_detail_pending(u.id) AS n
+  FROM u
+  WHERE u.status = 'failed' AND u.step = 'detail'
+)
+SELECT u.id, u.status, u.attempts FROM u"""
 JOB_FAIL_PARAMS = "={{ [ $json.job_id, String($json.code || 'pipeline_failed'), !!$json.permanent, String($json.detail || '') ] }}"
 
 # A job stuck in `running` with all attempts used (crashed execution) must not hold a set forever.
+# Detail: also clear pending items via fail_exam_detail_pending (same as Job Fail terminal path).
 EXPIRE_JOBS_SQL = """WITH u AS (
   UPDATE psy.exam_jobs j
   SET status = 'failed', error = 'job_timeout', finished_at = now()
   WHERE j.status = 'running' AND j.attempts >= 3 AND j.started_at < now() - interval '90 minutes'
-  RETURNING j.id
+  RETURNING j.id, j.step
+), f AS (
+  SELECT psy.fail_exam_detail_pending(u.id) AS n
+  FROM u
+  WHERE u.step = 'detail'
 )
 SELECT count(*)::int AS expired FROM u"""
 
