@@ -28,7 +28,9 @@ def _strip_comments(src: str) -> str:
     return src
 
 
-def embed_libs(files: tuple[str, ...], expose: dict[str, tuple[str, ...]] | None = None) -> str:
+def embed_libs(
+    files: tuple[str, ...], expose: dict[str, tuple[str, ...]] | None = None, *, with_header: bool = True
+) -> str:
     """Embed n8n/lib files into one Code-node script scope (n8n Code cannot require() project files).
 
     psy_09 simply strips require/exports because its three libs share no names. The exam libs do
@@ -36,7 +38,9 @@ def embed_libs(files: tuple[str, ...], expose: dict[str, tuple[str, ...]] | None
     is wrapped in its own function scope with a tiny local `require`; `expose` then pulls the wanted
     names into the Code node's top level. Files must be listed in dependency order.
     """
-    parts = [
+    # with_header=False: second bundle in the same Code node (the header must be declared once,
+    # a repeated `const __mods` is a SyntaxError that kills the whole node)
+    parts = [] if not with_header else [
         "const __mods = {};",
         "const __req = (p) => {\n"
         "  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n"

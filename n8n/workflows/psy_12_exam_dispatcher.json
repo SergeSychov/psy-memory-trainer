@@ -2,7 +2,7 @@
   "name": "psy_12_exam_dispatcher",
   "nodes": [
     {
-      "id": "da876cbe-84e2-4d80-9530-10bb54539db0",
+      "id": "7c1e386d-00e4-45b9-a2ea-c694d68e8140",
       "name": "NOTE — In",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -18,7 +18,7 @@
       }
     },
     {
-      "id": "3d0d23d3-8aba-45de-81c4-fcdaddd49348",
+      "id": "2b129fd1-1aea-4f54-bb61-21234f3e7a42",
       "name": "NOTE — Claim",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -34,7 +34,7 @@
       }
     },
     {
-      "id": "ecf11496-2456-45f9-a2f6-07ea6c5b8c6d",
+      "id": "a9dca216-22ec-42c6-82a5-78f72e1e5e1c",
       "name": "NOTE — Steps",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -50,7 +50,7 @@
       }
     },
     {
-      "id": "39b5f889-fa0c-4a4f-8bf0-9e36c263e9e9",
+      "id": "27aa3341-6a8f-4518-a544-76e5f8dc2056",
       "name": "NOTE — Finalize / Outbox",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -66,7 +66,7 @@
       }
     },
     {
-      "id": "99a2c772-756a-4dad-9e75-8885e2db375b",
+      "id": "484a1c4e-0642-46f2-999a-eb6138f9ae4f",
       "name": "In — Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -86,7 +86,7 @@
       }
     },
     {
-      "id": "ec9eacdb-471b-4f59-9d89-fb8d92fca438",
+      "id": "cb6fffb7-a582-423c-8251-e6c647c22512",
       "name": "Run — Init",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -99,7 +99,7 @@
       }
     },
     {
-      "id": "4ce93de2-e7a4-437a-aab7-08d46adbe7c8",
+      "id": "aeee88a2-e7c9-4e2a-9405-e86d59d07f7b",
       "name": "DB — Has Exam Work",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -122,7 +122,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "86057348-d4f5-47f5-8a22-162e804c875c",
+      "id": "c1a3cd7e-6852-4161-9a6f-4a39189e1270",
       "name": "IF — Has Work",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -139,7 +139,7 @@
           },
           "conditions": [
             {
-              "id": "3efbe5dd-131a-4c87-9886-5544bc0f5710",
+              "id": "ee0588c0-b1dc-40a0-88ce-7c993d4fecc9",
               "leftValue": "={{ $json.has_work === true || $json.has_work === 'true' }}",
               "rightValue": "",
               "operator": {
@@ -154,7 +154,7 @@
       }
     },
     {
-      "id": "de25bd80-8a2d-4072-a96c-5e9a97784d29",
+      "id": "f0fbfb7c-a80c-4602-a858-63723ef57201",
       "name": "HTTP — Whisper Health",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -175,7 +175,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "9b9a35e5-b9d3-4e60-966b-2b713fcb17fe",
+      "id": "caae7d74-9993-438a-890a-b90fe174ddd2",
       "name": "Run — Health Flags",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -188,7 +188,7 @@
       }
     },
     {
-      "id": "55f9befb-d9b2-407f-bab7-b83d0d3a2407",
+      "id": "3e58dd45-a5a6-46b5-82ec-0841652e1219",
       "name": "DB — Claim Job",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -213,7 +213,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "d81f650a-f13d-495a-a890-e1105967ecc6",
+      "id": "5e75c65f-02d5-44c4-8003-c6690470dca5",
       "name": "IF — Has Job",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -230,7 +230,7 @@
           },
           "conditions": [
             {
-              "id": "f442f5c5-a7df-4c2c-b7a8-2c949d9e088c",
+              "id": "9ecbbee1-1288-49d5-8f35-20c6a1b0925f",
               "leftValue": "={{ !!$json.job_id }}",
               "rightValue": "",
               "operator": {
@@ -245,7 +245,7 @@
       }
     },
     {
-      "id": "25a60e75-15ba-4cf9-be91-8e6dbef8fa86",
+      "id": "cd598ba2-d9e6-4ff2-b079-aa15a9c152f6",
       "name": "Run — Switch Step",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -265,7 +265,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "1110b75e-14d5-4c39-9186-4ea80a144d7d",
+                    "id": "f64417c7-fb1d-4df4-aadf-3c0d3157018d",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "parse",
                     "operator": {
@@ -288,7 +288,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "08527bdf-1c93-457a-bd14-40eb32f6ee11",
+                    "id": "f9d5d21b-0510-4e97-bb63-81291cd4f354",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "embed",
                     "operator": {
@@ -311,7 +311,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "620a2bf9-0cf2-4da2-b3f8-91d5cdf3ea19",
+                    "id": "a403ca39-4d3f-4a1c-b5fd-cb394c49bb42",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "generate",
                     "operator": {
@@ -334,7 +334,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "a8e4daf3-c4de-4778-968a-3977cb5b2bda",
+                    "id": "cc48e04a-390b-48d0-9162-3a0eaa6dbaab",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "review",
                     "operator": {
@@ -357,7 +357,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7bbfd9b1-5f9b-4bae-ac4a-7a0840217cfe",
+                    "id": "a98d2fe5-0056-45ef-9fb2-30a6cb2baad1",
                     "leftValue": "={{ $json.step }}",
                     "rightValue": "detail",
                     "operator": {
@@ -379,7 +379,7 @@
       }
     },
     {
-      "id": "1ac21e22-ad67-4014-bd48-e4b26736888b",
+      "id": "d14a361b-2f69-4512-8801-82e12b566043",
       "name": "DB — Parse Seed Sources",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -404,7 +404,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7be1da85-c40d-4f09-9d84-f14311102752",
+      "id": "534312a6-10e2-46de-8f27-8fb6a0e140b6",
       "name": "DB — Parse Load Sources",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -429,7 +429,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "765450b0-d4a9-4fe5-9253-fd01d8a7eb8e",
+      "id": "24b2f7a0-a3fe-4295-af1e-aadf01b553bf",
       "name": "Run — Parse Split",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -442,7 +442,7 @@
       }
     },
     {
-      "id": "e8c89799-0b5e-4ba5-92d8-ffce9506ff19",
+      "id": "364e111e-a19c-44a5-91b6-93f275b158d1",
       "name": "IF — Parse Needs Fetch",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -459,7 +459,7 @@
           },
           "conditions": [
             {
-              "id": "afd7435a-b600-4207-8b96-7c8bbc53b5b4",
+              "id": "76591e9b-9953-4fed-821b-f8ac7d8e34ca",
               "leftValue": "={{ $json.no_fetch === false }}",
               "rightValue": "",
               "operator": {
@@ -474,7 +474,7 @@
       }
     },
     {
-      "id": "33ffc169-b57f-4ac8-953f-2b79fb3d52ba",
+      "id": "f889c5b2-26e8-4926-b0c3-d7997ed839b3",
       "name": "HTTP — Extract Extra Text",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -504,7 +504,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "977018f5-0abf-4157-80cb-688eebb35693",
+      "id": "fc8fd567-acbf-41ed-9c30-dd2d3c67d250",
       "name": "Run — Loop Extra Files",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -518,7 +518,7 @@
       }
     },
     {
-      "id": "37965c15-5c6b-4edf-9481-8d9f0d3026a5",
+      "id": "a6d1a59d-0682-46e6-9ae1-0f4c21b2f027",
       "name": "Run — Parse Chunk",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -531,7 +531,7 @@
       }
     },
     {
-      "id": "7e91a9d0-5509-4121-9441-38be3c255e9a",
+      "id": "62545d97-6a00-4abe-9b9e-9582bde09dab",
       "name": "DB — Insert Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -556,7 +556,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "5a3cf808-a80f-4170-8db8-ab144e723a47",
+      "id": "fb799206-f3d2-47fb-8d7a-f8ff5e42ce57",
       "name": "Run — Parse Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -569,7 +569,7 @@
       }
     },
     {
-      "id": "0b0d2c7c-82f9-48ff-bf7b-0f0a1eb5c995",
+      "id": "253e4e88-1455-4d3f-afac-01b5d598171d",
       "name": "DB — Embed Load Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -594,7 +594,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "1333d868-343f-4119-838d-292216118e43",
+      "id": "250cbe11-6a50-4d9c-b78c-4dad16e2fb25",
       "name": "Run — Embed Prepare",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -607,7 +607,7 @@
       }
     },
     {
-      "id": "f66981f5-da7a-488b-a717-7b52096adfd4",
+      "id": "7c142d87-fcc1-4359-8cd1-329fa893ef01",
       "name": "IF — Embed Can Call",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -624,7 +624,7 @@
           },
           "conditions": [
             {
-              "id": "ea10410b-a822-4eec-896d-20841de16620",
+              "id": "211ae1d2-1f78-4856-91db-65c07f8db84a",
               "leftValue": "={{ $json.embed_skip === false }}",
               "rightValue": "",
               "operator": {
@@ -639,7 +639,7 @@
       }
     },
     {
-      "id": "cdd995d1-87cc-4c10-921a-479948e21bc2",
+      "id": "1758a0e5-1568-4600-be38-18bcd6713d57",
       "name": "HTTP — Ollama Embeddings",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -662,7 +662,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "9f97e143-0bde-4d5d-a185-5956a19a408a",
+      "id": "c31aab5b-7d23-482a-ae79-7564d33803e8",
       "name": "Run — Loop Chunk Embeddings",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -676,7 +676,7 @@
       }
     },
     {
-      "id": "86d9cb52-1e53-4784-b966-d69d48dfedd4",
+      "id": "0087bae6-fc2b-4d3d-a2e5-4794cd5617cb",
       "name": "Run — Embed Collect",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -689,7 +689,7 @@
       }
     },
     {
-      "id": "23883408-8aaf-453c-8513-046bffd0b64d",
+      "id": "27dadbc3-595d-4a7d-a265-9e3b6956bfa3",
       "name": "DB — Save Embeddings",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -714,7 +714,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "bd9c7363-4d78-4d04-a5c0-c8ca2f2511b4",
+      "id": "c7c76558-b050-4723-b722-6d939221a4e2",
       "name": "Run — Embed Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -727,7 +727,7 @@
       }
     },
     {
-      "id": "30f7e1f2-4d1c-4aa5-9266-6f85d74ae212",
+      "id": "a93ffd93-3ccb-4947-a044-650061bbfa22",
       "name": "DB — Gen Load Items",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -752,7 +752,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "abddd767-594e-4d8a-9d68-6a8e87f4add0",
+      "id": "5c9c78df-648d-438e-be67-dd2e48ac2632",
       "name": "Run — Gen Plan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -765,7 +765,7 @@
       }
     },
     {
-      "id": "3e377a06-701f-4f64-a61b-c49f56fc83e6",
+      "id": "5c2a42d9-ec66-476d-a926-9cfbcdb94610",
       "name": "IF — Gen Has Items",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -782,7 +782,7 @@
           },
           "conditions": [
             {
-              "id": "3f534558-d5c3-4c21-990e-aaefb3f9a070",
+              "id": "e2c8cdb1-9a88-4192-9c0c-78120e84a106",
               "leftValue": "={{ !!$json.item_id }}",
               "rightValue": "",
               "operator": {
@@ -797,7 +797,7 @@
       }
     },
     {
-      "id": "bed2f4ce-fabe-4c95-8670-11ed48f98726",
+      "id": "eb77fa07-cb59-4db6-8809-ada2b1e20025",
       "name": "IF — Gen Use Embed",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -814,7 +814,7 @@
           },
           "conditions": [
             {
-              "id": "ee15c685-7fb9-48f5-ba71-6adf05caea2e",
+              "id": "315a1787-e78d-4f54-a851-1ed948881e5d",
               "leftValue": "={{ $json.use_embed === true }}",
               "rightValue": "",
               "operator": {
@@ -829,7 +829,7 @@
       }
     },
     {
-      "id": "dfa3ed0f-ff9f-47ca-9b8c-3dcdbbeaf37b",
+      "id": "045dcc10-7df7-4df3-b2fe-7953ba9940bd",
       "name": "HTTP — Ollama Query Embedding",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -852,7 +852,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "3e0b0369-1dec-42f5-8a91-eee13d7eae53",
+      "id": "31a0a6e7-1d85-488f-bb6f-8d644f28d10b",
       "name": "Run — Loop Query Embeddings",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -866,7 +866,7 @@
       }
     },
     {
-      "id": "63b26f7a-1566-482c-b46c-89eaa4ba8ea7",
+      "id": "d19007c2-8816-456b-ada1-98401355581c",
       "name": "Run — Gen Attach Embedding",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -879,7 +879,7 @@
       }
     },
     {
-      "id": "a0ada171-3b2d-45e0-84a5-7d99ac60eb8d",
+      "id": "2ed7ae6f-c4be-4b17-ae39-6a18e8a78cfb",
       "name": "DB — Gen Match Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -904,7 +904,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "b6d214bf-36d5-4f10-8e9a-4d2b17f34397",
+      "id": "940de4f2-7c0c-43a0-9aec-ff0845e1487a",
       "name": "Run — Gen Build Request",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -917,7 +917,7 @@
       }
     },
     {
-      "id": "e54a5424-04d6-494e-ade7-a1a0ed53f3d2",
+      "id": "52834976-cf69-45a1-bd4d-9aab426addc6",
       "name": "IF — Gen Gate OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -934,7 +934,7 @@
           },
           "conditions": [
             {
-              "id": "fe68fd59-1829-41b4-9410-98c951cff912",
+              "id": "20ef12d2-8139-4a57-8acf-6b7b143ac2a0",
               "leftValue": "={{ !$json.gate_fail }}",
               "rightValue": "",
               "operator": {
@@ -949,7 +949,7 @@
       }
     },
     {
-      "id": "2fa2d730-625d-43e5-a35c-0d60a251622f",
+      "id": "2038f0f9-bd4a-4e4c-aa7c-61a7b1b2e9a9",
       "name": "HTTP — DeepSeek Generate",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -979,7 +979,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "ee2ad316-4f41-44b2-9bf3-96cd3513fee1",
+      "id": "65938876-dfd9-4a5a-909f-1e6f18d262b1",
       "name": "Run — Gen Parse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -992,7 +992,7 @@
       }
     },
     {
-      "id": "8b8fe2d0-0496-4ded-a735-ec50b54b66c9",
+      "id": "8466d063-f26a-4205-a161-f9d64898cb93",
       "name": "DB — Gen Save Item",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1017,7 +1017,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "fb6614b5-7660-458f-bc8a-031d86e8c4f7",
+      "id": "f39bde03-d466-49c7-a966-35c63ad7d41c",
       "name": "Run — Gen Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1030,7 +1030,7 @@
       }
     },
     {
-      "id": "17fd5b0a-6788-49fd-af3f-a571aa4e8406",
+      "id": "ad441e38-9aef-4c38-a3c4-cd2596c28a1e",
       "name": "DB — Review Load Items",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1055,7 +1055,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "b7024822-1483-48fb-8d18-57a2756aba9b",
+      "id": "c2a3c29e-d724-4d8b-9719-a44a89e022e1",
       "name": "Run — Review Plan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1068,7 +1068,7 @@
       }
     },
     {
-      "id": "24bf4ff2-c341-480f-85d4-565ef982c508",
+      "id": "e852969d-e285-45f0-a70b-d3337818f332",
       "name": "IF — Review Has Requests",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1085,7 +1085,7 @@
           },
           "conditions": [
             {
-              "id": "7d1c571b-71de-4627-977c-068cb1c91de7",
+              "id": "701f9315-6b3c-4a1e-a2af-9d6f1a5aba21",
               "leftValue": "={{ !!$json.kind }}",
               "rightValue": "",
               "operator": {
@@ -1100,7 +1100,7 @@
       }
     },
     {
-      "id": "a9df2101-a347-4213-aeb4-fdb8ec09f14a",
+      "id": "cbb6f1f7-f638-4e9d-975a-8c7329487a9d",
       "name": "HTTP — Qwen Review",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1130,7 +1130,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "03ede196-cc22-4ba2-8b3e-e031de36847e",
+      "id": "406e6132-47f9-4c35-93c3-5a3af2930ada",
       "name": "Run — Review Parse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1143,7 +1143,7 @@
       }
     },
     {
-      "id": "8ed4b55b-5bd5-4312-958a-1a7d485efdc9",
+      "id": "50f7c8b1-bfad-4028-a250-c4c5eb815a18",
       "name": "DB — Review Save",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1168,7 +1168,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "6da1bbf3-4c95-40ff-a492-9ed24787cd90",
+      "id": "dc53df16-9546-4708-8f60-a5c9a1282690",
       "name": "Run — Review Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1181,7 +1181,7 @@
       }
     },
     {
-      "id": "5b4c7cad-bb52-4eee-896e-17c3de8c998b",
+      "id": "644855e1-658a-4cbb-907f-7a4ab7396ecf",
       "name": "DB — Detail Load Items",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1206,7 +1206,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "71e88ac7-c4b9-413c-82b0-bfba1b7afbdb",
+      "id": "881c5069-55ee-466e-bd95-ebeacb76d1e7",
       "name": "Run — Detail Plan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1215,11 +1215,11 @@
         1280
       ],
       "parameters": {
-        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst job = $('DB — Claim Job').first().json;\nconst notify = !!(job.payload && (job.payload.notify === true || job.payload.item_id));\nconst all = items.map((i) => i.json).filter((r) => r && r.item_id);\nconst batch = Math.max(1, Number(C.detail_batch) || 5);\nconst rows = all.slice(0, batch);\nif (!rows.length) return [{ json: { detail_empty: true, notify: false } }];\nconst __mods = {};\n\nconst __req = (p) => {\n  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n  if (!__mods[k]) throw new Error('embed: missing module ' + k);\n  return __mods[k];\n};\n\n// ---- exam_retrieval.js (embedded from n8n/lib) ----\n__mods['exam_retrieval'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst RETRIEVAL = Object.freeze({\n  top_k: 6, // fragments given to the generator and the reviewer\n  pool: 12, // candidates asked from match_exam_chunks (max 20 there), re-ranked here\n  min_chunk_chars: 200, // shorter chunks are merged at chunking time and ignored at query time\n  term_boost: 0.04, // max score bonus (cosine scale 0..1) for a chunk that contains all named terms\n  max_terms: 6,\n});\n\nconst STOP = new Set((\n  'какой какая какое какие каких какого какому каким какими какую такое такой такая такие этого этой этом этих ' +\n  'чтобы чего чему чем сколько когда почему зачем которые которая который которое которых которого ' +\n  'верно верное верный неверно утверждение утверждения вариант варианты ответ ответы вопрос ' +\n  'относятся относится называется называют понимают понимается выделяют выделяет описывают описывает ' +\n  'основные основной основная основное главные главное такое также помимо между через после перед ' +\n  'является являются может могут нужно можно должен должна должны будет иметь имеют ' +\n  'расскажите опишите назовите перечислите дайте приведите объясните раскройте сравните ' +\n  'особенности характеристика характеристики понятие понятия определение определения кратко подробно'\n).split(/\\s+/));\n\nfunction norm(s) {\n  return String(s == null ? '' : s)\n    .toLowerCase()\n    .replace(/ё/g, 'е')\n    .replace(/[^a-zа-я0-9]+/g, ' ')\n    .trim();\n}\n\nfunction stemOf(w) {\n  const keep = w.length >= 10 ? 7 : w.length >= 8 ? 6 : w.length >= 6 ? 5 : 4;\n  return w.slice(0, keep);\n}\n\nfunction namedTerms(question, opts) {\n  const o = { ...RETRIEVAL, ...(opts || {}) };\n  const seen = new Set();\n  const words = [];\n  for (const w of norm(question).split(' ')) {\n    if (w.length < 5 || STOP.has(w) || /^\\d+$/.test(w)) continue;\n    const stem = stemOf(w);\n    if (seen.has(stem)) continue;\n    seen.add(stem);\n    words.push({ word: w, stem });\n  }\n  return words\n    .map((t, i) => ({ t, i }))\n    .sort((a, b) => b.t.word.length - a.t.word.length || a.i - b.i)\n    .slice(0, o.max_terms)\n    .sort((a, b) => a.i - b.i)\n    .map((x) => x.t);\n}\n\nfunction buildQuery(question, terms) {\n  const q = String(question == null ? '' : question).replace(/\\s+/g, ' ').trim();\n  const t = (terms || []).map((x) => x.word).join(' ');\n  return (t ? `${q} ${t}` : q).slice(0, 2000);\n}\n\nfunction rankChunks(cands, terms, opts) {\n  const o = { ...RETRIEVAL, ...(opts || {}) };\n  const all = (Array.isArray(cands) ? cands : []).filter((c) => c && typeof c.text === 'string' && c.text.trim());\n  const usable = all.filter((c) => c.text.trim().length >= o.min_chunk_chars);\n  const pool = usable.length ? usable : all.slice(0, o.top_k);\n  const ts = (terms || []).filter((t) => t && t.stem);\n  const n = pool.length;\n  const normed = pool.map((c) => norm(c.text));\n  const weight = ts.map((t) => {\n    const df = normed.filter((h) => h.includes(t.stem)).length;\n    return Math.max(0, Math.log((n + 1) / (df + 1)));\n  });\n  const total = weight.reduce((a, b) => a + b, 0);\n  const scored = pool.map((c, i) => {\n    let got = 0;\n    let matched = 0;\n    ts.forEach((t, j) => {\n      if (normed[i].includes(t.stem)) {\n        got += weight[j];\n        matched += 1;\n      }\n    });\n    const bonus = total > 0 ? o.term_boost * (got / total) : 0;\n    return { text: c.text, score: Number(c.score) || 0, rank_score: (Number(c.score) || 0) + bonus, matched, i };\n  });\n  scored.sort((a, b) => b.rank_score - a.rank_score || a.i - b.i);\n  return scored.slice(0, o.top_k).map(({ i: _i, ...rest }) => rest);\n}\n\nfunction chunkText(text, size, overlap, min) {\n  const minChars = min == null ? RETRIEVAL.min_chunk_chars : min;\n  const hard = Math.floor(size * 1.25);\n  const paras = String(text || '')\n    .replace(/\\r/g, '')\n    .split(/\\n{2,}/)\n    .map((p) => p.replace(/\\s+/g, ' ').trim())\n    .filter(Boolean);\n  const out = [];\n  let cur = '';\n  const flush = () => {\n    if (cur.trim()) out.push(cur.trim());\n    cur = '';\n  };\n  for (const p of paras) {\n    if (p.length > size) {\n      const head = cur && cur.length < minChars ? cur + '\\n' : '';\n      if (head) cur = '';\n      flush();\n      const body = head + p;\n      for (let i = 0; i < body.length; i += size - overlap) {\n        out.push(body.slice(i, i + size));\n        if (i + size >= body.length) break;\n      }\n      continue;\n    }\n    if (cur && (cur + '\\n' + p).length > size && !(cur.length < minChars && (cur + '\\n' + p).length <= hard)) flush();\n    cur = cur ? cur + '\\n' + p : p;\n  }\n  flush();\n  const res = [];\n  for (const c of out) {\n    if (c.length < minChars && res.length && (res[res.length - 1] + '\\n' + c).length <= hard) res[res.length - 1] += '\\n' + c;\n    else res.push(c);\n  }\n  return res;\n}\n\nmodule.exports = { RETRIEVAL, STOP, norm, stemOf, namedTerms, buildQuery, rankChunks, chunkText };\n  return module.exports;\n})();\n\nconst { namedTerms, buildQuery } = __mods['exam_retrieval'];\nconst __mods = {};\n\nconst __req = (p) => {\n  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n  if (!__mods[k]) throw new Error('embed: missing module ' + k);\n  return __mods[k];\n};\n\n// ---- channel_core.js (embedded from n8n/lib) ----\n__mods['channel_core'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst { LIMITS } = require('./source_links');\n\nconst CHANNEL_RE = /^[a-z][a-z0-9_]{1,15}$/;\nconst COMMAND_RE = /^[a-z][a-z0-9_]*$/;\nconst EVENT_KINDS = ['command', 'text', 'button', 'file'];\nconst FILE_KINDS = ['audio', 'video', 'document'];\nconst EXPECT_VALUES = ['text', 'file', 'link', null];\n\nfunction bad(field) {\n  const err = new Error(`invalid_event: ${field}`);\n  err.code = 'invalid_event';\n  err.field = field;\n  return err;\n}\n\nfunction badOut(field) {\n  const err = new Error(`invalid_outgoing: ${field}`);\n  err.code = 'invalid_outgoing';\n  err.field = field;\n  return err;\n}\n\nfunction utf8Bytes(str) {\n  return Buffer.byteLength(String(str), 'utf8');\n}\n\nfunction codePointLength(str) {\n  return Array.from(String(str)).length;\n}\n\nfunction truncateCodePoints(str, max) {\n  const arr = Array.from(String(str));\n  return arr.length > max ? arr.slice(0, max).join('') : String(str);\n}\n\nfunction cleanLine(str, max) {\n  const s = String(str).replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim();\n  return truncateCodePoints(s, max);\n}\n\nfunction idString(value, field, max) {\n  if (typeof value === 'number' && Number.isFinite(value)) value = String(value);\n  if (typeof value !== 'string') throw bad(field);\n  const s = value.trim();\n  if (!s || s.length > max) throw bad(field);\n  if (/[\\x00-\\x1f\\x7f]/.test(s)) throw bad(field);\n  return s;\n}\n\nfunction normalizeFile(raw) {\n  if (!raw || typeof raw !== 'object') throw bad('file');\n  const ref = idString(raw.ref, 'file.ref', LIMITS.file_ref_max);\n  if (!FILE_KINDS.includes(raw.kind)) throw bad('file.kind');\n  const file = { ref, kind: raw.kind };\n  if (typeof raw.name === 'string' && raw.name.trim()) file.name = cleanLine(raw.name, LIMITS.file_name_max);\n  if (typeof raw.mime === 'string' && raw.mime.trim()) {\n    file.mime = cleanLine(raw.mime, LIMITS.mime_max).toLowerCase();\n  }\n  if (raw.size_bytes != null) {\n    const n = Number(raw.size_bytes);\n    if (!Number.isFinite(n) || n < 0) throw bad('file.size_bytes');\n    file.size_bytes = Math.floor(n);\n  }\n  return file;\n}\n\nfunction normalizeIncoming(raw) {\n  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('event');\n  if (typeof raw.channel !== 'string' || !CHANNEL_RE.test(raw.channel)) throw bad('channel');\n  if (!EVENT_KINDS.includes(raw.kind)) throw bad('kind');\n\n  const ev = {\n    channel: raw.channel,\n    external_user_id: idString(raw.external_user_id, 'external_user_id', LIMITS.external_id_max),\n    external_chat_id: idString(raw.external_chat_id, 'external_chat_id', LIMITS.external_id_max),\n    event_id: idString(raw.event_id, 'event_id', LIMITS.event_id_max),\n    kind: raw.kind,\n  };\n\n  if (raw.kind === 'command') {\n    if (typeof raw.command !== 'string') throw bad('command');\n    const cmd = raw.command.trim().replace(/^\\//, '').split('@')[0].toLowerCase();\n    if (!cmd || cmd.length > LIMITS.command_max || !COMMAND_RE.test(cmd)) throw bad('command');\n    ev.command = cmd;\n  }\n\n  if (raw.kind === 'text') {\n    if (typeof raw.text !== 'string') throw bad('text');\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  } else if (typeof raw.text === 'string' && raw.text.trim()) {\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  }\n\n  if (Array.isArray(raw.link_urls)) {\n    const links = [];\n    for (const u of raw.link_urls) {\n      if (typeof u !== 'string') continue;\n      const s = u.trim();\n      if (!s || s.length > LIMITS.url_max_length) continue;\n      links.push(s);\n      if (links.length >= LIMITS.max_urls_considered) break;\n    }\n    if (links.length) ev.link_urls = links;\n  }\n\n  if (raw.kind === 'button') {\n    if (typeof raw.button_id !== 'string' || !raw.button_id) throw bad('button_id');\n    if (utf8Bytes(raw.button_id) > LIMITS.button_id_max_bytes) throw bad('button_id');\n    ev.button_id = raw.button_id;\n  }\n\n  if (raw.kind === 'file') ev.file = normalizeFile(raw.file);\n\n  if (typeof raw.display_name === 'string' && raw.display_name.trim()) {\n    ev.display_name = cleanLine(raw.display_name, LIMITS.display_name_max);\n  }\n  return ev;\n}\n\nfunction validateButton(btn, seen) {\n  if (!btn || typeof btn !== 'object') throw badOut('button');\n  if (typeof btn.label !== 'string' || !btn.label.trim()) throw badOut('button.label');\n  if (codePointLength(btn.label) > LIMITS.button_label_max) throw badOut('button.label');\n  if (typeof btn.id !== 'string' || !btn.id) throw badOut('button.id');\n  if (utf8Bytes(btn.id) > LIMITS.button_id_max_bytes) throw badOut('button.id');\n  if (seen.has(btn.id)) throw badOut('button.id_duplicate');\n  seen.add(btn.id);\n}\n\nfunction validateOutgoing(msg, opts = {}) {\n  if (!msg || typeof msg !== 'object') throw badOut('message');\n  const to = msg.to;\n  if (!to || typeof to !== 'object') throw badOut('to');\n  if (typeof to.channel !== 'string' || !CHANNEL_RE.test(to.channel)) throw badOut('to.channel');\n  if (typeof to.external_chat_id !== 'string' || !to.external_chat_id) throw badOut('to.external_chat_id');\n  if (typeof msg.text !== 'string' || !msg.text.trim()) throw badOut('text');\n  const maxText = opts.max_text == null ? LIMITS.telegram_text_limit : opts.max_text;\n  if (msg.text.length > maxText) throw badOut('text_too_long');\n  if (msg.expect !== undefined && !EXPECT_VALUES.includes(msg.expect)) throw badOut('expect');\n\n  if (msg.buttons !== undefined && msg.buttons !== null) {\n    if (!Array.isArray(msg.buttons)) throw badOut('buttons');\n    if (msg.buttons.length > LIMITS.max_button_rows) throw badOut('buttons.rows');\n    const seen = new Set();\n    for (const row of msg.buttons) {\n      if (!Array.isArray(row) || !row.length) throw badOut('buttons.row');\n      if (row.length > LIMITS.max_buttons_per_row) throw badOut('buttons.per_row');\n      for (const btn of row) validateButton(btn, seen);\n    }\n  }\n  return msg;\n}\n\nfunction splitText(text, limit = LIMITS.telegram_text_limit) {\n  const src = text == null ? '' : String(text);\n  const max = Math.max(1, Math.floor(Number(limit) || LIMITS.telegram_text_limit));\n  if (src.length <= max) return src.trim() ? [src] : [];\n  const out = [];\n  let rest = src;\n  while (rest.length > max) {\n    let cut = -1;\n    const window = rest.slice(0, max + 1);\n    for (const sep of ['\\n\\n', '\\n', ' ']) {\n      const idx = window.lastIndexOf(sep);\n      if (idx > 0) {\n        cut = idx;\n        break;\n      }\n    }\n    if (cut <= 0) {\n      cut = max;\n      const code = rest.charCodeAt(cut - 1);\n      if (code >= 0xd800 && code <= 0xdbff && cut > 1) cut -= 1; // keep surrogate pair whole\n    }\n    const piece = rest.slice(0, cut).trim();\n    if (piece) out.push(piece);\n    rest = rest.slice(cut).replace(/^\\s+/, '');\n  }\n  if (rest.trim()) out.push(rest);\n  return out;\n}\n\nmodule.exports = {\n  CHANNEL_RE,\n  EVENT_KINDS,\n  FILE_KINDS,\n  utf8Bytes,\n  codePointLength,\n  truncateCodePoints,\n  normalizeIncoming,\n  validateOutgoing,\n  splitText,\n};\n  return module.exports;\n})();\n\n// ---- exam_detail.js (embedded from n8n/lib) ----\n__mods['exam_detail'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst { codePointLength, truncateCodePoints } = require('./channel_core');\n\nconst PROMPT_VERSION = 'exam_detail_v1';\nconst MODEL = 'deepseek-flash';\nconst MAX_TOKENS = 2200;\nconst TEMPERATURE = 0.3;\nconst MAX_FRAGMENTS = 14;\nconst MIN_DETAIL_CHARS = 800;\nconst MAX_DETAIL_CHARS = 3800;\nconst TARGET_MIN = 2500;\nconst TARGET_MAX = 3300;\nconst TG_MAX = 3900;\nconst DETAIL_HEADER = 'Подробнее:';\nconst DEFAULT_PRICES = Object.freeze({ miss: 0.3, hit: 0.006, out: 1.2 });\nconst DEFAULT_DETAIL_CAP_PER_Q = 0.005;\nconst DEFAULT_MONTHLY_BUDGET = 5;\nconst DEFAULT_STOP_RATIO = 0.8;\n\nconst SYSTEM = [\n  'Ты помогаешь студентке готовиться к экзамену по психологии. Дай подробное объяснение к одному вопросу — объёмом около одной страницы А4.',\n  '',\n  'Вход:',\n  'ВОПРОС — формулировка экзаменационного вопроса',\n  'ЭТАЛОН — короткий эталон ответа (2–5 предложений) и опорные пункты; держи согласованность с ними, но не копируй их дословно',\n  'ФРАГМЕНТЫ — 10–14 отрывков материалов курса',\n  '',\n  'Структура ответа (обычный текст, без Markdown-разметки и без HTML; короткие заголовки-строки допустимы):',\n  '1) определение / суть;',\n  '2) механизм, теория;',\n  '3) примеры;',\n  '4) как работает психолог (в методе PSY2.0 — только если фрагменты об этом говорят);',\n  '5) краткий итог в 2–3 предложения.',\n  '',\n  'Правила:',\n  '1. Опирайся ТОЛЬКО на фрагменты. Термины, определения, фамилии, даты, детали случаев — только из них. Ничего не выдумывай.',\n  '2. Чего во фрагментах нет — не додумывай. Лучше короче, чем выдумка. Можно прямо написать, что в материалах курса этого нет.',\n  '3. Психосоматические и ГНМ-утверждения подавай как «согласно методу курса» / «в концепции курса», без медицинских обещаний. Никогда не советуй отказываться от лечения или врача.',\n  '4. Объём: цель 2500–3300 знаков, жёсткий максимум 3800. Не раздувай водой.',\n  '5. Если фрагменты слабо покрывают вопрос, всё равно собери честный ответ по тому, что есть, и поставь \"grounded\": false. Если опираешься на фрагменты — \"grounded\": true.',\n  '',\n  'Ответ — только JSON без Markdown и без пояснений вне JSON:',\n  '{\"detail\":\"...\",\"grounded\":true}',\n].join('\\n');\n\n\nfunction cleanControl(str) {\n  return String(str == null ? '' : str)\n    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+/g, ' ')\n    .replace(/\\u007f/g, ' ');\n}\n\nfunction clean(str, max) {\n  const s = cleanControl(str).replace(/[ \\t]+/g, ' ').trim();\n  return max ? truncateCodePoints(s, max) : s;\n}\n\nfunction asArray(v) {\n  if (Array.isArray(v)) return v;\n  if (typeof v === 'string') {\n    try {\n      const p = JSON.parse(v);\n      return Array.isArray(p) ? p : [];\n    } catch (_e) {\n      return [];\n    }\n  }\n  return [];\n}\n\nfunction parseJsonLoose(text) {\n  let s = String(text || '').trim();\n  const fence = /^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i.exec(s);\n  if (fence) s = fence[1].trim();\n  try {\n    return JSON.parse(s);\n  } catch (_e) {\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) {\n      try {\n        return JSON.parse(s.slice(a, b + 1));\n      } catch (_e2) {\n        return null;\n      }\n    }\n    return null;\n  }\n}\n\nfunction truncateAtBoundary(text, max) {\n  const s = String(text == null ? '' : text);\n  if (codePointLength(s) <= max) return s;\n  const hard = truncateCodePoints(s, max);\n  const para = Math.max(hard.lastIndexOf('\\n\\n'), hard.lastIndexOf('\\n'));\n  if (para >= Math.floor(max * 0.6)) return hard.slice(0, para).trimEnd();\n  const sentence = Math.max(hard.lastIndexOf('. '), hard.lastIndexOf('! '), hard.lastIndexOf('? '));\n  if (sentence >= Math.floor(max * 0.6)) return hard.slice(0, sentence + 1).trimEnd();\n  const space = hard.lastIndexOf(' ');\n  if (space >= Math.floor(max * 0.5)) return hard.slice(0, space).trimEnd();\n  return hard.trimEnd();\n}\n\nfunction normalizeFragments(fragments, max) {\n  const limit = max == null ? MAX_FRAGMENTS : max;\n  return asArray(fragments)\n    .map((f) => {\n      if (typeof f === 'string') return clean(f, 2000);\n      if (f && typeof f === 'object' && f.text != null) return clean(f.text, 2000);\n      return '';\n    })\n    .filter(Boolean)\n    .slice(0, limit);\n}\n\nfunction buildUser(input) {\n  const q = clean(input && input.question, 1200);\n  const etalon = clean(input && input.etalon, 2000);\n  const bullets = asArray(input && input.bullets).map((b) => clean(b, 400)).filter(Boolean).slice(0, 8);\n  const frags = normalizeFragments(input && input.fragments, input && input.max_fragments);\n  const lines = ['ВОПРОС', q || '(пусто)', '', 'ЭТАЛОН', etalon || '(пусто)'];\n  if (bullets.length) {\n    lines.push('', 'ПУНКТЫ');\n    for (const b of bullets) lines.push('• ' + b);\n  }\n  lines.push('', 'ФРАГМЕНТЫ МАТЕРИАЛОВ');\n  if (!frags.length) lines.push('Фрагментов нет.');\n  else frags.forEach((t, i) => lines.push('[' + (i + 1) + '] ' + t));\n  return lines.join('\\n');\n}\n\nfunction buildDetailMessages(input, opts) {\n  const o = opts || {};\n  const system = o.system != null ? String(o.system) : SYSTEM;\n  const payload = { ...(input || {}), max_fragments: o.max_fragments != null ? o.max_fragments : MAX_FRAGMENTS };\n  const user = buildUser(payload);\n  const body = {\n    model: o.model || MODEL,\n    messages: [\n      { role: 'system', content: system },\n      { role: 'user', content: user },\n    ],\n    max_tokens: o.max_tokens != null ? o.max_tokens : MAX_TOKENS,\n    temperature: o.temperature != null ? o.temperature : TEMPERATURE,\n    response_format: { type: 'json_object' },\n    stream: false,\n    thinking: { type: o.thinking === true ? 'enabled' : 'disabled' },\n  };\n  return { system, user, messages: body.messages, request_body: body, prompt_version: PROMPT_VERSION };\n}\n\nfunction parseDetailResponse(raw) {\n  let content = raw;\n  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {\n    if (typeof raw.content === 'string') content = raw.content;\n    else if (raw.choices && raw.choices[0] && raw.choices[0].message) content = raw.choices[0].message.content;\n  }\n  const obj = parseJsonLoose(cleanControl(content));\n  if (!obj || typeof obj !== 'object') return { ok: false, detail: '', grounded: false, error: 'bad_json' };\n  let detail = cleanControl(obj.detail == null ? '' : obj.detail).replace(/\\r\\n/g, '\\n').trim();\n  detail = detail.replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n');\n  if (!detail) return { ok: false, detail: '', grounded: false, error: 'empty' };\n  if (codePointLength(detail) < MIN_DETAIL_CHARS) {\n    return { ok: false, detail: '', grounded: false, error: 'too_short' };\n  }\n  if (codePointLength(detail) > MAX_DETAIL_CHARS) {\n    detail = truncateAtBoundary(detail, MAX_DETAIL_CHARS);\n  }\n  const grounded = obj.grounded === true;\n  return { ok: true, detail, grounded, error: null };\n}\n\nfunction splitForTelegram(text, max) {\n  const limit = max == null ? TG_MAX : max;\n  let body = cleanControl(text).replace(/\\r\\n/g, '\\n').trim();\n  if (!body) return [];\n  const header = DETAIL_HEADER;\n  const headerBudget = codePointLength(header) + 1;\n  if (!body.startsWith(header)) {\n  }\n  const parts = [];\n  let rest = body;\n  while (rest && parts.length < 3) {\n    const isFirst = parts.length === 0;\n    const prefix = isFirst && !rest.startsWith(header) ? header + '\\n' : '';\n    const room = limit - codePointLength(prefix);\n    if (room < 32) break;\n    if (codePointLength(rest) <= room) {\n      parts.push(prefix + rest);\n      rest = '';\n      break;\n    }\n    const window = truncateCodePoints(rest, room);\n    let cut = -1;\n    const para = window.lastIndexOf('\\n\\n');\n    if (para >= Math.floor(room * 0.4)) cut = para;\n    if (cut < 0) {\n      const nl = window.lastIndexOf('\\n');\n      if (nl >= Math.floor(room * 0.4)) cut = nl;\n    }\n    if (cut < 0) {\n      const sent = Math.max(window.lastIndexOf('. '), window.lastIndexOf('! '), window.lastIndexOf('? '));\n      if (sent >= Math.floor(room * 0.4)) cut = sent + 1;\n    }\n    if (cut < 0) {\n      const sp = window.lastIndexOf(' ');\n      if (sp >= Math.floor(room * 0.3)) cut = sp;\n    }\n    if (cut < 0) cut = codePointLength(window);\n    let chunk = truncateCodePoints(rest, cut).trimEnd();\n    if (cut === codePointLength(window) && codePointLength(rest) > room) {\n      const sp = chunk.lastIndexOf(' ');\n      if (sp >= Math.floor(room * 0.3)) chunk = chunk.slice(0, sp).trimEnd();\n    }\n    if (!chunk) {\n      chunk = truncateCodePoints(rest, room).trimEnd();\n    }\n    parts.push(prefix + chunk);\n    rest = rest.slice(Array.from(chunk).length).replace(/^\\s+/, '');\n  }\n  if (rest && parts.length) {\n    const last = parts[parts.length - 1];\n    const room = limit - codePointLength(last) - 1;\n    if (room > 20) {\n      parts[parts.length - 1] = last + '\\n' + truncateAtBoundary(rest, room);\n    }\n  }\n  return parts.filter((p) => codePointLength(p) > 0).map((p) => (codePointLength(p) > limit ? truncateAtBoundary(p, limit) : p));\n}\n\nfunction estimateDetailCostUsd(requestBody, opts) {\n  const o = opts || {};\n  const P = o.prices || DEFAULT_PRICES;\n  const cpt = o.chars_per_token || 2;\n  const chars = ((requestBody && requestBody.messages) || []).reduce((a, m) => a + String(m.content || '').length, 0);\n  const inTok = Math.ceil(chars / cpt);\n  const outTok = o.out_tokens != null\n    ? o.out_tokens\n    : Math.min((requestBody && requestBody.max_tokens) || MAX_TOKENS, o.expected_out_tokens || 1600);\n  return (inTok * P.miss + outTok * P.out) / 1e6;\n}\n\nfunction detailGate(args, C) {\n  const a = args || {};\n  const c = C || {};\n  const perQ = c.detail_cap_usd_per_question != null ? Number(c.detail_cap_usd_per_question) : DEFAULT_DETAIL_CAP_PER_Q;\n  const itemCount = Math.max(0, Number(a.itemCount) || 0);\n  const cap = itemCount * perQ;\n  const spentDetail = Number(a.spentDetailSet) || 0;\n  const spentMonth = Number(a.spentMonth) || 0;\n  const est = Number(a.est) || 0;\n  const monthly = c.monthly_budget_usd != null ? Number(c.monthly_budget_usd) : DEFAULT_MONTHLY_BUDGET;\n  const stop = c.stop_ratio != null ? Number(c.stop_ratio) : DEFAULT_STOP_RATIO;\n  if (spentDetail + est > cap + 1e-12) {\n    return { allow: false, reason: 'detail_set_cap', cap };\n  }\n  if (spentMonth + est >= monthly * stop) {\n    return { allow: false, reason: 'detail_budget_stop', cap };\n  }\n  return { allow: true, reason: null, cap };\n}\n\nfunction resolveDetailClick(row) {\n  const r = row || {};\n  const status = String(r.after_status || r.detail_status || 'none');\n  const reason = String(r.enqueue_reason || '');\n  if ((status === 'ready' || reason === 'already_ready') && r.detail_text) {\n    return { action: 'send', texts: splitForTelegram(String(r.detail_text)) };\n  }\n  if (reason === 'ok') {\n    return {\n      action: 'enqueue',\n      message: 'Готовлю подробное объяснение, пришлю через пару минут.',\n    };\n  }\n  if (status === 'pending' || reason === 'already_pending') {\n    return { action: 'pending', message: 'Уже готовлю подробное объяснение…' };\n  }\n  if (status === 'skipped_budget' || reason === 'skipped_budget') {\n    return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };\n  }\n  if (reason === 'limit') {\n    return { action: 'error', message: 'Лимит запросов «Подробнее» на этот месяц исчерпан.' };\n  }\n  if (reason === 'failed_permanent') {\n    return {\n      action: 'error',\n      message: 'Не получилось подготовить подробное объяснение для этого вопроса.',\n    };\n  }\n  if (r.enqueue_ok === false && (reason === 'budget' || reason === 'not_owner' || reason === 'not_found' || reason === 'enqueue_failed')) {\n    if (reason === 'budget') {\n      return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };\n    }\n    return { action: 'error', message: 'Не удалось запросить подробное объяснение.' };\n  }\n  return {\n    action: 'enqueue',\n    message: 'Готовлю подробное объяснение, пришлю через пару минут.',\n  };\n}\n\nmodule.exports = {\n  PROMPT_VERSION,\n  MODEL,\n  MAX_TOKENS,\n  TEMPERATURE,\n  MAX_FRAGMENTS,\n  MIN_DETAIL_CHARS,\n  MAX_DETAIL_CHARS,\n  TARGET_MIN,\n  TARGET_MAX,\n  TG_MAX,\n  DETAIL_HEADER,\n  DEFAULT_PRICES,\n  DEFAULT_DETAIL_CAP_PER_Q,\n  SYSTEM,\n  buildDetailMessages,\n  parseDetailResponse,\n  splitForTelegram,\n  truncateAtBoundary,\n  estimateDetailCostUsd,\n  detailGate,\n  resolveDetailClick,\n  normalizeFragments,\n};\n  return module.exports;\n})();\n\nconst { PROMPT_VERSION, buildDetailMessages, parseDetailResponse, estimateDetailCostUsd, detailGate, splitForTelegram } = __mods['exam_detail'];\nconst useEmbed = !!C.ollama_base && Number(rows[0].chunk_embedded) > 0;\nreturn rows.map((r) => {\n  const terms = namedTerms(r.question_text, { max_terms: C.max_terms });\n  return {\n    json: {\n      item_id: r.item_id,\n      ordinal: r.ordinal,\n      question_text: r.question_text,\n      etalon: r.etalon,\n      bullets: r.bullets,\n      item_count: Number(r.item_count) || rows.length,\n      user_id: r.user_id,\n      spent_detail_usd: Number(r.spent_detail_usd) || 0,\n      spent_month_usd: Number(r.spent_month_usd) || 0,\n      notify,\n      search_text: buildQuery(r.question_text, terms),\n      terms: terms.map((t) => t.stem),\n      use_embed: useEmbed,\n      ollama_url: C.ollama_base + '/api/embeddings',\n      body: JSON.stringify({ model: C.ollama_embed_model, prompt: String(r.question_text || '').slice(0, 2000) }),\n    },\n  };\n});"
+        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst job = $('DB — Claim Job').first().json;\nconst notify = !!(job.payload && (job.payload.notify === true || job.payload.item_id));\nconst all = items.map((i) => i.json).filter((r) => r && r.item_id);\nconst batch = Math.max(1, Number(C.detail_batch) || 5);\nconst rows = all.slice(0, batch);\nif (!rows.length) return [{ json: { detail_empty: true, notify: false } }];\nconst __mods = {};\n\nconst __req = (p) => {\n  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n  if (!__mods[k]) throw new Error('embed: missing module ' + k);\n  return __mods[k];\n};\n\n// ---- exam_retrieval.js (embedded from n8n/lib) ----\n__mods['exam_retrieval'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst RETRIEVAL = Object.freeze({\n  top_k: 6, // fragments given to the generator and the reviewer\n  pool: 12, // candidates asked from match_exam_chunks (max 20 there), re-ranked here\n  min_chunk_chars: 200, // shorter chunks are merged at chunking time and ignored at query time\n  term_boost: 0.04, // max score bonus (cosine scale 0..1) for a chunk that contains all named terms\n  max_terms: 6,\n});\n\nconst STOP = new Set((\n  'какой какая какое какие каких какого какому каким какими какую такое такой такая такие этого этой этом этих ' +\n  'чтобы чего чему чем сколько когда почему зачем которые которая который которое которых которого ' +\n  'верно верное верный неверно утверждение утверждения вариант варианты ответ ответы вопрос ' +\n  'относятся относится называется называют понимают понимается выделяют выделяет описывают описывает ' +\n  'основные основной основная основное главные главное такое также помимо между через после перед ' +\n  'является являются может могут нужно можно должен должна должны будет иметь имеют ' +\n  'расскажите опишите назовите перечислите дайте приведите объясните раскройте сравните ' +\n  'особенности характеристика характеристики понятие понятия определение определения кратко подробно'\n).split(/\\s+/));\n\nfunction norm(s) {\n  return String(s == null ? '' : s)\n    .toLowerCase()\n    .replace(/ё/g, 'е')\n    .replace(/[^a-zа-я0-9]+/g, ' ')\n    .trim();\n}\n\nfunction stemOf(w) {\n  const keep = w.length >= 10 ? 7 : w.length >= 8 ? 6 : w.length >= 6 ? 5 : 4;\n  return w.slice(0, keep);\n}\n\nfunction namedTerms(question, opts) {\n  const o = { ...RETRIEVAL, ...(opts || {}) };\n  const seen = new Set();\n  const words = [];\n  for (const w of norm(question).split(' ')) {\n    if (w.length < 5 || STOP.has(w) || /^\\d+$/.test(w)) continue;\n    const stem = stemOf(w);\n    if (seen.has(stem)) continue;\n    seen.add(stem);\n    words.push({ word: w, stem });\n  }\n  return words\n    .map((t, i) => ({ t, i }))\n    .sort((a, b) => b.t.word.length - a.t.word.length || a.i - b.i)\n    .slice(0, o.max_terms)\n    .sort((a, b) => a.i - b.i)\n    .map((x) => x.t);\n}\n\nfunction buildQuery(question, terms) {\n  const q = String(question == null ? '' : question).replace(/\\s+/g, ' ').trim();\n  const t = (terms || []).map((x) => x.word).join(' ');\n  return (t ? `${q} ${t}` : q).slice(0, 2000);\n}\n\nfunction rankChunks(cands, terms, opts) {\n  const o = { ...RETRIEVAL, ...(opts || {}) };\n  const all = (Array.isArray(cands) ? cands : []).filter((c) => c && typeof c.text === 'string' && c.text.trim());\n  const usable = all.filter((c) => c.text.trim().length >= o.min_chunk_chars);\n  const pool = usable.length ? usable : all.slice(0, o.top_k);\n  const ts = (terms || []).filter((t) => t && t.stem);\n  const n = pool.length;\n  const normed = pool.map((c) => norm(c.text));\n  const weight = ts.map((t) => {\n    const df = normed.filter((h) => h.includes(t.stem)).length;\n    return Math.max(0, Math.log((n + 1) / (df + 1)));\n  });\n  const total = weight.reduce((a, b) => a + b, 0);\n  const scored = pool.map((c, i) => {\n    let got = 0;\n    let matched = 0;\n    ts.forEach((t, j) => {\n      if (normed[i].includes(t.stem)) {\n        got += weight[j];\n        matched += 1;\n      }\n    });\n    const bonus = total > 0 ? o.term_boost * (got / total) : 0;\n    return { text: c.text, score: Number(c.score) || 0, rank_score: (Number(c.score) || 0) + bonus, matched, i };\n  });\n  scored.sort((a, b) => b.rank_score - a.rank_score || a.i - b.i);\n  return scored.slice(0, o.top_k).map(({ i: _i, ...rest }) => rest);\n}\n\nfunction chunkText(text, size, overlap, min) {\n  const minChars = min == null ? RETRIEVAL.min_chunk_chars : min;\n  const hard = Math.floor(size * 1.25);\n  const paras = String(text || '')\n    .replace(/\\r/g, '')\n    .split(/\\n{2,}/)\n    .map((p) => p.replace(/\\s+/g, ' ').trim())\n    .filter(Boolean);\n  const out = [];\n  let cur = '';\n  const flush = () => {\n    if (cur.trim()) out.push(cur.trim());\n    cur = '';\n  };\n  for (const p of paras) {\n    if (p.length > size) {\n      const head = cur && cur.length < minChars ? cur + '\\n' : '';\n      if (head) cur = '';\n      flush();\n      const body = head + p;\n      for (let i = 0; i < body.length; i += size - overlap) {\n        out.push(body.slice(i, i + size));\n        if (i + size >= body.length) break;\n      }\n      continue;\n    }\n    if (cur && (cur + '\\n' + p).length > size && !(cur.length < minChars && (cur + '\\n' + p).length <= hard)) flush();\n    cur = cur ? cur + '\\n' + p : p;\n  }\n  flush();\n  const res = [];\n  for (const c of out) {\n    if (c.length < minChars && res.length && (res[res.length - 1] + '\\n' + c).length <= hard) res[res.length - 1] += '\\n' + c;\n    else res.push(c);\n  }\n  return res;\n}\n\nmodule.exports = { RETRIEVAL, STOP, norm, stemOf, namedTerms, buildQuery, rankChunks, chunkText };\n  return module.exports;\n})();\n\nconst { namedTerms, buildQuery } = __mods['exam_retrieval'];\n// ---- channel_core.js (embedded from n8n/lib) ----\n__mods['channel_core'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst { LIMITS } = require('./source_links');\n\nconst CHANNEL_RE = /^[a-z][a-z0-9_]{1,15}$/;\nconst COMMAND_RE = /^[a-z][a-z0-9_]*$/;\nconst EVENT_KINDS = ['command', 'text', 'button', 'file'];\nconst FILE_KINDS = ['audio', 'video', 'document'];\nconst EXPECT_VALUES = ['text', 'file', 'link', null];\n\nfunction bad(field) {\n  const err = new Error(`invalid_event: ${field}`);\n  err.code = 'invalid_event';\n  err.field = field;\n  return err;\n}\n\nfunction badOut(field) {\n  const err = new Error(`invalid_outgoing: ${field}`);\n  err.code = 'invalid_outgoing';\n  err.field = field;\n  return err;\n}\n\nfunction utf8Bytes(str) {\n  return Buffer.byteLength(String(str), 'utf8');\n}\n\nfunction codePointLength(str) {\n  return Array.from(String(str)).length;\n}\n\nfunction truncateCodePoints(str, max) {\n  const arr = Array.from(String(str));\n  return arr.length > max ? arr.slice(0, max).join('') : String(str);\n}\n\nfunction cleanLine(str, max) {\n  const s = String(str).replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim();\n  return truncateCodePoints(s, max);\n}\n\nfunction idString(value, field, max) {\n  if (typeof value === 'number' && Number.isFinite(value)) value = String(value);\n  if (typeof value !== 'string') throw bad(field);\n  const s = value.trim();\n  if (!s || s.length > max) throw bad(field);\n  if (/[\\x00-\\x1f\\x7f]/.test(s)) throw bad(field);\n  return s;\n}\n\nfunction normalizeFile(raw) {\n  if (!raw || typeof raw !== 'object') throw bad('file');\n  const ref = idString(raw.ref, 'file.ref', LIMITS.file_ref_max);\n  if (!FILE_KINDS.includes(raw.kind)) throw bad('file.kind');\n  const file = { ref, kind: raw.kind };\n  if (typeof raw.name === 'string' && raw.name.trim()) file.name = cleanLine(raw.name, LIMITS.file_name_max);\n  if (typeof raw.mime === 'string' && raw.mime.trim()) {\n    file.mime = cleanLine(raw.mime, LIMITS.mime_max).toLowerCase();\n  }\n  if (raw.size_bytes != null) {\n    const n = Number(raw.size_bytes);\n    if (!Number.isFinite(n) || n < 0) throw bad('file.size_bytes');\n    file.size_bytes = Math.floor(n);\n  }\n  return file;\n}\n\nfunction normalizeIncoming(raw) {\n  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('event');\n  if (typeof raw.channel !== 'string' || !CHANNEL_RE.test(raw.channel)) throw bad('channel');\n  if (!EVENT_KINDS.includes(raw.kind)) throw bad('kind');\n\n  const ev = {\n    channel: raw.channel,\n    external_user_id: idString(raw.external_user_id, 'external_user_id', LIMITS.external_id_max),\n    external_chat_id: idString(raw.external_chat_id, 'external_chat_id', LIMITS.external_id_max),\n    event_id: idString(raw.event_id, 'event_id', LIMITS.event_id_max),\n    kind: raw.kind,\n  };\n\n  if (raw.kind === 'command') {\n    if (typeof raw.command !== 'string') throw bad('command');\n    const cmd = raw.command.trim().replace(/^\\//, '').split('@')[0].toLowerCase();\n    if (!cmd || cmd.length > LIMITS.command_max || !COMMAND_RE.test(cmd)) throw bad('command');\n    ev.command = cmd;\n  }\n\n  if (raw.kind === 'text') {\n    if (typeof raw.text !== 'string') throw bad('text');\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  } else if (typeof raw.text === 'string' && raw.text.trim()) {\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  }\n\n  if (Array.isArray(raw.link_urls)) {\n    const links = [];\n    for (const u of raw.link_urls) {\n      if (typeof u !== 'string') continue;\n      const s = u.trim();\n      if (!s || s.length > LIMITS.url_max_length) continue;\n      links.push(s);\n      if (links.length >= LIMITS.max_urls_considered) break;\n    }\n    if (links.length) ev.link_urls = links;\n  }\n\n  if (raw.kind === 'button') {\n    if (typeof raw.button_id !== 'string' || !raw.button_id) throw bad('button_id');\n    if (utf8Bytes(raw.button_id) > LIMITS.button_id_max_bytes) throw bad('button_id');\n    ev.button_id = raw.button_id;\n  }\n\n  if (raw.kind === 'file') ev.file = normalizeFile(raw.file);\n\n  if (typeof raw.display_name === 'string' && raw.display_name.trim()) {\n    ev.display_name = cleanLine(raw.display_name, LIMITS.display_name_max);\n  }\n  return ev;\n}\n\nfunction validateButton(btn, seen) {\n  if (!btn || typeof btn !== 'object') throw badOut('button');\n  if (typeof btn.label !== 'string' || !btn.label.trim()) throw badOut('button.label');\n  if (codePointLength(btn.label) > LIMITS.button_label_max) throw badOut('button.label');\n  if (typeof btn.id !== 'string' || !btn.id) throw badOut('button.id');\n  if (utf8Bytes(btn.id) > LIMITS.button_id_max_bytes) throw badOut('button.id');\n  if (seen.has(btn.id)) throw badOut('button.id_duplicate');\n  seen.add(btn.id);\n}\n\nfunction validateOutgoing(msg, opts = {}) {\n  if (!msg || typeof msg !== 'object') throw badOut('message');\n  const to = msg.to;\n  if (!to || typeof to !== 'object') throw badOut('to');\n  if (typeof to.channel !== 'string' || !CHANNEL_RE.test(to.channel)) throw badOut('to.channel');\n  if (typeof to.external_chat_id !== 'string' || !to.external_chat_id) throw badOut('to.external_chat_id');\n  if (typeof msg.text !== 'string' || !msg.text.trim()) throw badOut('text');\n  const maxText = opts.max_text == null ? LIMITS.telegram_text_limit : opts.max_text;\n  if (msg.text.length > maxText) throw badOut('text_too_long');\n  if (msg.expect !== undefined && !EXPECT_VALUES.includes(msg.expect)) throw badOut('expect');\n\n  if (msg.buttons !== undefined && msg.buttons !== null) {\n    if (!Array.isArray(msg.buttons)) throw badOut('buttons');\n    if (msg.buttons.length > LIMITS.max_button_rows) throw badOut('buttons.rows');\n    const seen = new Set();\n    for (const row of msg.buttons) {\n      if (!Array.isArray(row) || !row.length) throw badOut('buttons.row');\n      if (row.length > LIMITS.max_buttons_per_row) throw badOut('buttons.per_row');\n      for (const btn of row) validateButton(btn, seen);\n    }\n  }\n  return msg;\n}\n\nfunction splitText(text, limit = LIMITS.telegram_text_limit) {\n  const src = text == null ? '' : String(text);\n  const max = Math.max(1, Math.floor(Number(limit) || LIMITS.telegram_text_limit));\n  if (src.length <= max) return src.trim() ? [src] : [];\n  const out = [];\n  let rest = src;\n  while (rest.length > max) {\n    let cut = -1;\n    const window = rest.slice(0, max + 1);\n    for (const sep of ['\\n\\n', '\\n', ' ']) {\n      const idx = window.lastIndexOf(sep);\n      if (idx > 0) {\n        cut = idx;\n        break;\n      }\n    }\n    if (cut <= 0) {\n      cut = max;\n      const code = rest.charCodeAt(cut - 1);\n      if (code >= 0xd800 && code <= 0xdbff && cut > 1) cut -= 1; // keep surrogate pair whole\n    }\n    const piece = rest.slice(0, cut).trim();\n    if (piece) out.push(piece);\n    rest = rest.slice(cut).replace(/^\\s+/, '');\n  }\n  if (rest.trim()) out.push(rest);\n  return out;\n}\n\nmodule.exports = {\n  CHANNEL_RE,\n  EVENT_KINDS,\n  FILE_KINDS,\n  utf8Bytes,\n  codePointLength,\n  truncateCodePoints,\n  normalizeIncoming,\n  validateOutgoing,\n  splitText,\n};\n  return module.exports;\n})();\n\n// ---- exam_detail.js (embedded from n8n/lib) ----\n__mods['exam_detail'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst { codePointLength, truncateCodePoints } = require('./channel_core');\n\nconst PROMPT_VERSION = 'exam_detail_v1';\nconst MODEL = 'deepseek-flash';\nconst MAX_TOKENS = 2200;\nconst TEMPERATURE = 0.3;\nconst MAX_FRAGMENTS = 14;\nconst MIN_DETAIL_CHARS = 800;\nconst MAX_DETAIL_CHARS = 3800;\nconst TARGET_MIN = 2500;\nconst TARGET_MAX = 3300;\nconst TG_MAX = 3900;\nconst DETAIL_HEADER = 'Подробнее:';\nconst DEFAULT_PRICES = Object.freeze({ miss: 0.3, hit: 0.006, out: 1.2 });\nconst DEFAULT_DETAIL_CAP_PER_Q = 0.005;\nconst DEFAULT_MONTHLY_BUDGET = 5;\nconst DEFAULT_STOP_RATIO = 0.8;\n\nconst SYSTEM = [\n  'Ты помогаешь студентке готовиться к экзамену по психологии. Дай подробное объяснение к одному вопросу — объёмом около одной страницы А4.',\n  '',\n  'Вход:',\n  'ВОПРОС — формулировка экзаменационного вопроса',\n  'ЭТАЛОН — короткий эталон ответа (2–5 предложений) и опорные пункты; держи согласованность с ними, но не копируй их дословно',\n  'ФРАГМЕНТЫ — 10–14 отрывков материалов курса',\n  '',\n  'Структура ответа (обычный текст, без Markdown-разметки и без HTML; короткие заголовки-строки допустимы):',\n  '1) определение / суть;',\n  '2) механизм, теория;',\n  '3) примеры;',\n  '4) как работает психолог (в методе PSY2.0 — только если фрагменты об этом говорят);',\n  '5) краткий итог в 2–3 предложения.',\n  '',\n  'Правила:',\n  '1. Опирайся ТОЛЬКО на фрагменты. Термины, определения, фамилии, даты, детали случаев — только из них. Ничего не выдумывай.',\n  '2. Чего во фрагментах нет — не додумывай. Лучше короче, чем выдумка. Можно прямо написать, что в материалах курса этого нет.',\n  '3. Психосоматические и ГНМ-утверждения подавай как «согласно методу курса» / «в концепции курса», без медицинских обещаний. Никогда не советуй отказываться от лечения или врача.',\n  '4. Объём: цель 2500–3300 знаков, жёсткий максимум 3800. Не раздувай водой.',\n  '5. Если фрагменты слабо покрывают вопрос, всё равно собери честный ответ по тому, что есть, и поставь \"grounded\": false. Если опираешься на фрагменты — \"grounded\": true.',\n  '',\n  'Ответ — только JSON без Markdown и без пояснений вне JSON:',\n  '{\"detail\":\"...\",\"grounded\":true}',\n].join('\\n');\n\n\nfunction cleanControl(str) {\n  return String(str == null ? '' : str)\n    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+/g, ' ')\n    .replace(/\\u007f/g, ' ');\n}\n\nfunction clean(str, max) {\n  const s = cleanControl(str).replace(/[ \\t]+/g, ' ').trim();\n  return max ? truncateCodePoints(s, max) : s;\n}\n\nfunction asArray(v) {\n  if (Array.isArray(v)) return v;\n  if (typeof v === 'string') {\n    try {\n      const p = JSON.parse(v);\n      return Array.isArray(p) ? p : [];\n    } catch (_e) {\n      return [];\n    }\n  }\n  return [];\n}\n\nfunction parseJsonLoose(text) {\n  let s = String(text || '').trim();\n  const fence = /^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i.exec(s);\n  if (fence) s = fence[1].trim();\n  try {\n    return JSON.parse(s);\n  } catch (_e) {\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) {\n      try {\n        return JSON.parse(s.slice(a, b + 1));\n      } catch (_e2) {\n        return null;\n      }\n    }\n    return null;\n  }\n}\n\nfunction truncateAtBoundary(text, max) {\n  const s = String(text == null ? '' : text);\n  if (codePointLength(s) <= max) return s;\n  const hard = truncateCodePoints(s, max);\n  const para = Math.max(hard.lastIndexOf('\\n\\n'), hard.lastIndexOf('\\n'));\n  if (para >= Math.floor(max * 0.6)) return hard.slice(0, para).trimEnd();\n  const sentence = Math.max(hard.lastIndexOf('. '), hard.lastIndexOf('! '), hard.lastIndexOf('? '));\n  if (sentence >= Math.floor(max * 0.6)) return hard.slice(0, sentence + 1).trimEnd();\n  const space = hard.lastIndexOf(' ');\n  if (space >= Math.floor(max * 0.5)) return hard.slice(0, space).trimEnd();\n  return hard.trimEnd();\n}\n\nfunction normalizeFragments(fragments, max) {\n  const limit = max == null ? MAX_FRAGMENTS : max;\n  return asArray(fragments)\n    .map((f) => {\n      if (typeof f === 'string') return clean(f, 2000);\n      if (f && typeof f === 'object' && f.text != null) return clean(f.text, 2000);\n      return '';\n    })\n    .filter(Boolean)\n    .slice(0, limit);\n}\n\nfunction buildUser(input) {\n  const q = clean(input && input.question, 1200);\n  const etalon = clean(input && input.etalon, 2000);\n  const bullets = asArray(input && input.bullets).map((b) => clean(b, 400)).filter(Boolean).slice(0, 8);\n  const frags = normalizeFragments(input && input.fragments, input && input.max_fragments);\n  const lines = ['ВОПРОС', q || '(пусто)', '', 'ЭТАЛОН', etalon || '(пусто)'];\n  if (bullets.length) {\n    lines.push('', 'ПУНКТЫ');\n    for (const b of bullets) lines.push('• ' + b);\n  }\n  lines.push('', 'ФРАГМЕНТЫ МАТЕРИАЛОВ');\n  if (!frags.length) lines.push('Фрагментов нет.');\n  else frags.forEach((t, i) => lines.push('[' + (i + 1) + '] ' + t));\n  return lines.join('\\n');\n}\n\nfunction buildDetailMessages(input, opts) {\n  const o = opts || {};\n  const system = o.system != null ? String(o.system) : SYSTEM;\n  const payload = { ...(input || {}), max_fragments: o.max_fragments != null ? o.max_fragments : MAX_FRAGMENTS };\n  const user = buildUser(payload);\n  const body = {\n    model: o.model || MODEL,\n    messages: [\n      { role: 'system', content: system },\n      { role: 'user', content: user },\n    ],\n    max_tokens: o.max_tokens != null ? o.max_tokens : MAX_TOKENS,\n    temperature: o.temperature != null ? o.temperature : TEMPERATURE,\n    response_format: { type: 'json_object' },\n    stream: false,\n    thinking: { type: o.thinking === true ? 'enabled' : 'disabled' },\n  };\n  return { system, user, messages: body.messages, request_body: body, prompt_version: PROMPT_VERSION };\n}\n\nfunction parseDetailResponse(raw) {\n  let content = raw;\n  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {\n    if (typeof raw.content === 'string') content = raw.content;\n    else if (raw.choices && raw.choices[0] && raw.choices[0].message) content = raw.choices[0].message.content;\n  }\n  const obj = parseJsonLoose(cleanControl(content));\n  if (!obj || typeof obj !== 'object') return { ok: false, detail: '', grounded: false, error: 'bad_json' };\n  let detail = cleanControl(obj.detail == null ? '' : obj.detail).replace(/\\r\\n/g, '\\n').trim();\n  detail = detail.replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n');\n  if (!detail) return { ok: false, detail: '', grounded: false, error: 'empty' };\n  if (codePointLength(detail) < MIN_DETAIL_CHARS) {\n    return { ok: false, detail: '', grounded: false, error: 'too_short' };\n  }\n  if (codePointLength(detail) > MAX_DETAIL_CHARS) {\n    detail = truncateAtBoundary(detail, MAX_DETAIL_CHARS);\n  }\n  const grounded = obj.grounded === true;\n  return { ok: true, detail, grounded, error: null };\n}\n\nfunction splitForTelegram(text, max) {\n  const limit = max == null ? TG_MAX : max;\n  let body = cleanControl(text).replace(/\\r\\n/g, '\\n').trim();\n  if (!body) return [];\n  const header = DETAIL_HEADER;\n  const headerBudget = codePointLength(header) + 1;\n  if (!body.startsWith(header)) {\n  }\n  const parts = [];\n  let rest = body;\n  while (rest && parts.length < 3) {\n    const isFirst = parts.length === 0;\n    const prefix = isFirst && !rest.startsWith(header) ? header + '\\n' : '';\n    const room = limit - codePointLength(prefix);\n    if (room < 32) break;\n    if (codePointLength(rest) <= room) {\n      parts.push(prefix + rest);\n      rest = '';\n      break;\n    }\n    const window = truncateCodePoints(rest, room);\n    let cut = -1;\n    const para = window.lastIndexOf('\\n\\n');\n    if (para >= Math.floor(room * 0.4)) cut = para;\n    if (cut < 0) {\n      const nl = window.lastIndexOf('\\n');\n      if (nl >= Math.floor(room * 0.4)) cut = nl;\n    }\n    if (cut < 0) {\n      const sent = Math.max(window.lastIndexOf('. '), window.lastIndexOf('! '), window.lastIndexOf('? '));\n      if (sent >= Math.floor(room * 0.4)) cut = sent + 1;\n    }\n    if (cut < 0) {\n      const sp = window.lastIndexOf(' ');\n      if (sp >= Math.floor(room * 0.3)) cut = sp;\n    }\n    if (cut < 0) cut = codePointLength(window);\n    let chunk = truncateCodePoints(rest, cut).trimEnd();\n    if (cut === codePointLength(window) && codePointLength(rest) > room) {\n      const sp = chunk.lastIndexOf(' ');\n      if (sp >= Math.floor(room * 0.3)) chunk = chunk.slice(0, sp).trimEnd();\n    }\n    if (!chunk) {\n      chunk = truncateCodePoints(rest, room).trimEnd();\n    }\n    parts.push(prefix + chunk);\n    rest = rest.slice(Array.from(chunk).length).replace(/^\\s+/, '');\n  }\n  if (rest && parts.length) {\n    const last = parts[parts.length - 1];\n    const room = limit - codePointLength(last) - 1;\n    if (room > 20) {\n      parts[parts.length - 1] = last + '\\n' + truncateAtBoundary(rest, room);\n    }\n  }\n  return parts.filter((p) => codePointLength(p) > 0).map((p) => (codePointLength(p) > limit ? truncateAtBoundary(p, limit) : p));\n}\n\nfunction estimateDetailCostUsd(requestBody, opts) {\n  const o = opts || {};\n  const P = o.prices || DEFAULT_PRICES;\n  const cpt = o.chars_per_token || 2;\n  const chars = ((requestBody && requestBody.messages) || []).reduce((a, m) => a + String(m.content || '').length, 0);\n  const inTok = Math.ceil(chars / cpt);\n  const outTok = o.out_tokens != null\n    ? o.out_tokens\n    : Math.min((requestBody && requestBody.max_tokens) || MAX_TOKENS, o.expected_out_tokens || 1600);\n  return (inTok * P.miss + outTok * P.out) / 1e6;\n}\n\nfunction detailGate(args, C) {\n  const a = args || {};\n  const c = C || {};\n  const perQ = c.detail_cap_usd_per_question != null ? Number(c.detail_cap_usd_per_question) : DEFAULT_DETAIL_CAP_PER_Q;\n  const itemCount = Math.max(0, Number(a.itemCount) || 0);\n  const cap = itemCount * perQ;\n  const spentDetail = Number(a.spentDetailSet) || 0;\n  const spentMonth = Number(a.spentMonth) || 0;\n  const est = Number(a.est) || 0;\n  const monthly = c.monthly_budget_usd != null ? Number(c.monthly_budget_usd) : DEFAULT_MONTHLY_BUDGET;\n  const stop = c.stop_ratio != null ? Number(c.stop_ratio) : DEFAULT_STOP_RATIO;\n  if (spentDetail + est > cap + 1e-12) {\n    return { allow: false, reason: 'detail_set_cap', cap };\n  }\n  if (spentMonth + est >= monthly * stop) {\n    return { allow: false, reason: 'detail_budget_stop', cap };\n  }\n  return { allow: true, reason: null, cap };\n}\n\nfunction resolveDetailClick(row) {\n  const r = row || {};\n  const status = String(r.after_status || r.detail_status || 'none');\n  const reason = String(r.enqueue_reason || '');\n  if ((status === 'ready' || reason === 'already_ready') && r.detail_text) {\n    return { action: 'send', texts: splitForTelegram(String(r.detail_text)) };\n  }\n  if (reason === 'ok') {\n    return {\n      action: 'enqueue',\n      message: 'Готовлю подробное объяснение, пришлю через пару минут.',\n    };\n  }\n  if (status === 'pending' || reason === 'already_pending') {\n    return { action: 'pending', message: 'Уже готовлю подробное объяснение…' };\n  }\n  if (status === 'skipped_budget' || reason === 'skipped_budget') {\n    return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };\n  }\n  if (reason === 'limit') {\n    return { action: 'error', message: 'Лимит запросов «Подробнее» на этот месяц исчерпан.' };\n  }\n  if (reason === 'failed_permanent') {\n    return {\n      action: 'error',\n      message: 'Не получилось подготовить подробное объяснение для этого вопроса.',\n    };\n  }\n  if (r.enqueue_ok === false && (reason === 'budget' || reason === 'not_owner' || reason === 'not_found' || reason === 'enqueue_failed')) {\n    if (reason === 'budget') {\n      return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };\n    }\n    return { action: 'error', message: 'Не удалось запросить подробное объяснение.' };\n  }\n  return {\n    action: 'enqueue',\n    message: 'Готовлю подробное объяснение, пришлю через пару минут.',\n  };\n}\n\nmodule.exports = {\n  PROMPT_VERSION,\n  MODEL,\n  MAX_TOKENS,\n  TEMPERATURE,\n  MAX_FRAGMENTS,\n  MIN_DETAIL_CHARS,\n  MAX_DETAIL_CHARS,\n  TARGET_MIN,\n  TARGET_MAX,\n  TG_MAX,\n  DETAIL_HEADER,\n  DEFAULT_PRICES,\n  DEFAULT_DETAIL_CAP_PER_Q,\n  SYSTEM,\n  buildDetailMessages,\n  parseDetailResponse,\n  splitForTelegram,\n  truncateAtBoundary,\n  estimateDetailCostUsd,\n  detailGate,\n  resolveDetailClick,\n  normalizeFragments,\n};\n  return module.exports;\n})();\n\nconst { PROMPT_VERSION, buildDetailMessages, parseDetailResponse, estimateDetailCostUsd, detailGate, splitForTelegram } = __mods['exam_detail'];\nconst useEmbed = !!C.ollama_base && Number(rows[0].chunk_embedded) > 0;\nreturn rows.map((r) => {\n  const terms = namedTerms(r.question_text, { max_terms: C.max_terms });\n  return {\n    json: {\n      item_id: r.item_id,\n      ordinal: r.ordinal,\n      question_text: r.question_text,\n      etalon: r.etalon,\n      bullets: r.bullets,\n      item_count: Number(r.item_count) || rows.length,\n      user_id: r.user_id,\n      spent_detail_usd: Number(r.spent_detail_usd) || 0,\n      spent_month_usd: Number(r.spent_month_usd) || 0,\n      notify,\n      search_text: buildQuery(r.question_text, terms),\n      terms: terms.map((t) => t.stem),\n      use_embed: useEmbed,\n      ollama_url: C.ollama_base + '/api/embeddings',\n      body: JSON.stringify({ model: C.ollama_embed_model, prompt: String(r.question_text || '').slice(0, 2000) }),\n    },\n  };\n});"
       }
     },
     {
-      "id": "ce0ca304-243b-4216-ae0d-0454e92215df",
+      "id": "b3d810d0-3052-406a-9f1b-d5fba6096fa0",
       "name": "IF — Detail Has Items",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1236,7 +1236,7 @@
           },
           "conditions": [
             {
-              "id": "93a4c19b-77db-461a-a888-1c513ec4b2d5",
+              "id": "865a79cb-8e95-47b5-b666-1cf4a296c315",
               "leftValue": "={{ !!$json.item_id }}",
               "rightValue": "",
               "operator": {
@@ -1251,7 +1251,7 @@
       }
     },
     {
-      "id": "2f173b92-acf4-4c4c-83e4-c4043f9a2cb5",
+      "id": "74bf0c15-96dc-49a2-b0bf-ad126ee1da92",
       "name": "IF — Detail Use Embed",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1268,7 +1268,7 @@
           },
           "conditions": [
             {
-              "id": "fdeb4154-d907-46c9-9cb7-5d2a34fb0aaf",
+              "id": "93b44593-ef9b-46e6-a1c6-a0669a58d837",
               "leftValue": "={{ $json.use_embed === true }}",
               "rightValue": "",
               "operator": {
@@ -1283,7 +1283,7 @@
       }
     },
     {
-      "id": "2e231dc1-90fc-4223-90b8-9f81effc34a8",
+      "id": "e8abc8c1-abd0-4386-af8d-c14227c1774f",
       "name": "HTTP — Ollama Detail Embedding",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1306,7 +1306,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "61aafde5-ee11-4629-9963-fd076225d22f",
+      "id": "c36046c7-dd81-4912-b07a-82114a417251",
       "name": "Run — Loop Detail Embeddings",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -1320,7 +1320,7 @@
       }
     },
     {
-      "id": "d0c4c1a6-d420-41b5-9d92-6c355385577d",
+      "id": "41d96ecb-c8c3-46fd-8d83-8d93c0155d80",
       "name": "Run — Detail Attach Embedding",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1333,7 +1333,7 @@
       }
     },
     {
-      "id": "696847a7-63a2-48ab-aca0-9929d37476d2",
+      "id": "670fd728-755d-40a7-a357-bcd68a81d945",
       "name": "DB — Detail Match Chunks",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1358,7 +1358,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "2385f2e4-a603-4df8-8b9d-d59be8bbd75c",
+      "id": "a280a187-e87a-4acc-93b7-ea1136a47240",
       "name": "Run — Detail Build",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1367,11 +1367,11 @@
         1220
       ],
       "parameters": {
-        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst plan = $('Run — Detail Attach Embedding').all().map((i) => i.json).filter((p) => p && p.item_id);\nif (!plan.length) {\n  const first = (items[0] && items[0].json) || {};\n  return [{ json: first.detail_empty ? first : { detail_empty: true } }];\n}\nconst __mods = {};\n\nconst __req = (p) => {\n  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n  if (!__mods[k]) throw new Error('embed: missing module ' + k);\n  return __mods[k];\n};\n\n// ---- exam_retrieval.js (embedded from n8n/lib) ----\n__mods['exam_retrieval'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst RETRIEVAL = Object.freeze({\n  top_k: 6, // fragments given to the generator and the reviewer\n  pool: 12, // candidates asked from match_exam_chunks (max 20 there), re-ranked here\n  min_chunk_chars: 200, // shorter chunks are merged at chunking time and ignored at query time\n  term_boost: 0.04, // max score bonus (cosine scale 0..1) for a chunk that contains all named terms\n  max_terms: 6,\n});\n\nconst STOP = new Set((\n  'какой какая какое какие каких какого какому каким какими какую такое такой такая такие этого этой этом этих ' +\n  'чтобы чего чему чем сколько когда почему зачем которые которая который которое которых которого ' +\n  'верно верное верный неверно утверждение утверждения вариант варианты ответ ответы вопрос ' +\n  'относятся относится называется называют понимают понимается выделяют выделяет описывают описывает ' +\n  'основные основной основная основное главные главное такое также помимо между через после перед ' +\n  'является являются может могут нужно можно должен должна должны будет иметь имеют ' +\n  'расскажите опишите назовите перечислите дайте приведите объясните раскройте сравните ' +\n  'особенности характеристика характеристики понятие понятия определение определения кратко подробно'\n).split(/\\s+/));\n\nfunction norm(s) {\n  return String(s == null ? '' : s)\n    .toLowerCase()\n    .replace(/ё/g, 'е')\n    .replace(/[^a-zа-я0-9]+/g, ' ')\n    .trim();\n}\n\nfunction stemOf(w) {\n  const keep = w.length >= 10 ? 7 : w.length >= 8 ? 6 : w.length >= 6 ? 5 : 4;\n  return w.slice(0, keep);\n}\n\nfunction namedTerms(question, opts) {\n  const o = { ...RETRIEVAL, ...(opts || {}) };\n  const seen = new Set();\n  const words = [];\n  for (const w of norm(question).split(' ')) {\n    if (w.length < 5 || STOP.has(w) || /^\\d+$/.test(w)) continue;\n    const stem = stemOf(w);\n    if (seen.has(stem)) continue;\n    seen.add(stem);\n    words.push({ word: w, stem });\n  }\n  return words\n    .map((t, i) => ({ t, i }))\n    .sort((a, b) => b.t.word.length - a.t.word.length || a.i - b.i)\n    .slice(0, o.max_terms)\n    .sort((a, b) => a.i - b.i)\n    .map((x) => x.t);\n}\n\nfunction buildQuery(question, terms) {\n  const q = String(question == null ? '' : question).replace(/\\s+/g, ' ').trim();\n  const t = (terms || []).map((x) => x.word).join(' ');\n  return (t ? `${q} ${t}` : q).slice(0, 2000);\n}\n\nfunction rankChunks(cands, terms, opts) {\n  const o = { ...RETRIEVAL, ...(opts || {}) };\n  const all = (Array.isArray(cands) ? cands : []).filter((c) => c && typeof c.text === 'string' && c.text.trim());\n  const usable = all.filter((c) => c.text.trim().length >= o.min_chunk_chars);\n  const pool = usable.length ? usable : all.slice(0, o.top_k);\n  const ts = (terms || []).filter((t) => t && t.stem);\n  const n = pool.length;\n  const normed = pool.map((c) => norm(c.text));\n  const weight = ts.map((t) => {\n    const df = normed.filter((h) => h.includes(t.stem)).length;\n    return Math.max(0, Math.log((n + 1) / (df + 1)));\n  });\n  const total = weight.reduce((a, b) => a + b, 0);\n  const scored = pool.map((c, i) => {\n    let got = 0;\n    let matched = 0;\n    ts.forEach((t, j) => {\n      if (normed[i].includes(t.stem)) {\n        got += weight[j];\n        matched += 1;\n      }\n    });\n    const bonus = total > 0 ? o.term_boost * (got / total) : 0;\n    return { text: c.text, score: Number(c.score) || 0, rank_score: (Number(c.score) || 0) + bonus, matched, i };\n  });\n  scored.sort((a, b) => b.rank_score - a.rank_score || a.i - b.i);\n  return scored.slice(0, o.top_k).map(({ i: _i, ...rest }) => rest);\n}\n\nfunction chunkText(text, size, overlap, min) {\n  const minChars = min == null ? RETRIEVAL.min_chunk_chars : min;\n  const hard = Math.floor(size * 1.25);\n  const paras = String(text || '')\n    .replace(/\\r/g, '')\n    .split(/\\n{2,}/)\n    .map((p) => p.replace(/\\s+/g, ' ').trim())\n    .filter(Boolean);\n  const out = [];\n  let cur = '';\n  const flush = () => {\n    if (cur.trim()) out.push(cur.trim());\n    cur = '';\n  };\n  for (const p of paras) {\n    if (p.length > size) {\n      const head = cur && cur.length < minChars ? cur + '\\n' : '';\n      if (head) cur = '';\n      flush();\n      const body = head + p;\n      for (let i = 0; i < body.length; i += size - overlap) {\n        out.push(body.slice(i, i + size));\n        if (i + size >= body.length) break;\n      }\n      continue;\n    }\n    if (cur && (cur + '\\n' + p).length > size && !(cur.length < minChars && (cur + '\\n' + p).length <= hard)) flush();\n    cur = cur ? cur + '\\n' + p : p;\n  }\n  flush();\n  const res = [];\n  for (const c of out) {\n    if (c.length < minChars && res.length && (res[res.length - 1] + '\\n' + c).length <= hard) res[res.length - 1] += '\\n' + c;\n    else res.push(c);\n  }\n  return res;\n}\n\nmodule.exports = { RETRIEVAL, STOP, norm, stemOf, namedTerms, buildQuery, rankChunks, chunkText };\n  return module.exports;\n})();\n\nconst { rankChunks } = __mods['exam_retrieval'];\nconst __mods = {};\n\nconst __req = (p) => {\n  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n  if (!__mods[k]) throw new Error('embed: missing module ' + k);\n  return __mods[k];\n};\n\n// ---- channel_core.js (embedded from n8n/lib) ----\n__mods['channel_core'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst { LIMITS } = require('./source_links');\n\nconst CHANNEL_RE = /^[a-z][a-z0-9_]{1,15}$/;\nconst COMMAND_RE = /^[a-z][a-z0-9_]*$/;\nconst EVENT_KINDS = ['command', 'text', 'button', 'file'];\nconst FILE_KINDS = ['audio', 'video', 'document'];\nconst EXPECT_VALUES = ['text', 'file', 'link', null];\n\nfunction bad(field) {\n  const err = new Error(`invalid_event: ${field}`);\n  err.code = 'invalid_event';\n  err.field = field;\n  return err;\n}\n\nfunction badOut(field) {\n  const err = new Error(`invalid_outgoing: ${field}`);\n  err.code = 'invalid_outgoing';\n  err.field = field;\n  return err;\n}\n\nfunction utf8Bytes(str) {\n  return Buffer.byteLength(String(str), 'utf8');\n}\n\nfunction codePointLength(str) {\n  return Array.from(String(str)).length;\n}\n\nfunction truncateCodePoints(str, max) {\n  const arr = Array.from(String(str));\n  return arr.length > max ? arr.slice(0, max).join('') : String(str);\n}\n\nfunction cleanLine(str, max) {\n  const s = String(str).replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim();\n  return truncateCodePoints(s, max);\n}\n\nfunction idString(value, field, max) {\n  if (typeof value === 'number' && Number.isFinite(value)) value = String(value);\n  if (typeof value !== 'string') throw bad(field);\n  const s = value.trim();\n  if (!s || s.length > max) throw bad(field);\n  if (/[\\x00-\\x1f\\x7f]/.test(s)) throw bad(field);\n  return s;\n}\n\nfunction normalizeFile(raw) {\n  if (!raw || typeof raw !== 'object') throw bad('file');\n  const ref = idString(raw.ref, 'file.ref', LIMITS.file_ref_max);\n  if (!FILE_KINDS.includes(raw.kind)) throw bad('file.kind');\n  const file = { ref, kind: raw.kind };\n  if (typeof raw.name === 'string' && raw.name.trim()) file.name = cleanLine(raw.name, LIMITS.file_name_max);\n  if (typeof raw.mime === 'string' && raw.mime.trim()) {\n    file.mime = cleanLine(raw.mime, LIMITS.mime_max).toLowerCase();\n  }\n  if (raw.size_bytes != null) {\n    const n = Number(raw.size_bytes);\n    if (!Number.isFinite(n) || n < 0) throw bad('file.size_bytes');\n    file.size_bytes = Math.floor(n);\n  }\n  return file;\n}\n\nfunction normalizeIncoming(raw) {\n  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('event');\n  if (typeof raw.channel !== 'string' || !CHANNEL_RE.test(raw.channel)) throw bad('channel');\n  if (!EVENT_KINDS.includes(raw.kind)) throw bad('kind');\n\n  const ev = {\n    channel: raw.channel,\n    external_user_id: idString(raw.external_user_id, 'external_user_id', LIMITS.external_id_max),\n    external_chat_id: idString(raw.external_chat_id, 'external_chat_id', LIMITS.external_id_max),\n    event_id: idString(raw.event_id, 'event_id', LIMITS.event_id_max),\n    kind: raw.kind,\n  };\n\n  if (raw.kind === 'command') {\n    if (typeof raw.command !== 'string') throw bad('command');\n    const cmd = raw.command.trim().replace(/^\\//, '').split('@')[0].toLowerCase();\n    if (!cmd || cmd.length > LIMITS.command_max || !COMMAND_RE.test(cmd)) throw bad('command');\n    ev.command = cmd;\n  }\n\n  if (raw.kind === 'text') {\n    if (typeof raw.text !== 'string') throw bad('text');\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  } else if (typeof raw.text === 'string' && raw.text.trim()) {\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  }\n\n  if (Array.isArray(raw.link_urls)) {\n    const links = [];\n    for (const u of raw.link_urls) {\n      if (typeof u !== 'string') continue;\n      const s = u.trim();\n      if (!s || s.length > LIMITS.url_max_length) continue;\n      links.push(s);\n      if (links.length >= LIMITS.max_urls_considered) break;\n    }\n    if (links.length) ev.link_urls = links;\n  }\n\n  if (raw.kind === 'button') {\n    if (typeof raw.button_id !== 'string' || !raw.button_id) throw bad('button_id');\n    if (utf8Bytes(raw.button_id) > LIMITS.button_id_max_bytes) throw bad('button_id');\n    ev.button_id = raw.button_id;\n  }\n\n  if (raw.kind === 'file') ev.file = normalizeFile(raw.file);\n\n  if (typeof raw.display_name === 'string' && raw.display_name.trim()) {\n    ev.display_name = cleanLine(raw.display_name, LIMITS.display_name_max);\n  }\n  return ev;\n}\n\nfunction validateButton(btn, seen) {\n  if (!btn || typeof btn !== 'object') throw badOut('button');\n  if (typeof btn.label !== 'string' || !btn.label.trim()) throw badOut('button.label');\n  if (codePointLength(btn.label) > LIMITS.button_label_max) throw badOut('button.label');\n  if (typeof btn.id !== 'string' || !btn.id) throw badOut('button.id');\n  if (utf8Bytes(btn.id) > LIMITS.button_id_max_bytes) throw badOut('button.id');\n  if (seen.has(btn.id)) throw badOut('button.id_duplicate');\n  seen.add(btn.id);\n}\n\nfunction validateOutgoing(msg, opts = {}) {\n  if (!msg || typeof msg !== 'object') throw badOut('message');\n  const to = msg.to;\n  if (!to || typeof to !== 'object') throw badOut('to');\n  if (typeof to.channel !== 'string' || !CHANNEL_RE.test(to.channel)) throw badOut('to.channel');\n  if (typeof to.external_chat_id !== 'string' || !to.external_chat_id) throw badOut('to.external_chat_id');\n  if (typeof msg.text !== 'string' || !msg.text.trim()) throw badOut('text');\n  const maxText = opts.max_text == null ? LIMITS.telegram_text_limit : opts.max_text;\n  if (msg.text.length > maxText) throw badOut('text_too_long');\n  if (msg.expect !== undefined && !EXPECT_VALUES.includes(msg.expect)) throw badOut('expect');\n\n  if (msg.buttons !== undefined && msg.buttons !== null) {\n    if (!Array.isArray(msg.buttons)) throw badOut('buttons');\n    if (msg.buttons.length > LIMITS.max_button_rows) throw badOut('buttons.rows');\n    const seen = new Set();\n    for (const row of msg.buttons) {\n      if (!Array.isArray(row) || !row.length) throw badOut('buttons.row');\n      if (row.length > LIMITS.max_buttons_per_row) throw badOut('buttons.per_row');\n      for (const btn of row) validateButton(btn, seen);\n    }\n  }\n  return msg;\n}\n\nfunction splitText(text, limit = LIMITS.telegram_text_limit) {\n  const src = text == null ? '' : String(text);\n  const max = Math.max(1, Math.floor(Number(limit) || LIMITS.telegram_text_limit));\n  if (src.length <= max) return src.trim() ? [src] : [];\n  const out = [];\n  let rest = src;\n  while (rest.length > max) {\n    let cut = -1;\n    const window = rest.slice(0, max + 1);\n    for (const sep of ['\\n\\n', '\\n', ' ']) {\n      const idx = window.lastIndexOf(sep);\n      if (idx > 0) {\n        cut = idx;\n        break;\n      }\n    }\n    if (cut <= 0) {\n      cut = max;\n      const code = rest.charCodeAt(cut - 1);\n      if (code >= 0xd800 && code <= 0xdbff && cut > 1) cut -= 1; // keep surrogate pair whole\n    }\n    const piece = rest.slice(0, cut).trim();\n    if (piece) out.push(piece);\n    rest = rest.slice(cut).replace(/^\\s+/, '');\n  }\n  if (rest.trim()) out.push(rest);\n  return out;\n}\n\nmodule.exports = {\n  CHANNEL_RE,\n  EVENT_KINDS,\n  FILE_KINDS,\n  utf8Bytes,\n  codePointLength,\n  truncateCodePoints,\n  normalizeIncoming,\n  validateOutgoing,\n  splitText,\n};\n  return module.exports;\n})();\n\n// ---- exam_detail.js (embedded from n8n/lib) ----\n__mods['exam_detail'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst { codePointLength, truncateCodePoints } = require('./channel_core');\n\nconst PROMPT_VERSION = 'exam_detail_v1';\nconst MODEL = 'deepseek-flash';\nconst MAX_TOKENS = 2200;\nconst TEMPERATURE = 0.3;\nconst MAX_FRAGMENTS = 14;\nconst MIN_DETAIL_CHARS = 800;\nconst MAX_DETAIL_CHARS = 3800;\nconst TARGET_MIN = 2500;\nconst TARGET_MAX = 3300;\nconst TG_MAX = 3900;\nconst DETAIL_HEADER = 'Подробнее:';\nconst DEFAULT_PRICES = Object.freeze({ miss: 0.3, hit: 0.006, out: 1.2 });\nconst DEFAULT_DETAIL_CAP_PER_Q = 0.005;\nconst DEFAULT_MONTHLY_BUDGET = 5;\nconst DEFAULT_STOP_RATIO = 0.8;\n\nconst SYSTEM = [\n  'Ты помогаешь студентке готовиться к экзамену по психологии. Дай подробное объяснение к одному вопросу — объёмом около одной страницы А4.',\n  '',\n  'Вход:',\n  'ВОПРОС — формулировка экзаменационного вопроса',\n  'ЭТАЛОН — короткий эталон ответа (2–5 предложений) и опорные пункты; держи согласованность с ними, но не копируй их дословно',\n  'ФРАГМЕНТЫ — 10–14 отрывков материалов курса',\n  '',\n  'Структура ответа (обычный текст, без Markdown-разметки и без HTML; короткие заголовки-строки допустимы):',\n  '1) определение / суть;',\n  '2) механизм, теория;',\n  '3) примеры;',\n  '4) как работает психолог (в методе PSY2.0 — только если фрагменты об этом говорят);',\n  '5) краткий итог в 2–3 предложения.',\n  '',\n  'Правила:',\n  '1. Опирайся ТОЛЬКО на фрагменты. Термины, определения, фамилии, даты, детали случаев — только из них. Ничего не выдумывай.',\n  '2. Чего во фрагментах нет — не додумывай. Лучше короче, чем выдумка. Можно прямо написать, что в материалах курса этого нет.',\n  '3. Психосоматические и ГНМ-утверждения подавай как «согласно методу курса» / «в концепции курса», без медицинских обещаний. Никогда не советуй отказываться от лечения или врача.',\n  '4. Объём: цель 2500–3300 знаков, жёсткий максимум 3800. Не раздувай водой.',\n  '5. Если фрагменты слабо покрывают вопрос, всё равно собери честный ответ по тому, что есть, и поставь \"grounded\": false. Если опираешься на фрагменты — \"grounded\": true.',\n  '',\n  'Ответ — только JSON без Markdown и без пояснений вне JSON:',\n  '{\"detail\":\"...\",\"grounded\":true}',\n].join('\\n');\n\n\nfunction cleanControl(str) {\n  return String(str == null ? '' : str)\n    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+/g, ' ')\n    .replace(/\\u007f/g, ' ');\n}\n\nfunction clean(str, max) {\n  const s = cleanControl(str).replace(/[ \\t]+/g, ' ').trim();\n  return max ? truncateCodePoints(s, max) : s;\n}\n\nfunction asArray(v) {\n  if (Array.isArray(v)) return v;\n  if (typeof v === 'string') {\n    try {\n      const p = JSON.parse(v);\n      return Array.isArray(p) ? p : [];\n    } catch (_e) {\n      return [];\n    }\n  }\n  return [];\n}\n\nfunction parseJsonLoose(text) {\n  let s = String(text || '').trim();\n  const fence = /^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i.exec(s);\n  if (fence) s = fence[1].trim();\n  try {\n    return JSON.parse(s);\n  } catch (_e) {\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) {\n      try {\n        return JSON.parse(s.slice(a, b + 1));\n      } catch (_e2) {\n        return null;\n      }\n    }\n    return null;\n  }\n}\n\nfunction truncateAtBoundary(text, max) {\n  const s = String(text == null ? '' : text);\n  if (codePointLength(s) <= max) return s;\n  const hard = truncateCodePoints(s, max);\n  const para = Math.max(hard.lastIndexOf('\\n\\n'), hard.lastIndexOf('\\n'));\n  if (para >= Math.floor(max * 0.6)) return hard.slice(0, para).trimEnd();\n  const sentence = Math.max(hard.lastIndexOf('. '), hard.lastIndexOf('! '), hard.lastIndexOf('? '));\n  if (sentence >= Math.floor(max * 0.6)) return hard.slice(0, sentence + 1).trimEnd();\n  const space = hard.lastIndexOf(' ');\n  if (space >= Math.floor(max * 0.5)) return hard.slice(0, space).trimEnd();\n  return hard.trimEnd();\n}\n\nfunction normalizeFragments(fragments, max) {\n  const limit = max == null ? MAX_FRAGMENTS : max;\n  return asArray(fragments)\n    .map((f) => {\n      if (typeof f === 'string') return clean(f, 2000);\n      if (f && typeof f === 'object' && f.text != null) return clean(f.text, 2000);\n      return '';\n    })\n    .filter(Boolean)\n    .slice(0, limit);\n}\n\nfunction buildUser(input) {\n  const q = clean(input && input.question, 1200);\n  const etalon = clean(input && input.etalon, 2000);\n  const bullets = asArray(input && input.bullets).map((b) => clean(b, 400)).filter(Boolean).slice(0, 8);\n  const frags = normalizeFragments(input && input.fragments, input && input.max_fragments);\n  const lines = ['ВОПРОС', q || '(пусто)', '', 'ЭТАЛОН', etalon || '(пусто)'];\n  if (bullets.length) {\n    lines.push('', 'ПУНКТЫ');\n    for (const b of bullets) lines.push('• ' + b);\n  }\n  lines.push('', 'ФРАГМЕНТЫ МАТЕРИАЛОВ');\n  if (!frags.length) lines.push('Фрагментов нет.');\n  else frags.forEach((t, i) => lines.push('[' + (i + 1) + '] ' + t));\n  return lines.join('\\n');\n}\n\nfunction buildDetailMessages(input, opts) {\n  const o = opts || {};\n  const system = o.system != null ? String(o.system) : SYSTEM;\n  const payload = { ...(input || {}), max_fragments: o.max_fragments != null ? o.max_fragments : MAX_FRAGMENTS };\n  const user = buildUser(payload);\n  const body = {\n    model: o.model || MODEL,\n    messages: [\n      { role: 'system', content: system },\n      { role: 'user', content: user },\n    ],\n    max_tokens: o.max_tokens != null ? o.max_tokens : MAX_TOKENS,\n    temperature: o.temperature != null ? o.temperature : TEMPERATURE,\n    response_format: { type: 'json_object' },\n    stream: false,\n    thinking: { type: o.thinking === true ? 'enabled' : 'disabled' },\n  };\n  return { system, user, messages: body.messages, request_body: body, prompt_version: PROMPT_VERSION };\n}\n\nfunction parseDetailResponse(raw) {\n  let content = raw;\n  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {\n    if (typeof raw.content === 'string') content = raw.content;\n    else if (raw.choices && raw.choices[0] && raw.choices[0].message) content = raw.choices[0].message.content;\n  }\n  const obj = parseJsonLoose(cleanControl(content));\n  if (!obj || typeof obj !== 'object') return { ok: false, detail: '', grounded: false, error: 'bad_json' };\n  let detail = cleanControl(obj.detail == null ? '' : obj.detail).replace(/\\r\\n/g, '\\n').trim();\n  detail = detail.replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n');\n  if (!detail) return { ok: false, detail: '', grounded: false, error: 'empty' };\n  if (codePointLength(detail) < MIN_DETAIL_CHARS) {\n    return { ok: false, detail: '', grounded: false, error: 'too_short' };\n  }\n  if (codePointLength(detail) > MAX_DETAIL_CHARS) {\n    detail = truncateAtBoundary(detail, MAX_DETAIL_CHARS);\n  }\n  const grounded = obj.grounded === true;\n  return { ok: true, detail, grounded, error: null };\n}\n\nfunction splitForTelegram(text, max) {\n  const limit = max == null ? TG_MAX : max;\n  let body = cleanControl(text).replace(/\\r\\n/g, '\\n').trim();\n  if (!body) return [];\n  const header = DETAIL_HEADER;\n  const headerBudget = codePointLength(header) + 1;\n  if (!body.startsWith(header)) {\n  }\n  const parts = [];\n  let rest = body;\n  while (rest && parts.length < 3) {\n    const isFirst = parts.length === 0;\n    const prefix = isFirst && !rest.startsWith(header) ? header + '\\n' : '';\n    const room = limit - codePointLength(prefix);\n    if (room < 32) break;\n    if (codePointLength(rest) <= room) {\n      parts.push(prefix + rest);\n      rest = '';\n      break;\n    }\n    const window = truncateCodePoints(rest, room);\n    let cut = -1;\n    const para = window.lastIndexOf('\\n\\n');\n    if (para >= Math.floor(room * 0.4)) cut = para;\n    if (cut < 0) {\n      const nl = window.lastIndexOf('\\n');\n      if (nl >= Math.floor(room * 0.4)) cut = nl;\n    }\n    if (cut < 0) {\n      const sent = Math.max(window.lastIndexOf('. '), window.lastIndexOf('! '), window.lastIndexOf('? '));\n      if (sent >= Math.floor(room * 0.4)) cut = sent + 1;\n    }\n    if (cut < 0) {\n      const sp = window.lastIndexOf(' ');\n      if (sp >= Math.floor(room * 0.3)) cut = sp;\n    }\n    if (cut < 0) cut = codePointLength(window);\n    let chunk = truncateCodePoints(rest, cut).trimEnd();\n    if (cut === codePointLength(window) && codePointLength(rest) > room) {\n      const sp = chunk.lastIndexOf(' ');\n      if (sp >= Math.floor(room * 0.3)) chunk = chunk.slice(0, sp).trimEnd();\n    }\n    if (!chunk) {\n      chunk = truncateCodePoints(rest, room).trimEnd();\n    }\n    parts.push(prefix + chunk);\n    rest = rest.slice(Array.from(chunk).length).replace(/^\\s+/, '');\n  }\n  if (rest && parts.length) {\n    const last = parts[parts.length - 1];\n    const room = limit - codePointLength(last) - 1;\n    if (room > 20) {\n      parts[parts.length - 1] = last + '\\n' + truncateAtBoundary(rest, room);\n    }\n  }\n  return parts.filter((p) => codePointLength(p) > 0).map((p) => (codePointLength(p) > limit ? truncateAtBoundary(p, limit) : p));\n}\n\nfunction estimateDetailCostUsd(requestBody, opts) {\n  const o = opts || {};\n  const P = o.prices || DEFAULT_PRICES;\n  const cpt = o.chars_per_token || 2;\n  const chars = ((requestBody && requestBody.messages) || []).reduce((a, m) => a + String(m.content || '').length, 0);\n  const inTok = Math.ceil(chars / cpt);\n  const outTok = o.out_tokens != null\n    ? o.out_tokens\n    : Math.min((requestBody && requestBody.max_tokens) || MAX_TOKENS, o.expected_out_tokens || 1600);\n  return (inTok * P.miss + outTok * P.out) / 1e6;\n}\n\nfunction detailGate(args, C) {\n  const a = args || {};\n  const c = C || {};\n  const perQ = c.detail_cap_usd_per_question != null ? Number(c.detail_cap_usd_per_question) : DEFAULT_DETAIL_CAP_PER_Q;\n  const itemCount = Math.max(0, Number(a.itemCount) || 0);\n  const cap = itemCount * perQ;\n  const spentDetail = Number(a.spentDetailSet) || 0;\n  const spentMonth = Number(a.spentMonth) || 0;\n  const est = Number(a.est) || 0;\n  const monthly = c.monthly_budget_usd != null ? Number(c.monthly_budget_usd) : DEFAULT_MONTHLY_BUDGET;\n  const stop = c.stop_ratio != null ? Number(c.stop_ratio) : DEFAULT_STOP_RATIO;\n  if (spentDetail + est > cap + 1e-12) {\n    return { allow: false, reason: 'detail_set_cap', cap };\n  }\n  if (spentMonth + est >= monthly * stop) {\n    return { allow: false, reason: 'detail_budget_stop', cap };\n  }\n  return { allow: true, reason: null, cap };\n}\n\nfunction resolveDetailClick(row) {\n  const r = row || {};\n  const status = String(r.after_status || r.detail_status || 'none');\n  const reason = String(r.enqueue_reason || '');\n  if ((status === 'ready' || reason === 'already_ready') && r.detail_text) {\n    return { action: 'send', texts: splitForTelegram(String(r.detail_text)) };\n  }\n  if (reason === 'ok') {\n    return {\n      action: 'enqueue',\n      message: 'Готовлю подробное объяснение, пришлю через пару минут.',\n    };\n  }\n  if (status === 'pending' || reason === 'already_pending') {\n    return { action: 'pending', message: 'Уже готовлю подробное объяснение…' };\n  }\n  if (status === 'skipped_budget' || reason === 'skipped_budget') {\n    return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };\n  }\n  if (reason === 'limit') {\n    return { action: 'error', message: 'Лимит запросов «Подробнее» на этот месяц исчерпан.' };\n  }\n  if (reason === 'failed_permanent') {\n    return {\n      action: 'error',\n      message: 'Не получилось подготовить подробное объяснение для этого вопроса.',\n    };\n  }\n  if (r.enqueue_ok === false && (reason === 'budget' || reason === 'not_owner' || reason === 'not_found' || reason === 'enqueue_failed')) {\n    if (reason === 'budget') {\n      return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };\n    }\n    return { action: 'error', message: 'Не удалось запросить подробное объяснение.' };\n  }\n  return {\n    action: 'enqueue',\n    message: 'Готовлю подробное объяснение, пришлю через пару минут.',\n  };\n}\n\nmodule.exports = {\n  PROMPT_VERSION,\n  MODEL,\n  MAX_TOKENS,\n  TEMPERATURE,\n  MAX_FRAGMENTS,\n  MIN_DETAIL_CHARS,\n  MAX_DETAIL_CHARS,\n  TARGET_MIN,\n  TARGET_MAX,\n  TG_MAX,\n  DETAIL_HEADER,\n  DEFAULT_PRICES,\n  DEFAULT_DETAIL_CAP_PER_Q,\n  SYSTEM,\n  buildDetailMessages,\n  parseDetailResponse,\n  splitForTelegram,\n  truncateAtBoundary,\n  estimateDetailCostUsd,\n  detailGate,\n  resolveDetailClick,\n  normalizeFragments,\n};\n  return module.exports;\n})();\n\nconst { PROMPT_VERSION, buildDetailMessages, parseDetailResponse, estimateDetailCostUsd, detailGate, splitForTelegram } = __mods['exam_detail'];\nconst parseJ = (v) => {\n  if (typeof v === 'string') { try { return JSON.parse(v); } catch (_e) { return null; } }\n  return v || null;\n};\nconst P = C.prices_usd_per_1m;\nconst out = [];\nlet spentDetail = Number(plan[0].spent_detail_usd) || 0;\nconst spentMonth = Number(plan[0].spent_month_usd) || 0;\nconst itemCount = Number(plan[0].item_count) || plan.length;\nfor (let idx = 0; idx < plan.length; idx += 1) {\n  const p = plan[idx];\n  const m = (items[idx] && items[idx].json) || {};\n  const cands = m.error === undefined ? parseJ(m.chunks) || [] : [];\n  const chunks = rankChunks(\n    cands,\n    (p.terms || []).map((stem) => ({ stem })),\n    { top_k: C.detail_top_k, min_chunk_chars: C.min_chunk_chars, term_boost: C.term_boost },\n  );\n  const bullets = parseJ(p.bullets) || [];\n  const built = buildDetailMessages(\n    { question: p.question_text, etalon: p.etalon, bullets, fragments: chunks.map((c) => c.text) },\n    { max_fragments: C.detail_top_k, max_tokens: C.detail_max_tokens, temperature: C.detail_temperature, model: C.llm_model },\n  );\n  const est = estimateDetailCostUsd(built.request_body, { prices: P, chars_per_token: C.chars_per_token }) * (C.detail_overrun || 1.2);\n  const gate = detailGate({ spentDetailSet: spentDetail, itemCount, spentMonth, est }, C);\n  if (!gate.allow) {\n    out.push({\n      json: {\n        item_id: p.item_id,\n        exam_set_id: $('DB — Claim Job').first().json.exam_set_id,\n        skip: true,\n        skip_reason: gate.reason,\n        notify: !!p.notify,\n        user_id: p.user_id,\n        detail_status: 'skipped_budget',\n        projected_usd: Number(est.toFixed(5)),\n      },\n    });\n    continue;\n  }\n  spentDetail += est;\n  out.push({\n    json: {\n      item_id: p.item_id,\n      exam_set_id: $('DB — Claim Job').first().json.exam_set_id,\n      skip: false,\n      notify: !!p.notify,\n      user_id: p.user_id,\n      request_body: built.request_body,\n      projected_usd: Number(est.toFixed(5)),\n    },\n  });\n}\nreturn out.length ? out : [{ json: { detail_empty: true } }];"
+        "jsCode": "const C = $('Run — Init').first().json.constants;\nconst plan = $('Run — Detail Attach Embedding').all().map((i) => i.json).filter((p) => p && p.item_id);\nif (!plan.length) {\n  const first = (items[0] && items[0].json) || {};\n  return [{ json: first.detail_empty ? first : { detail_empty: true } }];\n}\nconst __mods = {};\n\nconst __req = (p) => {\n  const k = String(p).replace(/^\\.\\//, '').replace(/\\.js$/, '');\n  if (!__mods[k]) throw new Error('embed: missing module ' + k);\n  return __mods[k];\n};\n\n// ---- exam_retrieval.js (embedded from n8n/lib) ----\n__mods['exam_retrieval'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst RETRIEVAL = Object.freeze({\n  top_k: 6, // fragments given to the generator and the reviewer\n  pool: 12, // candidates asked from match_exam_chunks (max 20 there), re-ranked here\n  min_chunk_chars: 200, // shorter chunks are merged at chunking time and ignored at query time\n  term_boost: 0.04, // max score bonus (cosine scale 0..1) for a chunk that contains all named terms\n  max_terms: 6,\n});\n\nconst STOP = new Set((\n  'какой какая какое какие каких какого какому каким какими какую такое такой такая такие этого этой этом этих ' +\n  'чтобы чего чему чем сколько когда почему зачем которые которая который которое которых которого ' +\n  'верно верное верный неверно утверждение утверждения вариант варианты ответ ответы вопрос ' +\n  'относятся относится называется называют понимают понимается выделяют выделяет описывают описывает ' +\n  'основные основной основная основное главные главное такое также помимо между через после перед ' +\n  'является являются может могут нужно можно должен должна должны будет иметь имеют ' +\n  'расскажите опишите назовите перечислите дайте приведите объясните раскройте сравните ' +\n  'особенности характеристика характеристики понятие понятия определение определения кратко подробно'\n).split(/\\s+/));\n\nfunction norm(s) {\n  return String(s == null ? '' : s)\n    .toLowerCase()\n    .replace(/ё/g, 'е')\n    .replace(/[^a-zа-я0-9]+/g, ' ')\n    .trim();\n}\n\nfunction stemOf(w) {\n  const keep = w.length >= 10 ? 7 : w.length >= 8 ? 6 : w.length >= 6 ? 5 : 4;\n  return w.slice(0, keep);\n}\n\nfunction namedTerms(question, opts) {\n  const o = { ...RETRIEVAL, ...(opts || {}) };\n  const seen = new Set();\n  const words = [];\n  for (const w of norm(question).split(' ')) {\n    if (w.length < 5 || STOP.has(w) || /^\\d+$/.test(w)) continue;\n    const stem = stemOf(w);\n    if (seen.has(stem)) continue;\n    seen.add(stem);\n    words.push({ word: w, stem });\n  }\n  return words\n    .map((t, i) => ({ t, i }))\n    .sort((a, b) => b.t.word.length - a.t.word.length || a.i - b.i)\n    .slice(0, o.max_terms)\n    .sort((a, b) => a.i - b.i)\n    .map((x) => x.t);\n}\n\nfunction buildQuery(question, terms) {\n  const q = String(question == null ? '' : question).replace(/\\s+/g, ' ').trim();\n  const t = (terms || []).map((x) => x.word).join(' ');\n  return (t ? `${q} ${t}` : q).slice(0, 2000);\n}\n\nfunction rankChunks(cands, terms, opts) {\n  const o = { ...RETRIEVAL, ...(opts || {}) };\n  const all = (Array.isArray(cands) ? cands : []).filter((c) => c && typeof c.text === 'string' && c.text.trim());\n  const usable = all.filter((c) => c.text.trim().length >= o.min_chunk_chars);\n  const pool = usable.length ? usable : all.slice(0, o.top_k);\n  const ts = (terms || []).filter((t) => t && t.stem);\n  const n = pool.length;\n  const normed = pool.map((c) => norm(c.text));\n  const weight = ts.map((t) => {\n    const df = normed.filter((h) => h.includes(t.stem)).length;\n    return Math.max(0, Math.log((n + 1) / (df + 1)));\n  });\n  const total = weight.reduce((a, b) => a + b, 0);\n  const scored = pool.map((c, i) => {\n    let got = 0;\n    let matched = 0;\n    ts.forEach((t, j) => {\n      if (normed[i].includes(t.stem)) {\n        got += weight[j];\n        matched += 1;\n      }\n    });\n    const bonus = total > 0 ? o.term_boost * (got / total) : 0;\n    return { text: c.text, score: Number(c.score) || 0, rank_score: (Number(c.score) || 0) + bonus, matched, i };\n  });\n  scored.sort((a, b) => b.rank_score - a.rank_score || a.i - b.i);\n  return scored.slice(0, o.top_k).map(({ i: _i, ...rest }) => rest);\n}\n\nfunction chunkText(text, size, overlap, min) {\n  const minChars = min == null ? RETRIEVAL.min_chunk_chars : min;\n  const hard = Math.floor(size * 1.25);\n  const paras = String(text || '')\n    .replace(/\\r/g, '')\n    .split(/\\n{2,}/)\n    .map((p) => p.replace(/\\s+/g, ' ').trim())\n    .filter(Boolean);\n  const out = [];\n  let cur = '';\n  const flush = () => {\n    if (cur.trim()) out.push(cur.trim());\n    cur = '';\n  };\n  for (const p of paras) {\n    if (p.length > size) {\n      const head = cur && cur.length < minChars ? cur + '\\n' : '';\n      if (head) cur = '';\n      flush();\n      const body = head + p;\n      for (let i = 0; i < body.length; i += size - overlap) {\n        out.push(body.slice(i, i + size));\n        if (i + size >= body.length) break;\n      }\n      continue;\n    }\n    if (cur && (cur + '\\n' + p).length > size && !(cur.length < minChars && (cur + '\\n' + p).length <= hard)) flush();\n    cur = cur ? cur + '\\n' + p : p;\n  }\n  flush();\n  const res = [];\n  for (const c of out) {\n    if (c.length < minChars && res.length && (res[res.length - 1] + '\\n' + c).length <= hard) res[res.length - 1] += '\\n' + c;\n    else res.push(c);\n  }\n  return res;\n}\n\nmodule.exports = { RETRIEVAL, STOP, norm, stemOf, namedTerms, buildQuery, rankChunks, chunkText };\n  return module.exports;\n})();\n\nconst { rankChunks } = __mods['exam_retrieval'];\n// ---- channel_core.js (embedded from n8n/lib) ----\n__mods['channel_core'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst { LIMITS } = require('./source_links');\n\nconst CHANNEL_RE = /^[a-z][a-z0-9_]{1,15}$/;\nconst COMMAND_RE = /^[a-z][a-z0-9_]*$/;\nconst EVENT_KINDS = ['command', 'text', 'button', 'file'];\nconst FILE_KINDS = ['audio', 'video', 'document'];\nconst EXPECT_VALUES = ['text', 'file', 'link', null];\n\nfunction bad(field) {\n  const err = new Error(`invalid_event: ${field}`);\n  err.code = 'invalid_event';\n  err.field = field;\n  return err;\n}\n\nfunction badOut(field) {\n  const err = new Error(`invalid_outgoing: ${field}`);\n  err.code = 'invalid_outgoing';\n  err.field = field;\n  return err;\n}\n\nfunction utf8Bytes(str) {\n  return Buffer.byteLength(String(str), 'utf8');\n}\n\nfunction codePointLength(str) {\n  return Array.from(String(str)).length;\n}\n\nfunction truncateCodePoints(str, max) {\n  const arr = Array.from(String(str));\n  return arr.length > max ? arr.slice(0, max).join('') : String(str);\n}\n\nfunction cleanLine(str, max) {\n  const s = String(str).replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim();\n  return truncateCodePoints(s, max);\n}\n\nfunction idString(value, field, max) {\n  if (typeof value === 'number' && Number.isFinite(value)) value = String(value);\n  if (typeof value !== 'string') throw bad(field);\n  const s = value.trim();\n  if (!s || s.length > max) throw bad(field);\n  if (/[\\x00-\\x1f\\x7f]/.test(s)) throw bad(field);\n  return s;\n}\n\nfunction normalizeFile(raw) {\n  if (!raw || typeof raw !== 'object') throw bad('file');\n  const ref = idString(raw.ref, 'file.ref', LIMITS.file_ref_max);\n  if (!FILE_KINDS.includes(raw.kind)) throw bad('file.kind');\n  const file = { ref, kind: raw.kind };\n  if (typeof raw.name === 'string' && raw.name.trim()) file.name = cleanLine(raw.name, LIMITS.file_name_max);\n  if (typeof raw.mime === 'string' && raw.mime.trim()) {\n    file.mime = cleanLine(raw.mime, LIMITS.mime_max).toLowerCase();\n  }\n  if (raw.size_bytes != null) {\n    const n = Number(raw.size_bytes);\n    if (!Number.isFinite(n) || n < 0) throw bad('file.size_bytes');\n    file.size_bytes = Math.floor(n);\n  }\n  return file;\n}\n\nfunction normalizeIncoming(raw) {\n  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('event');\n  if (typeof raw.channel !== 'string' || !CHANNEL_RE.test(raw.channel)) throw bad('channel');\n  if (!EVENT_KINDS.includes(raw.kind)) throw bad('kind');\n\n  const ev = {\n    channel: raw.channel,\n    external_user_id: idString(raw.external_user_id, 'external_user_id', LIMITS.external_id_max),\n    external_chat_id: idString(raw.external_chat_id, 'external_chat_id', LIMITS.external_id_max),\n    event_id: idString(raw.event_id, 'event_id', LIMITS.event_id_max),\n    kind: raw.kind,\n  };\n\n  if (raw.kind === 'command') {\n    if (typeof raw.command !== 'string') throw bad('command');\n    const cmd = raw.command.trim().replace(/^\\//, '').split('@')[0].toLowerCase();\n    if (!cmd || cmd.length > LIMITS.command_max || !COMMAND_RE.test(cmd)) throw bad('command');\n    ev.command = cmd;\n  }\n\n  if (raw.kind === 'text') {\n    if (typeof raw.text !== 'string') throw bad('text');\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  } else if (typeof raw.text === 'string' && raw.text.trim()) {\n    ev.text = truncateCodePoints(raw.text, LIMITS.text_max_chars + 1);\n  }\n\n  if (Array.isArray(raw.link_urls)) {\n    const links = [];\n    for (const u of raw.link_urls) {\n      if (typeof u !== 'string') continue;\n      const s = u.trim();\n      if (!s || s.length > LIMITS.url_max_length) continue;\n      links.push(s);\n      if (links.length >= LIMITS.max_urls_considered) break;\n    }\n    if (links.length) ev.link_urls = links;\n  }\n\n  if (raw.kind === 'button') {\n    if (typeof raw.button_id !== 'string' || !raw.button_id) throw bad('button_id');\n    if (utf8Bytes(raw.button_id) > LIMITS.button_id_max_bytes) throw bad('button_id');\n    ev.button_id = raw.button_id;\n  }\n\n  if (raw.kind === 'file') ev.file = normalizeFile(raw.file);\n\n  if (typeof raw.display_name === 'string' && raw.display_name.trim()) {\n    ev.display_name = cleanLine(raw.display_name, LIMITS.display_name_max);\n  }\n  return ev;\n}\n\nfunction validateButton(btn, seen) {\n  if (!btn || typeof btn !== 'object') throw badOut('button');\n  if (typeof btn.label !== 'string' || !btn.label.trim()) throw badOut('button.label');\n  if (codePointLength(btn.label) > LIMITS.button_label_max) throw badOut('button.label');\n  if (typeof btn.id !== 'string' || !btn.id) throw badOut('button.id');\n  if (utf8Bytes(btn.id) > LIMITS.button_id_max_bytes) throw badOut('button.id');\n  if (seen.has(btn.id)) throw badOut('button.id_duplicate');\n  seen.add(btn.id);\n}\n\nfunction validateOutgoing(msg, opts = {}) {\n  if (!msg || typeof msg !== 'object') throw badOut('message');\n  const to = msg.to;\n  if (!to || typeof to !== 'object') throw badOut('to');\n  if (typeof to.channel !== 'string' || !CHANNEL_RE.test(to.channel)) throw badOut('to.channel');\n  if (typeof to.external_chat_id !== 'string' || !to.external_chat_id) throw badOut('to.external_chat_id');\n  if (typeof msg.text !== 'string' || !msg.text.trim()) throw badOut('text');\n  const maxText = opts.max_text == null ? LIMITS.telegram_text_limit : opts.max_text;\n  if (msg.text.length > maxText) throw badOut('text_too_long');\n  if (msg.expect !== undefined && !EXPECT_VALUES.includes(msg.expect)) throw badOut('expect');\n\n  if (msg.buttons !== undefined && msg.buttons !== null) {\n    if (!Array.isArray(msg.buttons)) throw badOut('buttons');\n    if (msg.buttons.length > LIMITS.max_button_rows) throw badOut('buttons.rows');\n    const seen = new Set();\n    for (const row of msg.buttons) {\n      if (!Array.isArray(row) || !row.length) throw badOut('buttons.row');\n      if (row.length > LIMITS.max_buttons_per_row) throw badOut('buttons.per_row');\n      for (const btn of row) validateButton(btn, seen);\n    }\n  }\n  return msg;\n}\n\nfunction splitText(text, limit = LIMITS.telegram_text_limit) {\n  const src = text == null ? '' : String(text);\n  const max = Math.max(1, Math.floor(Number(limit) || LIMITS.telegram_text_limit));\n  if (src.length <= max) return src.trim() ? [src] : [];\n  const out = [];\n  let rest = src;\n  while (rest.length > max) {\n    let cut = -1;\n    const window = rest.slice(0, max + 1);\n    for (const sep of ['\\n\\n', '\\n', ' ']) {\n      const idx = window.lastIndexOf(sep);\n      if (idx > 0) {\n        cut = idx;\n        break;\n      }\n    }\n    if (cut <= 0) {\n      cut = max;\n      const code = rest.charCodeAt(cut - 1);\n      if (code >= 0xd800 && code <= 0xdbff && cut > 1) cut -= 1; // keep surrogate pair whole\n    }\n    const piece = rest.slice(0, cut).trim();\n    if (piece) out.push(piece);\n    rest = rest.slice(cut).replace(/^\\s+/, '');\n  }\n  if (rest.trim()) out.push(rest);\n  return out;\n}\n\nmodule.exports = {\n  CHANNEL_RE,\n  EVENT_KINDS,\n  FILE_KINDS,\n  utf8Bytes,\n  codePointLength,\n  truncateCodePoints,\n  normalizeIncoming,\n  validateOutgoing,\n  splitText,\n};\n  return module.exports;\n})();\n\n// ---- exam_detail.js (embedded from n8n/lib) ----\n__mods['exam_detail'] = (function () {\n  const module = { exports: {} };\n  const exports = module.exports;\n  const require = __req;\nconst { codePointLength, truncateCodePoints } = require('./channel_core');\n\nconst PROMPT_VERSION = 'exam_detail_v1';\nconst MODEL = 'deepseek-flash';\nconst MAX_TOKENS = 2200;\nconst TEMPERATURE = 0.3;\nconst MAX_FRAGMENTS = 14;\nconst MIN_DETAIL_CHARS = 800;\nconst MAX_DETAIL_CHARS = 3800;\nconst TARGET_MIN = 2500;\nconst TARGET_MAX = 3300;\nconst TG_MAX = 3900;\nconst DETAIL_HEADER = 'Подробнее:';\nconst DEFAULT_PRICES = Object.freeze({ miss: 0.3, hit: 0.006, out: 1.2 });\nconst DEFAULT_DETAIL_CAP_PER_Q = 0.005;\nconst DEFAULT_MONTHLY_BUDGET = 5;\nconst DEFAULT_STOP_RATIO = 0.8;\n\nconst SYSTEM = [\n  'Ты помогаешь студентке готовиться к экзамену по психологии. Дай подробное объяснение к одному вопросу — объёмом около одной страницы А4.',\n  '',\n  'Вход:',\n  'ВОПРОС — формулировка экзаменационного вопроса',\n  'ЭТАЛОН — короткий эталон ответа (2–5 предложений) и опорные пункты; держи согласованность с ними, но не копируй их дословно',\n  'ФРАГМЕНТЫ — 10–14 отрывков материалов курса',\n  '',\n  'Структура ответа (обычный текст, без Markdown-разметки и без HTML; короткие заголовки-строки допустимы):',\n  '1) определение / суть;',\n  '2) механизм, теория;',\n  '3) примеры;',\n  '4) как работает психолог (в методе PSY2.0 — только если фрагменты об этом говорят);',\n  '5) краткий итог в 2–3 предложения.',\n  '',\n  'Правила:',\n  '1. Опирайся ТОЛЬКО на фрагменты. Термины, определения, фамилии, даты, детали случаев — только из них. Ничего не выдумывай.',\n  '2. Чего во фрагментах нет — не додумывай. Лучше короче, чем выдумка. Можно прямо написать, что в материалах курса этого нет.',\n  '3. Психосоматические и ГНМ-утверждения подавай как «согласно методу курса» / «в концепции курса», без медицинских обещаний. Никогда не советуй отказываться от лечения или врача.',\n  '4. Объём: цель 2500–3300 знаков, жёсткий максимум 3800. Не раздувай водой.',\n  '5. Если фрагменты слабо покрывают вопрос, всё равно собери честный ответ по тому, что есть, и поставь \"grounded\": false. Если опираешься на фрагменты — \"grounded\": true.',\n  '',\n  'Ответ — только JSON без Markdown и без пояснений вне JSON:',\n  '{\"detail\":\"...\",\"grounded\":true}',\n].join('\\n');\n\n\nfunction cleanControl(str) {\n  return String(str == null ? '' : str)\n    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+/g, ' ')\n    .replace(/\\u007f/g, ' ');\n}\n\nfunction clean(str, max) {\n  const s = cleanControl(str).replace(/[ \\t]+/g, ' ').trim();\n  return max ? truncateCodePoints(s, max) : s;\n}\n\nfunction asArray(v) {\n  if (Array.isArray(v)) return v;\n  if (typeof v === 'string') {\n    try {\n      const p = JSON.parse(v);\n      return Array.isArray(p) ? p : [];\n    } catch (_e) {\n      return [];\n    }\n  }\n  return [];\n}\n\nfunction parseJsonLoose(text) {\n  let s = String(text || '').trim();\n  const fence = /^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i.exec(s);\n  if (fence) s = fence[1].trim();\n  try {\n    return JSON.parse(s);\n  } catch (_e) {\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) {\n      try {\n        return JSON.parse(s.slice(a, b + 1));\n      } catch (_e2) {\n        return null;\n      }\n    }\n    return null;\n  }\n}\n\nfunction truncateAtBoundary(text, max) {\n  const s = String(text == null ? '' : text);\n  if (codePointLength(s) <= max) return s;\n  const hard = truncateCodePoints(s, max);\n  const para = Math.max(hard.lastIndexOf('\\n\\n'), hard.lastIndexOf('\\n'));\n  if (para >= Math.floor(max * 0.6)) return hard.slice(0, para).trimEnd();\n  const sentence = Math.max(hard.lastIndexOf('. '), hard.lastIndexOf('! '), hard.lastIndexOf('? '));\n  if (sentence >= Math.floor(max * 0.6)) return hard.slice(0, sentence + 1).trimEnd();\n  const space = hard.lastIndexOf(' ');\n  if (space >= Math.floor(max * 0.5)) return hard.slice(0, space).trimEnd();\n  return hard.trimEnd();\n}\n\nfunction normalizeFragments(fragments, max) {\n  const limit = max == null ? MAX_FRAGMENTS : max;\n  return asArray(fragments)\n    .map((f) => {\n      if (typeof f === 'string') return clean(f, 2000);\n      if (f && typeof f === 'object' && f.text != null) return clean(f.text, 2000);\n      return '';\n    })\n    .filter(Boolean)\n    .slice(0, limit);\n}\n\nfunction buildUser(input) {\n  const q = clean(input && input.question, 1200);\n  const etalon = clean(input && input.etalon, 2000);\n  const bullets = asArray(input && input.bullets).map((b) => clean(b, 400)).filter(Boolean).slice(0, 8);\n  const frags = normalizeFragments(input && input.fragments, input && input.max_fragments);\n  const lines = ['ВОПРОС', q || '(пусто)', '', 'ЭТАЛОН', etalon || '(пусто)'];\n  if (bullets.length) {\n    lines.push('', 'ПУНКТЫ');\n    for (const b of bullets) lines.push('• ' + b);\n  }\n  lines.push('', 'ФРАГМЕНТЫ МАТЕРИАЛОВ');\n  if (!frags.length) lines.push('Фрагментов нет.');\n  else frags.forEach((t, i) => lines.push('[' + (i + 1) + '] ' + t));\n  return lines.join('\\n');\n}\n\nfunction buildDetailMessages(input, opts) {\n  const o = opts || {};\n  const system = o.system != null ? String(o.system) : SYSTEM;\n  const payload = { ...(input || {}), max_fragments: o.max_fragments != null ? o.max_fragments : MAX_FRAGMENTS };\n  const user = buildUser(payload);\n  const body = {\n    model: o.model || MODEL,\n    messages: [\n      { role: 'system', content: system },\n      { role: 'user', content: user },\n    ],\n    max_tokens: o.max_tokens != null ? o.max_tokens : MAX_TOKENS,\n    temperature: o.temperature != null ? o.temperature : TEMPERATURE,\n    response_format: { type: 'json_object' },\n    stream: false,\n    thinking: { type: o.thinking === true ? 'enabled' : 'disabled' },\n  };\n  return { system, user, messages: body.messages, request_body: body, prompt_version: PROMPT_VERSION };\n}\n\nfunction parseDetailResponse(raw) {\n  let content = raw;\n  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {\n    if (typeof raw.content === 'string') content = raw.content;\n    else if (raw.choices && raw.choices[0] && raw.choices[0].message) content = raw.choices[0].message.content;\n  }\n  const obj = parseJsonLoose(cleanControl(content));\n  if (!obj || typeof obj !== 'object') return { ok: false, detail: '', grounded: false, error: 'bad_json' };\n  let detail = cleanControl(obj.detail == null ? '' : obj.detail).replace(/\\r\\n/g, '\\n').trim();\n  detail = detail.replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n');\n  if (!detail) return { ok: false, detail: '', grounded: false, error: 'empty' };\n  if (codePointLength(detail) < MIN_DETAIL_CHARS) {\n    return { ok: false, detail: '', grounded: false, error: 'too_short' };\n  }\n  if (codePointLength(detail) > MAX_DETAIL_CHARS) {\n    detail = truncateAtBoundary(detail, MAX_DETAIL_CHARS);\n  }\n  const grounded = obj.grounded === true;\n  return { ok: true, detail, grounded, error: null };\n}\n\nfunction splitForTelegram(text, max) {\n  const limit = max == null ? TG_MAX : max;\n  let body = cleanControl(text).replace(/\\r\\n/g, '\\n').trim();\n  if (!body) return [];\n  const header = DETAIL_HEADER;\n  const headerBudget = codePointLength(header) + 1;\n  if (!body.startsWith(header)) {\n  }\n  const parts = [];\n  let rest = body;\n  while (rest && parts.length < 3) {\n    const isFirst = parts.length === 0;\n    const prefix = isFirst && !rest.startsWith(header) ? header + '\\n' : '';\n    const room = limit - codePointLength(prefix);\n    if (room < 32) break;\n    if (codePointLength(rest) <= room) {\n      parts.push(prefix + rest);\n      rest = '';\n      break;\n    }\n    const window = truncateCodePoints(rest, room);\n    let cut = -1;\n    const para = window.lastIndexOf('\\n\\n');\n    if (para >= Math.floor(room * 0.4)) cut = para;\n    if (cut < 0) {\n      const nl = window.lastIndexOf('\\n');\n      if (nl >= Math.floor(room * 0.4)) cut = nl;\n    }\n    if (cut < 0) {\n      const sent = Math.max(window.lastIndexOf('. '), window.lastIndexOf('! '), window.lastIndexOf('? '));\n      if (sent >= Math.floor(room * 0.4)) cut = sent + 1;\n    }\n    if (cut < 0) {\n      const sp = window.lastIndexOf(' ');\n      if (sp >= Math.floor(room * 0.3)) cut = sp;\n    }\n    if (cut < 0) cut = codePointLength(window);\n    let chunk = truncateCodePoints(rest, cut).trimEnd();\n    if (cut === codePointLength(window) && codePointLength(rest) > room) {\n      const sp = chunk.lastIndexOf(' ');\n      if (sp >= Math.floor(room * 0.3)) chunk = chunk.slice(0, sp).trimEnd();\n    }\n    if (!chunk) {\n      chunk = truncateCodePoints(rest, room).trimEnd();\n    }\n    parts.push(prefix + chunk);\n    rest = rest.slice(Array.from(chunk).length).replace(/^\\s+/, '');\n  }\n  if (rest && parts.length) {\n    const last = parts[parts.length - 1];\n    const room = limit - codePointLength(last) - 1;\n    if (room > 20) {\n      parts[parts.length - 1] = last + '\\n' + truncateAtBoundary(rest, room);\n    }\n  }\n  return parts.filter((p) => codePointLength(p) > 0).map((p) => (codePointLength(p) > limit ? truncateAtBoundary(p, limit) : p));\n}\n\nfunction estimateDetailCostUsd(requestBody, opts) {\n  const o = opts || {};\n  const P = o.prices || DEFAULT_PRICES;\n  const cpt = o.chars_per_token || 2;\n  const chars = ((requestBody && requestBody.messages) || []).reduce((a, m) => a + String(m.content || '').length, 0);\n  const inTok = Math.ceil(chars / cpt);\n  const outTok = o.out_tokens != null\n    ? o.out_tokens\n    : Math.min((requestBody && requestBody.max_tokens) || MAX_TOKENS, o.expected_out_tokens || 1600);\n  return (inTok * P.miss + outTok * P.out) / 1e6;\n}\n\nfunction detailGate(args, C) {\n  const a = args || {};\n  const c = C || {};\n  const perQ = c.detail_cap_usd_per_question != null ? Number(c.detail_cap_usd_per_question) : DEFAULT_DETAIL_CAP_PER_Q;\n  const itemCount = Math.max(0, Number(a.itemCount) || 0);\n  const cap = itemCount * perQ;\n  const spentDetail = Number(a.spentDetailSet) || 0;\n  const spentMonth = Number(a.spentMonth) || 0;\n  const est = Number(a.est) || 0;\n  const monthly = c.monthly_budget_usd != null ? Number(c.monthly_budget_usd) : DEFAULT_MONTHLY_BUDGET;\n  const stop = c.stop_ratio != null ? Number(c.stop_ratio) : DEFAULT_STOP_RATIO;\n  if (spentDetail + est > cap + 1e-12) {\n    return { allow: false, reason: 'detail_set_cap', cap };\n  }\n  if (spentMonth + est >= monthly * stop) {\n    return { allow: false, reason: 'detail_budget_stop', cap };\n  }\n  return { allow: true, reason: null, cap };\n}\n\nfunction resolveDetailClick(row) {\n  const r = row || {};\n  const status = String(r.after_status || r.detail_status || 'none');\n  const reason = String(r.enqueue_reason || '');\n  if ((status === 'ready' || reason === 'already_ready') && r.detail_text) {\n    return { action: 'send', texts: splitForTelegram(String(r.detail_text)) };\n  }\n  if (reason === 'ok') {\n    return {\n      action: 'enqueue',\n      message: 'Готовлю подробное объяснение, пришлю через пару минут.',\n    };\n  }\n  if (status === 'pending' || reason === 'already_pending') {\n    return { action: 'pending', message: 'Уже готовлю подробное объяснение…' };\n  }\n  if (status === 'skipped_budget' || reason === 'skipped_budget') {\n    return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };\n  }\n  if (reason === 'limit') {\n    return { action: 'error', message: 'Лимит запросов «Подробнее» на этот месяц исчерпан.' };\n  }\n  if (reason === 'failed_permanent') {\n    return {\n      action: 'error',\n      message: 'Не получилось подготовить подробное объяснение для этого вопроса.',\n    };\n  }\n  if (r.enqueue_ok === false && (reason === 'budget' || reason === 'not_owner' || reason === 'not_found' || reason === 'enqueue_failed')) {\n    if (reason === 'budget') {\n      return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };\n    }\n    return { action: 'error', message: 'Не удалось запросить подробное объяснение.' };\n  }\n  return {\n    action: 'enqueue',\n    message: 'Готовлю подробное объяснение, пришлю через пару минут.',\n  };\n}\n\nmodule.exports = {\n  PROMPT_VERSION,\n  MODEL,\n  MAX_TOKENS,\n  TEMPERATURE,\n  MAX_FRAGMENTS,\n  MIN_DETAIL_CHARS,\n  MAX_DETAIL_CHARS,\n  TARGET_MIN,\n  TARGET_MAX,\n  TG_MAX,\n  DETAIL_HEADER,\n  DEFAULT_PRICES,\n  DEFAULT_DETAIL_CAP_PER_Q,\n  SYSTEM,\n  buildDetailMessages,\n  parseDetailResponse,\n  splitForTelegram,\n  truncateAtBoundary,\n  estimateDetailCostUsd,\n  detailGate,\n  resolveDetailClick,\n  normalizeFragments,\n};\n  return module.exports;\n})();\n\nconst { PROMPT_VERSION, buildDetailMessages, parseDetailResponse, estimateDetailCostUsd, detailGate, splitForTelegram } = __mods['exam_detail'];\nconst parseJ = (v) => {\n  if (typeof v === 'string') { try { return JSON.parse(v); } catch (_e) { return null; } }\n  return v || null;\n};\nconst P = C.prices_usd_per_1m;\nconst out = [];\nlet spentDetail = Number(plan[0].spent_detail_usd) || 0;\nconst spentMonth = Number(plan[0].spent_month_usd) || 0;\nconst itemCount = Number(plan[0].item_count) || plan.length;\nfor (let idx = 0; idx < plan.length; idx += 1) {\n  const p = plan[idx];\n  const m = (items[idx] && items[idx].json) || {};\n  const cands = m.error === undefined ? parseJ(m.chunks) || [] : [];\n  const chunks = rankChunks(\n    cands,\n    (p.terms || []).map((stem) => ({ stem })),\n    { top_k: C.detail_top_k, min_chunk_chars: C.min_chunk_chars, term_boost: C.term_boost },\n  );\n  const bullets = parseJ(p.bullets) || [];\n  const built = buildDetailMessages(\n    { question: p.question_text, etalon: p.etalon, bullets, fragments: chunks.map((c) => c.text) },\n    { max_fragments: C.detail_top_k, max_tokens: C.detail_max_tokens, temperature: C.detail_temperature, model: C.llm_model },\n  );\n  const est = estimateDetailCostUsd(built.request_body, { prices: P, chars_per_token: C.chars_per_token }) * (C.detail_overrun || 1.2);\n  const gate = detailGate({ spentDetailSet: spentDetail, itemCount, spentMonth, est }, C);\n  if (!gate.allow) {\n    out.push({\n      json: {\n        item_id: p.item_id,\n        exam_set_id: $('DB — Claim Job').first().json.exam_set_id,\n        skip: true,\n        skip_reason: gate.reason,\n        notify: !!p.notify,\n        user_id: p.user_id,\n        detail_status: 'skipped_budget',\n        projected_usd: Number(est.toFixed(5)),\n      },\n    });\n    continue;\n  }\n  spentDetail += est;\n  out.push({\n    json: {\n      item_id: p.item_id,\n      exam_set_id: $('DB — Claim Job').first().json.exam_set_id,\n      skip: false,\n      notify: !!p.notify,\n      user_id: p.user_id,\n      request_body: built.request_body,\n      projected_usd: Number(est.toFixed(5)),\n    },\n  });\n}\nreturn out.length ? out : [{ json: { detail_empty: true } }];"
       }
     },
     {
-      "id": "e1404f10-7fd0-4a59-a79f-0e36fc027ba3",
+      "id": "4ffae740-e228-4090-b38b-7cdf61e007c0",
       "name": "Run — Detail Only Calls",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1384,7 +1384,7 @@
       }
     },
     {
-      "id": "60ca9436-a140-438b-8b38-b894364332f7",
+      "id": "70031292-f8dd-433c-a214-9dd572c1c6f6",
       "name": "IF — Detail Call LLM",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1401,7 +1401,7 @@
           },
           "conditions": [
             {
-              "id": "22cc0d76-6aa3-4db7-ae10-82e49f64c40f",
+              "id": "cf43eca7-26ce-41a9-a7fe-809a0380afee",
               "leftValue": "={{ !!$json.request_body }}",
               "rightValue": "",
               "operator": {
@@ -1416,7 +1416,7 @@
       }
     },
     {
-      "id": "7d28620c-904a-4e08-a4ea-28c8fcf4e0d8",
+      "id": "62d17566-d893-444a-a7df-7a48702ab798",
       "name": "HTTP — DeepSeek Detail",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1446,7 +1446,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "4ae6389f-5d33-4f69-ab9f-96fc9f31f207",
+      "id": "fb433b9d-20bb-471f-92ad-a019f1ddb2fb",
       "name": "Run — Detail Parse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1459,7 +1459,7 @@
       }
     },
     {
-      "id": "4b4fa314-a0fa-414b-bebc-ff64cb979850",
+      "id": "5c5f3013-0cef-40d9-aa90-b651bf77462a",
       "name": "DB — Detail Save",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1484,7 +1484,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "f28ab71f-ce0f-4e6e-af2d-c2bb7676fb27",
+      "id": "d4540a6b-aa33-417b-879e-20d4e3a7fc2e",
       "name": "Run — Detail Finish",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1497,7 +1497,7 @@
       }
     },
     {
-      "id": "d9315909-fba0-4bc4-9e2f-205df8e793c0",
+      "id": "cfcf75b6-628e-481d-b9e9-d1a58f04d9e5",
       "name": "Run — Unknown Step",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1510,7 +1510,7 @@
       }
     },
     {
-      "id": "c55f5e57-1bc5-4aba-bb87-05910474283a",
+      "id": "bde09518-0c42-47e1-b9c2-208ec92309aa",
       "name": "IF — Job OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1527,7 +1527,7 @@
           },
           "conditions": [
             {
-              "id": "6e4fec45-290f-4485-85fb-806f98faa5a0",
+              "id": "1f2fb46c-dc57-4ecb-bd51-43635c1150e0",
               "leftValue": "={{ $json.ok === true }}",
               "rightValue": "",
               "operator": {
@@ -1542,7 +1542,7 @@
       }
     },
     {
-      "id": "e10424db-f8c6-4572-840b-3f4981c8a402",
+      "id": "f7e434c1-006b-4df8-868a-15713590f859",
       "name": "IF — Detail Requeue",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1559,7 +1559,7 @@
           },
           "conditions": [
             {
-              "id": "ac89c6bc-429c-4dad-8059-1b0f9917ef97",
+              "id": "5eb85ce6-e322-4bb6-a74e-6d485331b48a",
               "leftValue": "={{ $json.check_remaining === true }}",
               "rightValue": "",
               "operator": {
@@ -1574,7 +1574,7 @@
       }
     },
     {
-      "id": "9be9e2e2-ea92-4143-8f32-b254fbefc712",
+      "id": "af5a6d7f-abe6-4c29-8fb6-7448d991e6ac",
       "name": "DB — Job Done",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1599,7 +1599,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "5334d916-c8a5-4443-9a64-0ab5af9b019d",
+      "id": "6d9d12c9-7c99-46a8-90fd-9684d431fabf",
       "name": "DB — Detail Job Done",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1624,7 +1624,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "343b87e4-5b97-4f4d-ab25-f0ac6b7f4b2f",
+      "id": "e94b7209-1a40-46fb-9ebb-d2542ba28618",
       "name": "DB — Job Fail",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1649,7 +1649,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "37ef2779-eac7-4340-87a7-0a500d7f669f",
+      "id": "b5111281-f58b-4de5-ab93-8e37adae02d5",
       "name": "DB — Expire Stale Jobs",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1672,7 +1672,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "73d5472b-c888-4c53-ac87-a9bd261002e6",
+      "id": "f2f00c8d-6765-4206-b046-bcaef1e60b4a",
       "name": "DB — Enqueue Reviews",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1695,7 +1695,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "7691eef0-8974-4bd0-8cf8-1428fdd7a3f1",
+      "id": "fb2ac97d-82c6-46b5-a77d-3dc81a33ecfb",
       "name": "DB — Finalize Sets",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1718,7 +1718,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "8b6521ed-f0aa-4042-bd21-2b90701e57dd",
+      "id": "eb6cd136-df0a-469b-9907-1285b256f2c3",
       "name": "IF — Detail Pregen",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1735,7 +1735,7 @@
           },
           "conditions": [
             {
-              "id": "ba55ed9f-8d75-490f-a70e-3df8c931622e",
+              "id": "90636906-8640-4ec4-8b43-7cf020c75cb9",
               "leftValue": "={{ $('Run — Init').first().json.constants.detail_pregen_enabled === true }}",
               "rightValue": "",
               "operator": {
@@ -1750,7 +1750,7 @@
       }
     },
     {
-      "id": "09d8c82f-ee69-4849-9c32-9523d2f133bf",
+      "id": "d57da088-028c-4ed2-b154-fb41874466fa",
       "name": "DB — Enqueue Details",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1775,7 +1775,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "5c9c725f-f88b-4049-8e1c-c63d9e1e6aae",
+      "id": "1b16e0bb-165d-4f05-81fe-de77855844b5",
       "name": "DB — Fail Sets",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1798,7 +1798,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "33006775-67a5-4427-9f57-9cd6d3f0ba47",
+      "id": "c8a76a42-f7c2-4563-bce1-c9b5d4fd6905",
       "name": "Load — Exam Outbox Queued",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1820,7 +1820,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "114cba99-63dc-4aa8-963b-f6d940bd7f20",
+      "id": "48d95868-30e2-4363-a6c4-b113a16fb6c9",
       "name": "Run — Render Notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1833,7 +1833,7 @@
       }
     },
     {
-      "id": "040efaa1-47ca-4cb8-b2b1-03f660f4e8fc",
+      "id": "4b15d8ab-91b7-4022-bd88-c760c39c04aa",
       "name": "IF — Is Skip",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1850,7 +1850,7 @@
           },
           "conditions": [
             {
-              "id": "1644dff2-e571-4482-bb9d-8de3e01f72cb",
+              "id": "3de38856-a328-4778-a112-4ee47a0ad9da",
               "leftValue": "={{ $json.skip === true }}",
               "rightValue": "",
               "operator": {
@@ -1865,7 +1865,7 @@
       }
     },
     {
-      "id": "e688663c-4bbb-4bf6-935d-41e77b16be06",
+      "id": "e0f4ac1e-4ac8-44ae-9a68-e4077ffbcfa6",
       "name": "IF — Render OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1882,7 +1882,7 @@
           },
           "conditions": [
             {
-              "id": "64fc0e0c-dc5b-4740-96b9-af976f1597a4",
+              "id": "66d4e854-559a-4f78-83eb-e66d46917a6d",
               "leftValue": "={{ !$json.render_error }}",
               "rightValue": "",
               "operator": {
@@ -1897,7 +1897,7 @@
       }
     },
     {
-      "id": "75d5022d-7be0-4e19-9c91-73ae678e9de4",
+      "id": "5861d6f2-2384-4e74-8bc9-a4e9c2022f4f",
       "name": "Out — Telegram Send",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -1925,7 +1925,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "ca2a3d19-b226-44b5-a498-6752a42bde51",
+      "id": "fd7cfe95-a6d9-40c6-b95f-a26f66b5a979",
       "name": "IF — Sent OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -1942,7 +1942,7 @@
           },
           "conditions": [
             {
-              "id": "5abf5cfa-1aed-47a6-934c-016c8bcdcb16",
+              "id": "9edeb2a7-7068-460c-afe1-99c3e9b89e1b",
               "leftValue": "={{ !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -1957,7 +1957,7 @@
       }
     },
     {
-      "id": "cd2c2b89-64f1-4411-ad7a-c6855541cfba",
+      "id": "9b88411f-d7e3-40c5-aa0e-36132fb89d94",
       "name": "DB — Mark Sent",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1981,7 +1981,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1f483b02-6bad-45ac-8b09-11c310a0ef65",
+      "id": "1b02ce47-2e99-45cb-bfdd-18ba531e32a1",
       "name": "DB — Mark Skipped",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -2005,7 +2005,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "82b20463-c85c-46e2-847e-c18595fc1648",
+      "id": "1ec4feeb-fa39-47e5-98e0-6940a6ed2052",
       "name": "DB — Mark Failed",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,

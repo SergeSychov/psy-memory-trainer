@@ -7,7 +7,7 @@
  *   node bulk_loader.js plan  --manifest m.json --out DIR [--sec-per-chunk 0.9]
  *        DRY RUN. Reads files, cleans, dedupes, chunks, parses question lists. No network, no DB.
  *        Writes DIR/plan.json (content, keep it private) and prints a content-free report.
- *   node bulk_loader.js embed --plan DIR/plan.json --ollama http://127.0.0.1:11434 [--limit N]
+ *   node bulk_loader.js embed --plan DIR/plan.json --ollama http://127.0.0.1:11434 [--limit N] [--batch 8]
  *        Calls Ollama bge-m3 (free, CPU) chunk by chunk. Resumable (DIR/embeddings.jsonl). Needs a tunnel to the VPS.
  *   node bulk_loader.js sql   --plan DIR/plan.json --out DIR
  *        Writes load.sql, next_set_K.sql, share.sql, rollback.sql, status.sql (private, run with psql on the VPS).
@@ -210,6 +210,25 @@ function loadCache(file) {
   return have;
 }
 
+/** /api/embed with several inputs: same direction as /api/embeddings (cosine 1.0), unit length; ~3x faster on CPU */
+async function embedBatch(url, texts) {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const res = await fetch(url.replace(/\/$/, '') + '/api/embed', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'bge-m3', input: texts.map((t) => t.slice(0, 4000)) }),
+        signal: AbortSignal.timeout(300000),
+      });
+      const j = await res.json();
+      if (Array.isArray(j.embeddings) && j.embeddings.length === texts.length && j.embeddings.every((e) => e.length === EMBED_DIM)) return j.embeddings;
+    } catch (_e) {
+      /* retry */
+    }
+  }
+  throw new Error('batch embedding failed after 3 attempts');
+}
+
 async function cmdEmbed(argv) {
   const planFile = arg(argv, '--plan');
   const url = arg(argv, '--ollama');
@@ -222,13 +241,17 @@ async function cmdEmbed(argv) {
   const total = have.size + todo.size;
   let done = 0;
   const t0 = Date.now();
-  for (const [h, text] of todo) {
-    if (done >= limit) break;
-    const e = await embedOne(url, text);
-    fs.appendFileSync(cache, JSON.stringify({ h, e }) + '\n', { mode: 0o600 });
-    have.set(h, e);
-    done += 1;
-    if (done % 100 === 0) console.log(`embedded ${have.size}/${total}, ${Math.round((Date.now() - t0) / 1000)}s`);
+  const batch = Math.max(1, Number(arg(argv, '--batch', '1')) || 1);
+  const list = [...todo.entries()].slice(0, Number.isFinite(limit) ? limit : undefined);
+  for (let i = 0; i < list.length; i += batch) {
+    const part = list.slice(i, i + batch);
+    const embs = batch === 1 ? [await embedOne(url, part[0][1])] : await embedBatch(url, part.map((x) => x[1]));
+    part.forEach(([h], j) => {
+      fs.appendFileSync(cache, JSON.stringify({ h, e: embs[j] }) + '\n', { mode: 0o600 });
+      have.set(h, embs[j]);
+    });
+    done += part.length;
+    if (Math.floor(done / 100) !== Math.floor((done - part.length) / 100)) console.log(`embedded ${have.size}/${total}, ${Math.round((Date.now() - t0) / 1000)}s`);
   }
   console.log(`embedded ${have.size}/${total} in ${Math.round((Date.now() - t0) / 1000)}s`);
 }
@@ -246,8 +269,16 @@ function cmdSql(argv) {
   else plan.chunks.forEach(attach);
   fs.mkdirSync(out, { recursive: true, mode: 0o700 });
   const w = (n, s) => fs.writeFileSync(path.join(out, n), s, { mode: 0o600 });
-  w('load.sql', S.buildLoadSql(plan));
-  for (const s of plan.sets.slice(1)) w(`next_set_${s.k}.sql`, S.buildNextSetSql(plan, s.k));
+  // a set whose chunks are not embedded yet is skipped (rerun `sql` after `embed` finishes)
+  const tryW = (n, f) => {
+    try {
+      w(n, f());
+    } catch (e) {
+      console.log(`skipped ${n}: ${e.message}`);
+    }
+  };
+  tryW('load.sql', () => S.buildLoadSql(plan));
+  for (const s of plan.sets.slice(1)) tryW(`next_set_${s.k}.sql`, () => S.buildNextSetSql(plan, s.k));
   w('share.sql', S.buildShareSql(plan));
   w('rollback.sql', S.buildRollbackSql(plan));
   w('status.sql', S.buildStatusSql(plan) + '\n');

@@ -1698,6 +1698,18 @@ def loop_one(name: str, x: int, y: int) -> dict:
     }
 
 
+DETAIL_EXPOSE = {
+    "exam_detail": (
+        "PROMPT_VERSION",
+        "buildDetailMessages",
+        "parseDetailResponse",
+        "estimateDetailCostUsd",
+        "detailGate",
+        "splitForTelegram",
+    )
+}
+
+
 def build() -> tuple[str, list, dict]:
     libs = js_check_placeholders(
         embed_libs(LIB_FILES, {"exam_intake": ("renderExamNotification",)}), "libs"
@@ -1721,20 +1733,14 @@ def build() -> tuple[str, list, dict]:
         ),
         "review libs",
     )
+    def detail_libs_after_retr() -> str:
+        # Detail Plan / Detail Build already carry the retrieval bundle (with the __mods header)
+        return js_check_placeholders(
+            embed_libs(("channel_core.js", "exam_detail.js"), DETAIL_EXPOSE, with_header=False), "detail libs"
+        )
+
     detail_libs = js_check_placeholders(
-        embed_libs(
-            ("channel_core.js", "exam_detail.js"),
-            {
-                "exam_detail": (
-                    "PROMPT_VERSION",
-                    "buildDetailMessages",
-                    "parseDetailResponse",
-                    "estimateDetailCostUsd",
-                    "detailGate",
-                    "splitForTelegram",
-                )
-            },
-        ),
+        embed_libs(("channel_core.js", "exam_detail.js"), DETAIL_EXPOSE),
         "detail libs",
     )
     nodes: list = []
@@ -2029,7 +2035,7 @@ def build() -> tuple[str, list, dict]:
     add(
         code(
             "Run — Detail Plan",
-            DETAIL_PLAN_JS.replace("__RETR__", retr_libs("namedTerms", "buildQuery")).replace("__LIBS__", detail_libs),
+            DETAIL_PLAN_JS.replace("__RETR__", retr_libs("namedTerms", "buildQuery")).replace("__LIBS__", detail_libs_after_retr()),
             2440,
             1280,
         )
@@ -2066,7 +2072,7 @@ def build() -> tuple[str, list, dict]:
     add(
         code(
             "Run — Detail Build",
-            DETAIL_BUILD_JS.replace("__RETR__", retr_libs("rankChunks")).replace("__LIBS__", detail_libs),
+            DETAIL_BUILD_JS.replace("__RETR__", retr_libs("rankChunks")).replace("__LIBS__", detail_libs_after_retr()),
             3880,
             1220,
         )

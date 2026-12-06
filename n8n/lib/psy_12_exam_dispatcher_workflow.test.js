@@ -174,3 +174,20 @@ test('psy_12 Gen Parse: etalon_check does not break parsing and the etalon is ke
   assert.match(f.etalon, /Фоо/);
   assert.equal(f.answer_key, null);
 });
+
+test('every Code node compiles (no duplicate top-level declarations from embedded bundles)', () => {
+  const wf = JSON.parse(fs.readFileSync(WF, 'utf8'));
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const bad = [];
+  for (const n of wf.nodes) {
+    const js = n.parameters && n.parameters.jsCode;
+    if (!js) continue;
+    try {
+      // compile only, never run
+      new AsyncFunction('$input', 'items', '$', '$json', js); // eslint-disable-line no-new
+    } catch (e) {
+      bad.push(`${n.name}: ${e.message}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
