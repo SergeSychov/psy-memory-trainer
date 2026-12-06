@@ -110,3 +110,10 @@ SQL-тест: `tests/sql/step3_detail.sql`. Статика: `n8n/lib/migration_0
 - `prompts/exam_detail_v1.md`
 - `n8n/lib/exam_detail.js` — сборка messages, parse, splitForTelegram, detailGate, estimateDetailCostUsd, resolveDetailClick
 - Кнопка `exam:more:<i>` в `exam_session.js`; эффект `show_detail`
+
+## Выкладка 6 декабря 2026 (журнал)
+
+- Миграция 0013 применена на проде (0010–0012 уже были). SQL-тест `tests/sql/step3_detail.sql` прошёл (запуск ролью-суперпользователем: у `postgres` в Supabase нет права `SET ROLE psy_n8n`), данные откатились.
+- psy_12 импортирован из сборки ветки, активен; поверх сборки перенесены живые настройки адреса Qwen (в git не хранятся). Авто-предгенерация выключена (`detail_pregen_enabled: false`), после импорта новых вызовов LLM нет.
+- psy_08 **не** пересобирался целиком: билдер не воспроизводит живой workflow (дрейф: видимость `needs_review`, короткий текст «Ошибка в вопросе», порядок веток клавиатуры, адрес Worker). Изменение «Подробнее» наложено на экспорт живого workflow трёхсторонним слиянием Code-нод (база — сборка d23e8b7, цель — сборка ветки) плюс новые ноды `DB — Exam Detail Item`, `Out — Train (rate_more)`, `Out — Train (stack3)`. JSON в `n8n/workflows/psy_08_telegram_quiz.json` поэтому **не равен** живому; перед следующей полной пересборкой psy_08 дрейф нужно перенести в билдер.
+- Бэкапы и скрипты отката — локально у владельца, вне репозитория.
