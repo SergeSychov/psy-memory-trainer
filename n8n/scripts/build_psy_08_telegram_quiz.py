@@ -48,6 +48,8 @@ PSY_09_SLUG = "psy_09_lecture_core"
 PSY_11_SLUG = "psy_11_exam_core"
 # Training reducer (exam_session.js) wired into this adapter (scratch in exam_intake_sessions.data.train).
 EXAM_TRAINING_WIRED = True
+# «Подробнее» (migration 0013 + psy_12 detail step). When false, the button is stripped and taps are ignored.
+EXAM_DETAIL_WIRED = True
 # Sync with LIMITS.chat_files_enabled / chat_file_max_bytes (source_links.js).
 # Chat files go Telegram -> Cloudflare Worker -> whisper /inbox/upload (upload v1, option C):
 # n8n only sends the file_id to the Worker "push-file" path; it never downloads the bytes itself.
@@ -77,7 +79,7 @@ def load_fsrs_js() -> str:
 def load_exam_train_embed() -> str:
     """exam_session + exam_training + deps + fsrs for the training Code node."""
     body = embed_libs(
-        ("source_links.js", "channel_core.js", "exam_session.js", "exam_training.js"),
+        ("source_links.js", "channel_core.js", "exam_detail.js", "exam_session.js", "exam_training.js"),
         expose={
             "exam_training": (
                 "runTurn",
@@ -88,6 +90,8 @@ def load_exam_train_embed() -> str:
                 "mapItem",
                 "T_MONTHLY",
                 "applyFlagResult",
+                "filterDetailButtons",
+                "applyDetailResult",
                 "parseCheckVerdict",
                 "estimateCheckUsage",
             ),
@@ -780,7 +784,7 @@ const examIntakeOpen = !!examRow.exam_session_id && !examTrainScratch && (
 const examOpen = examIntakeOpen; // alias used below for /new conflict
 const examTrainingOpen = !!examRow.exam_training_id;
 const EXAM_INTAKE_BTN = /^exam:(ok|cancel|skip_src|go|new|(course|page|train):\\d{{1,6}})$/;
-const EXAM_TRAIN_BTN = /^exam:(ans:[A-D]|rate:[1-4]|check|next|flag|mode:(choose|own)|stop)(?::\\d{{1,4}})?$/;
+const EXAM_TRAIN_BTN = /^exam:(ans:[A-D]|rate:[1-4]|check|next|flag|more|mode:(choose|own)|stop)(?::\\d{{1,4}})?$/;
 const examBtnAny = norm.update_type === 'callback' && String(norm.callback_data || '').startsWith('exam:');
 const examBtn = examBtnAny && EXAM_INTAKE_BTN.test(String(norm.callback_data));
 const examTrainBtn = examBtnAny && EXAM_TRAIN_BTN.test(String(norm.callback_data || ''));
@@ -1728,7 +1732,16 @@ def _train_rows(item_expr: str, case: str) -> dict:
             {"row": {"buttons": [_btn(item_expr, 2, 0)]}},
         ]
     elif case == "rate_check":
-        # 2+2+1+1: ratings + «Проверь мой ответ» + «Ошибка в вопросе».
+        # 2+2+1+1+1: ratings + «Проверь мой ответ» + «Подробнее» + «Ошибка в вопросе».
+        rows = [
+            {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
+            {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
+            {"row": {"buttons": [_btn(item_expr, 2, 0)]}},
+            {"row": {"buttons": [_btn(item_expr, 3, 0)]}},
+            {"row": {"buttons": [_btn(item_expr, 4, 0)]}},
+        ]
+    elif case == "rate_more":
+        # 2+2+1+1: ratings + two trailing singles (check/more/flag combinations).
         rows = [
             {"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}},
             {"row": {"buttons": [_btn(item_expr, 1, 0), _btn(item_expr, 1, 1)]}},
@@ -1743,8 +1756,15 @@ def _train_rows(item_expr: str, case: str) -> dict:
         ]
     elif case == "pair":
         rows = [{"row": {"buttons": [_btn(item_expr, 0, 0), _btn(item_expr, 0, 1)]}}]
+    elif case == "stack3":
+        # «Дальше» + «Подробнее» + «Ошибка в вопросе» (1+1+1)
+        rows = [
+            {"row": {"buttons": [_btn(item_expr, 0, 0)]}},
+            {"row": {"buttons": [_btn(item_expr, 1, 0)]}},
+            {"row": {"buttons": [_btn(item_expr, 2, 0)]}},
+        ]
     elif case == "stack2":
-        # «Дальше» + «Ошибка в вопросе» (1+1)
+        # «Дальше» + «Подробнее»|«Ошибка…» (1+1)
         rows = [
             {"row": {"buttons": [_btn(item_expr, 0, 0)]}},
             {"row": {"buttons": [_btn(item_expr, 1, 0)]}},
@@ -1841,8 +1861,8 @@ def insert_sequential_loop(
 def append_train_keyboard_outs(
     nodes: list, connections: dict, *, x: int, y: int, switch_from: str
 ) -> str:
-    """Switch `IF — Train Kb` for exam training shapes: ad · rate_check · rate · pair · cancel · stack2 · plain."""
-    inline_cases = ["ad", "rate_check", "rate", "pair", "cancel", "stack2"]
+    """Switch `IF — Train Kb` for exam training shapes: ad · rate_check · rate_more · rate · pair · cancel · stack3 · stack2 · plain."""
+    inline_cases = ["ad", "rate_check", "rate_more", "rate", "pair", "cancel", "stack3", "stack2"]
     cases = inline_cases + ["plain_mode", "plain_main"]
     sw = switch_keyboard_variant("IF — Train Kb", x, y, cases)
     nodes.append(sw)
@@ -2105,6 +2125,7 @@ return [{{ json: {{
   scratch: turn.scratch,
   check_llm: turn.check_llm,
   flag_item_id: turn.flag_item_id || null,
+  show_detail: turn.show_detail || null,
   also_stop_quiz: route.also_stop_quiz === true,
   stop_session_id: route.stop_session_id || null,
   callback_query_id: norm.callback_query_id || null,
@@ -2118,10 +2139,23 @@ FLAG_ITEM_SQL = """SELECT f.ok AS flag_ok, f.reason AS flag_reason
 FROM psy.flag_exam_item(NULLIF($1::text, '')::uuid, NULLIF($2::text, '')::uuid) f
 WHERE NULLIF($1::text, '') IS NOT NULL AND NULLIF($2::text, '') IS NOT NULL;"""
 
+# «Подробнее» (migration 0013): one call loads status/text and enqueues when needed (idempotent).
+DETAIL_ITEM_SQL = """SELECT
+  i.detail_status,
+  i.detail_text,
+  e.ok AS enqueue_ok,
+  e.reason AS enqueue_reason,
+  e.detail_status AS after_status
+FROM psy.enqueue_exam_detail_item(NULLIF($1::text, '')::uuid, NULLIF($2::text, '')::uuid) e
+LEFT JOIN psy.exam_items i ON i.id = NULLIF($2::text, '')::uuid
+WHERE NULLIF($1::text, '') IS NOT NULL AND NULLIF($2::text, '') IS NOT NULL;"""
+
 
 def exam_train_render_js() -> str:
+    detail_wired = "true" if EXAM_DETAIL_WIRED else "false"
     return f"""
 {load_exam_train_embed()}
+const DETAIL_WIRED = {detail_wired};
 // Inputs differ by path: IF — Train Check LLM (false) hands over the DB — Persist Exam Train row,
 // IF — Train Check Skip hands over the train state, DB — Log Train Check Usage hands over a usage row.
 // Only the state carries `outgoing`; otherwise read it from the check map (LLM path) or the train step.
@@ -2133,11 +2167,19 @@ if (!Array.isArray(st.outgoing)) {{
   st = src || {{}};
 }}
 let list = Array.isArray(st.outgoing) ? st.outgoing : [];
+list = filterDetailButtons(list, DETAIL_WIRED);
 // «Ошибка в вопросе»: the reducer already said thanks; the DB result may turn that into a refusal (limit / not owner).
 if (st.flag_item_id) {{
   let flagRow = null;
   try {{ const f = $('DB — Flag Exam Item').first(); flagRow = f && f.json; }} catch (_e) {{ flagRow = null; }}
   list = applyFlagResult(list, flagRow);
+}}
+// «Подробнее»: reducer returns effect only; load/enqueue result appends texts or a status line.
+if (DETAIL_WIRED && st.show_detail && st.show_detail.item_id) {{
+  let detailRow = null;
+  try {{ const d = $('DB — Exam Detail Item').first(); detailRow = d && d.json; }} catch (_e) {{ detailRow = null; }}
+  const to = {{ channel: 'telegram', external_chat_id: String(st.chat_id || '') }};
+  list = applyDetailResult(list, to, detailRow);
 }}
 const rendered = renderOutgoing(list, st.chat_id, {{ reply_panel: st.finished ? 'main' : 'mode' }});
 if (!rendered.length && st.chat_id && st.finished) {{
@@ -4122,6 +4164,19 @@ return [{{ json: {{
             ),
         )
     )
+    nodes.append(
+        pg(
+            "DB — Exam Detail Item",
+            DETAIL_ITEM_SQL,
+            2600,
+            y2 + 360,
+            query_replacement=(
+                "={{ [ $('Run — Exam Train Step').first().json.user_id || '', "
+                "($('Run — Exam Train Step').first().json.show_detail "
+                "&& $('Run — Exam Train Step').first().json.show_detail.item_id) || '' ] }}"
+            ),
+        )
+    )
 
     # Wire exam_train from Switch Action
     link(connections, "Run — Switch Action", "IF — Train Has Callback", src_output=cases.index("exam_train"))
@@ -4140,7 +4195,8 @@ return [{{ json: {{
     link(connections, "IF — Train Write Review", "DB — Persist Exam Train", src_output=1)
     link(connections, "DB — Write Exam Review", "DB — Persist Exam Train")
     link(connections, "DB — Persist Exam Train", "DB — Flag Exam Item")
-    link(connections, "DB — Flag Exam Item", "IF — Train Check LLM")
+    link(connections, "DB — Flag Exam Item", "DB — Exam Detail Item")
+    link(connections, "DB — Exam Detail Item", "IF — Train Check LLM")
     link(connections, "IF — Train Check LLM", "DB — Consume Check Quota", src_output=0)
     link(connections, "IF — Train Check LLM", "Run — Train Render", src_output=1)
     link(connections, "DB — Consume Check Quota", "Run — Train Check Prep")

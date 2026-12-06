@@ -15,6 +15,7 @@ const FILES = [
   'fill_term_definitions_v2.md',
   'explain_miss.md',
   'consolidate_quiz.md',
+  'exam_detail_v1.md',
 ];
 
 function systemPrompt(text) {
@@ -80,4 +81,18 @@ test('контракт полей, которые пишет n8n', () => {
 test('konspekt_v2 имеет system prompt', () => {
   const text = fs.readFileSync(path.join(__dirname, 'konspekt_v2.md'), 'utf8');
   assert.match(systemPrompt(text), /короткий/i);
+});
+
+test('exam_detail_v1: структура, объём, grounded JSON, без Markdown в правилах ответа', () => {
+  const text = fs.readFileSync(path.join(__dirname, 'exam_detail_v1.md'), 'utf8');
+  const prompt = systemPrompt(text);
+  assert.match(prompt, /2500–3300|2500-3300/);
+  assert.match(prompt, /3800/);
+  assert.match(prompt, /grounded/);
+  assert.match(prompt, /ТОЛЬКО на фрагменты/i);
+  assert.match(prompt, /не советуй отказываться от лечения|Никогда не советуй отказываться от лечения/i);
+  assert.match(prompt, /PSY2\.0|методе курса/i);
+  assert.match(prompt, /\{\"detail\":/);
+  assert.doesNotMatch(prompt, /```/);
+  assert.ok(prompt.length < 4500, 'exam_detail_v1 system prompt ' + prompt.length + ' знаков');
 });

@@ -41,6 +41,7 @@
  *   exam:ans:A|B|C|D[:i]  exam:rate:1|2|3|4[:i]  exam:check[:i]  exam:next[:i]
  *   exam:mode:choose  exam:mode:own  exam:stop
  *   exam:flag[:i]   «Ошибка в вопросе» (effect `flag_item`; the adapter writes it to the DB)
+ *   exam:more[:i]   «Подробнее» (effect `show_detail`; detail text is loaded by the adapter, not kept in state)
  *
  * All user-facing text is plain Russian text (no HTML — adapters escape).
  */
@@ -68,6 +69,7 @@ const BTN = Object.freeze({
   check: (idx) => `exam:check${idx == null ? '' : `:${idx}`}`,
   next: (idx) => `exam:next${idx == null ? '' : `:${idx}`}`,
   flag: (idx) => `exam:flag${idx == null ? '' : `:${idx}`}`,
+  more: (idx) => `exam:more${idx == null ? '' : `:${idx}`}`,
 });
 
 // ------------------------------------------------------------------ ratings
@@ -115,6 +117,7 @@ const T = Object.freeze({
   flagSent: 'Спасибо! Вопрос отмечен и будет проверен. Пока проверка не закончилась, он остаётся в тренировке.',
   flagAlready: 'Этот вопрос уже отмечен.',
   flagLabel: '⚠️ Ошибка в вопросе',
+  moreLabel: 'Подробнее',
   modeChoose: 'Режим: варианты A–D. Начиная со следующего вопроса.',
   modeOwn: 'Режим: своими словами. Начиная со следующего вопроса.',
   ratingHelp: 'Оцените, насколько удалось вспомнить: 1 — не вспомнилось, 2 — с трудом, 3 — хорошо, 4 — легко.',
@@ -302,11 +305,18 @@ function isFlagged(state, item) {
   return !!(item && Array.isArray(state.flagged) && state.flagged.includes(item.item_id));
 }
 
-/** Rows + the «Ошибка в вопросе» row (omitted once the current question is flagged). */
+/** «Подробнее» row (always; the adapter loads text by item_id and may hide the button via a wire flag). */
+function withMoreRow(state, rows, index) {
+  const idx = index == null ? state.index : index;
+  return [...rows, [{ id: BTN.more(idx), label: T.moreLabel }]];
+}
+
+/** Rows + «Подробнее» + the «Ошибка в вопросе» row (flag omitted once the current question is flagged). */
 function withFlagRow(state, rows) {
   const item = currentItem(state);
-  if (!item || isFlagged(state, item)) return rows;
-  return [...rows, [{ id: BTN.flag(state.index), label: T.flagLabel }]];
+  const withMore = withMoreRow(state, rows, state.index);
+  if (!item || isFlagged(state, item)) return withMore;
+  return [...withMore, [{ id: BTN.flag(state.index), label: T.flagLabel }]];
 }
 
 function ratingRows(index) {
@@ -681,6 +691,29 @@ function flagItem(state, ctx = {}) {
 }
 
 /**
+ * «Подробнее»: does NOT change phase/index/scores. Returns effect `show_detail` for the adapter
+ * (loads/caches by item_id). A tap on an old message (other index) is allowed — that question's detail.
+ */
+function requestDetail(state, ctx = {}) {
+  if (!state) return out(null, []);
+  const idx = ctx.index != null ? Number(ctx.index) : state.index;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= state.items.length) {
+    return out(state, [mk(state.to, T.staleButton)]);
+  }
+  const item = state.items[idx];
+  if (!item) return out(state, [mk(state.to, T.staleButton)]);
+  const effect = {
+    type: 'show_detail',
+    exam_set_id: state.exam_set_id,
+    item_id: item.item_id,
+    index: idx,
+  };
+  // Keep last_event_id for webhook retries, but do not bump phase/index.
+  const next = bump(state, {}, ctx, ctx.event_id);
+  return out(next, [], { effects: [effect] });
+}
+
+/**
  * Outcome of `check_answer`: { type, ok, item_id?, verdict:'full'|'partial'|'miss', comment?, missing?[] }.
  * The check never rates the card: the user still picks 1-4.
  */
@@ -733,7 +766,7 @@ function parseSessionButton(id) {
   if (m) return { action: 'ans', choice: m[1], index: m[2] == null ? null : Number(m[2]) };
   m = /^exam:rate:([1-4])(?::(\d{1,4}))?$/.exec(id);
   if (m) return { action: 'rate', rating: Number(m[1]), index: m[2] == null ? null : Number(m[2]) };
-  m = /^exam:(check|next|flag)(?::(\d{1,4}))?$/.exec(id);
+  m = /^exam:(check|next|flag|more)(?::(\d{1,4}))?$/.exec(id);
   if (m) return { action: m[1], index: m[2] == null ? null : Number(m[2]) };
   return null;
 }
@@ -780,6 +813,9 @@ function step(state, rawEvent, ctx = {}) {
         return goNext(state, withIdx);
       case 'flag':
         return flagItem(state, withIdx);
+      case 'more':
+        // Old-message taps are allowed: pass index, skip the stale-index guard.
+        return requestDetail(state, { ...c, index: b.index != null ? b.index : state.index });
       default:
         return out(state, [mk(to, T.staleButton)]);
     }
@@ -821,6 +857,7 @@ module.exports = {
   applySelfRating,
   requestCheckAnswer,
   flagItem,
+  requestDetail,
   applyCheckResult,
   goNext,
   setMode,

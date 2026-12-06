@@ -494,3 +494,57 @@ test('check prompt: friendly wording, no awkward phrase, handles «не помн
   assert.match(CHECK_SYSTEM, /Не используй формулировки/);
   assert.match(CHECK_SYSTEM, /"verdict":"full"\|"partial"\|"miss"/);
 });
+
+test('show_detail effect + applyDetailResult cache paths; filterDetailButtons', () => {
+  const started = T.runTurn({
+    op: 'start',
+    to: TO,
+    items: ITEMS,
+    start: { exam_set_id: 'set-1', shuffle: false },
+    now: NOW,
+  });
+  const answered = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow({ cursor: 0 }),
+    scratch: started.scratch,
+    event: ev('button', { button_id: 'exam:ans:B:0' }),
+    now: NOW + 1000,
+    event_id: 'cb-ans',
+  });
+  assert.ok(answered.outgoing.some((m) => (m.buttons || []).flat().some((b) => b.id === 'exam:more:0')));
+
+  const more = T.runTurn({
+    op: 'step',
+    to: TO,
+    items: ITEMS,
+    session: sessionRow({ cursor: 0, status: 'awaiting_next' }),
+    scratch: answered.scratch,
+    event: ev('button', { button_id: 'exam:more:0' }),
+    now: NOW + 2000,
+    event_id: 'cb-more',
+  });
+  assert.equal(more.state.phase, answered.state.phase);
+  assert.equal(more.state.index, answered.state.index);
+  assert.deepEqual(more.show_detail, { exam_set_id: 'set-1', item_id: 'it-1', index: 0 });
+
+  const ready = T.applyDetailResult([], TO, {
+    detail_status: 'ready',
+    detail_text: 'z'.repeat(900),
+    enqueue_reason: 'already_ready',
+  });
+  assert.ok(ready.length >= 1);
+  assert.match(ready[0].text, /Подробнее:/);
+
+  const pending = T.applyDetailResult([], TO, { detail_status: 'pending', enqueue_reason: 'already_pending' });
+  assert.match(pending[0].text, /Уже готовлю/);
+
+  const enq = T.applyDetailResult([], TO, { detail_status: 'pending', enqueue_reason: 'ok', enqueue_ok: true });
+  assert.match(enq[0].text, /Готовлю подробное/);
+
+  const stripped = T.filterDetailButtons(answered.outgoing, false);
+  assert.ok(!stripped.some((m) => (m.buttons || []).flat().some((b) => String(b.id).startsWith('exam:more'))));
+  const kept = T.filterDetailButtons(answered.outgoing, true);
+  assert.ok(kept.some((m) => (m.buttons || []).flat().some((b) => b.id === 'exam:more:0')));
+});

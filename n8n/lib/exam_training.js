@@ -12,6 +12,7 @@
 
 const { LIMITS } = require('./source_links');
 const { splitText, utf8Bytes, validateOutgoing } = require('./channel_core');
+const { resolveDetailClick, splitForTelegram } = require('./exam_detail');
 const {
   MODES,
   MAX_CHECKS,
@@ -429,13 +430,17 @@ function mergeLeadingPlains(list) {
 function keyboardVariant(rows) {
   if (!Array.isArray(rows) || !rows.length) return 'none';
   const shape = rows.map((r) => (Array.isArray(r) ? r.length : 0)).join(',');
-  // After dropping inline «Стоп»: A–D + mode and ratings + check share 2,2,1.
+  // After dropping inline «Стоп»: A–D + mode and ratings + one trailing row share 2,2,1.
   if (shape === '2,2,1') return 'ad';
-  if (shape === '2,2,1,1') return 'rate_check'; // ratings + «Проверь мой ответ» + «Ошибка в вопросе»
+  // ratings + check + «Подробнее» + «Ошибка в вопросе»
+  if (shape === '2,2,1,1,1') return 'rate_check';
+  // ratings + (check|more) + (more|flag) — four rows when one of check/flag is absent
+  if (shape === '2,2,1,1') return 'rate_more';
   if (shape === '2,2') return 'rate';
   if (shape === '2') return 'pair';
   if (shape === '1') return 'cancel';
-  if (shape === '1,1') return 'stack2'; // «Дальше» + «Ошибка в вопросе»
+  if (shape === '1,1,1') return 'stack3'; // «Дальше» + «Подробнее» + «Ошибка в вопросе»
+  if (shape === '1,1') return 'stack2'; // «Дальше» + «Подробнее»|«Ошибка…»
   return 'plain';
 }
 
@@ -672,6 +677,7 @@ function finalizeTurn(result, opts) {
   }
 
   const flagFx = effects.find((e) => e && e.type === 'flag_item');
+  const detailFx = effects.find((e) => e && e.type === 'show_detail');
   return {
     state,
     outgoing,
@@ -679,6 +685,9 @@ function finalizeTurn(result, opts) {
     reviewRow,
     cardPatch,
     flag_item_id: flagFx ? String(flagFx.item_id) : null,
+    show_detail: detailFx
+      ? { exam_set_id: detailFx.exam_set_id, item_id: String(detailFx.item_id), index: detailFx.index }
+      : null,
     write_review: !!reviewRow,
     persist: state ? sessionPatchFromState(state) : { status: 'done', finished: true, cursor: 0, score_correct: 0, score_total: 0, check_answer_used: 0 },
     scratch: state ? scratchFromState(state) : null,
@@ -713,6 +722,35 @@ function applyCheckLlm(state, resp, effect, ctx) {
   return { ...applied, usage, verdict };
 }
 
+/** Drop «Подробнее» buttons when the wire flag is off (existing rows/order otherwise unchanged). */
+function filterDetailButtons(outgoing, wired) {
+  if (wired) return outgoing;
+  return (outgoing || []).map((m) => {
+    if (!m || !Array.isArray(m.buttons)) return m;
+    const buttons = m.buttons
+      .map((row) => (row || []).filter((b) => b && !String(b.id || '').startsWith('exam:more')))
+      .filter((row) => row.length);
+    return { ...m, buttons };
+  });
+}
+
+/**
+ * Append detail texts or a status message after a «Подробнее» tap.
+ * `row` is the DB/load result (+ optional enqueue_ok/reason from enqueue_exam_detail_item).
+ */
+function applyDetailResult(outgoing, to, row) {
+  const list = Array.isArray(outgoing) ? outgoing.slice() : [];
+  const resolved = resolveDetailClick(row || {});
+  if (resolved.action === 'send') {
+    for (const t of resolved.texts || []) {
+      list.push({ to, text: t, buttons: [], expect: null });
+    }
+    return list;
+  }
+  if (resolved.message) list.push({ to, text: resolved.message, buttons: [], expect: null });
+  return list;
+}
+
 module.exports = {
   PHASE_STATUS,
   STATUS_PHASE,
@@ -720,6 +758,10 @@ module.exports = {
   CHECK_SYSTEM,
   T_MONTHLY,
   applyFlagResult,
+  filterDetailButtons,
+  applyDetailResult,
+  resolveDetailClick,
+  splitForTelegram,
   mapItem,
   parseScratch,
   isTrainScratch,

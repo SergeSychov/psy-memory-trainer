@@ -17,8 +17,10 @@ Flow: cheap SQL "is there work" -> GET /health (whisper busy flag) -> claim ONE 
                  call (key checked for polarity/terms, then solved) and an etalon call; block issues need a verified quote; verdicts are computed by code (lib exam_review.js),
                  fixes are re-validated, one repair attempt, manual_lock is never overwritten. Needs migration 0011.
                  Also runs for one question after a user complaint (payload.item_id, set already ready).
+        detail   detailed explanation (~1 A4, prompt exam_detail_v1, DeepSeek flash): after set is ready (pregen batches)
+                 or on click (payload.item_id + notify). Own budget gate (detail_cap, not set_cap). Needs migration 0013.
       -> job done / failed (retry up to 3) -> psy.enqueue_exam_review -> psy.finalize_exam_set / psy.fail_exam_set
-      -> psy.outbox exam_ready / exam_failed -> Telegram (renderExamNotification from exam_intake.js).
+      -> psy.enqueue_exam_detail -> psy.outbox exam_ready / exam_failed / exam_detail -> Telegram.
 
 One job per tick: the schedule drives progress (parse -> embed -> generate = three ticks plus run time).
 Credentials (names only): psy Supabase (psy_n8n), psy Whisper token, TelegramStudy, DeepSeek account, Qwen DashScope.
@@ -124,7 +126,7 @@ __LLM__
   // Coverage: cosine score (embedding path) or ts_rank (keyword path) that counts as "strong".
   strong_cosine: 0.55,
   strong_ts_rank: 0.05,
-  prompt_versions: { generate: 'exam_gen_v3' },
+  prompt_versions: { generate: 'exam_gen_v3', detail: 'exam_detail_v1' },
   // Qwen critic: set QWEN_COMPAT_BASE on the n8n instance (the workspace URL is never stored in this repo).
   critic_provider: 'qwen',
   critic_model: 'qwen-flash',
@@ -135,6 +137,15 @@ __LLM__
   // already padded), and the review gate checks everything spent on the set so far plus its padded estimate.
   est_review_cost_per_question_usd: 0.0041,
   review_overrun: 1.3,
+  // Detailed explanations (step `detail`, migration 0013): SEPARATE ceiling — does NOT spend set_cap_usd.
+  // Cap per set = item_count × detail_cap_usd_per_question (default $0.005 → $0.15 for 30 questions).
+  detail_cap_usd_per_question: 0.005,
+  detail_batch: 5,
+  detail_top_k: 12,
+  detail_match_pool: 24,
+  detail_max_tokens: 2200,
+  detail_temperature: 0.3,
+  detail_overrun: 1.2,
 };
 return [{ json: { constants } }];
 """.strip()
@@ -153,7 +164,7 @@ FROM (
   SELECT
     (
       SELECT count(*) FROM psy.exam_jobs j
-      WHERE j.status = 'queued' AND j.attempts < 3 AND j.step IN ('parse', 'embed', 'generate', 'review')
+      WHERE j.status = 'queued' AND j.attempts < 3 AND j.step IN ('parse', 'embed', 'generate', 'review', 'detail')
     )::int AS queued,
     (SELECT count(*) FROM psy.exam_sets s WHERE s.status = 'preparing')::int AS preparing_sets
 ) q
@@ -163,7 +174,7 @@ CROSS JOIN (
     FROM psy.outbox ob
     WHERE ob.status = 'queued'
       AND ob.attempts < 3
-      AND ob.kind IN ('exam_ready', 'exam_failed')
+      AND ob.kind IN ('exam_ready', 'exam_failed', 'exam_detail')
       AND EXISTS (
         SELECT 1 FROM psy.user_identities ui
         WHERE ui.user_id = ob.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL
@@ -192,8 +203,9 @@ WHERE j.id = (
     AND (
       s.status = 'preparing'
       OR (s.status = 'ready' AND c.step = 'review' AND (c.payload ->> 'item_id') IS NOT NULL)
+      OR (s.status = 'ready' AND c.step = 'detail')
     )
-  WHERE c.step IN ('parse', 'embed', 'generate', 'review')
+  WHERE c.step IN ('parse', 'embed', 'generate', 'review', 'detail')
     AND c.attempts < 3
     AND (
       c.status = 'queued'
@@ -203,6 +215,8 @@ WHERE j.id = (
     AND (
       -- a complaint review (payload.item_id) runs on a ready set and is not ordered against the set pipeline
       (c.step = 'review' AND (c.payload ->> 'item_id') IS NOT NULL)
+      -- detail (pregen or click) runs on a ready set and is not ordered against the set pipeline
+      OR c.step = 'detail'
       OR NOT EXISTS (
         SELECT 1 FROM psy.exam_jobs p
         WHERE p.exam_set_id = c.exam_set_id
@@ -1056,6 +1070,385 @@ ENQUEUE_REVIEW_SQL = """SELECT count(*) FILTER (WHERE psy.enqueue_exam_review(s.
 FROM psy.exam_sets s
 WHERE s.status = 'preparing'"""
 
+ENQUEUE_DETAIL_SQL = """SELECT count(*) FILTER (WHERE psy.enqueue_exam_detail(s.id))::int AS enqueued
+FROM psy.exam_sets s
+WHERE s.status = 'ready'"""
+
+# ---- detail (detailed explanation; migration 0013) ---------------------------------------------
+# Batch size is applied in the Code node (constants.detail_batch); SQL loads candidates.
+
+DETAIL_LOAD_SQL = """SELECT
+  i.id AS item_id,
+  i.ordinal,
+  i.question_text,
+  i.etalon,
+  i.bullets,
+  i.detail_status,
+  s.item_count,
+  s.user_id,
+  COALESCE((
+    SELECT sum(u.cost_usd) FROM psy.llm_usage u
+    WHERE u.exam_set_id = s.id AND u.step = 'exam_detail'
+  ), 0)::float8 AS spent_detail_usd,
+  COALESCE((
+    SELECT sum(u.cost_usd) FROM psy.llm_usage u
+    WHERE u.created_at >= (date_trunc('month', now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')
+  ), 0)::float8 AS spent_month_usd,
+  (SELECT count(*) FROM psy.exam_chunks c WHERE c.exam_set_id = s.id)::int AS chunk_total,
+  (SELECT count(*) FROM psy.exam_chunks c WHERE c.exam_set_id = s.id AND c.embedding IS NOT NULL)::int AS chunk_embedded
+FROM psy.exam_items i
+JOIN psy.exam_sets s ON s.id = i.exam_set_id
+WHERE i.exam_set_id = $1::uuid
+  AND btrim(COALESCE(i.etalon, '')) <> ''
+  AND (
+    CASE WHEN NULLIF($2::text, '') IS NOT NULL THEN i.id = NULLIF($2::text, '')::uuid
+         ELSE i.detail_status IN ('none', 'failed') END
+  )
+ORDER BY i.ordinal"""
+
+DETAIL_PLAN_JS = r"""
+const C = $('Run — Init').first().json.constants;
+const job = $('DB — Claim Job').first().json;
+const notify = !!(job.payload && (job.payload.notify === true || job.payload.item_id));
+const all = items.map((i) => i.json).filter((r) => r && r.item_id);
+const batch = Math.max(1, Number(C.detail_batch) || 5);
+const rows = all.slice(0, batch);
+if (!rows.length) return [{ json: { detail_empty: true, notify: false } }];
+__RETR__
+__LIBS__
+const useEmbed = !!C.ollama_base && Number(rows[0].chunk_embedded) > 0;
+return rows.map((r) => {
+  const terms = namedTerms(r.question_text, { max_terms: C.max_terms });
+  return {
+    json: {
+      item_id: r.item_id,
+      ordinal: r.ordinal,
+      question_text: r.question_text,
+      etalon: r.etalon,
+      bullets: r.bullets,
+      item_count: Number(r.item_count) || rows.length,
+      user_id: r.user_id,
+      spent_detail_usd: Number(r.spent_detail_usd) || 0,
+      spent_month_usd: Number(r.spent_month_usd) || 0,
+      notify,
+      search_text: buildQuery(r.question_text, terms),
+      terms: terms.map((t) => t.stem),
+      use_embed: useEmbed,
+      ollama_url: C.ollama_base + '/api/embeddings',
+      body: JSON.stringify({ model: C.ollama_embed_model, prompt: String(r.question_text || '').slice(0, 2000) }),
+    },
+  };
+});
+""".strip()
+
+DETAIL_ATTACH_EMBEDDING_JS = r"""
+const C = $('Run — Init').first().json.constants;
+const plan = $('Run — Detail Plan').all().map((i) => i.json).filter((p) => p && p.item_id);
+if (!plan.length) {
+  const first = (items[0] && items[0].json) || {};
+  return [{ json: first.detail_empty ? first : { detail_empty: true } }];
+}
+return plan.map((p, idx) => {
+  const resp = p.use_embed ? (items[idx] && items[idx].json) || {} : {};
+  const emb = resp.error === undefined && Array.isArray(resp.embedding) && resp.embedding.length === C.embed_dim ? resp.embedding : null;
+  const { ollama_url: _u, body: _b, ...rest } = p;
+  return { json: { ...rest, query_embedding_json: emb ? JSON.stringify(emb) : '', query_embedded: !!emb } };
+});
+""".strip()
+
+DETAIL_BUILD_JS = r"""
+const C = $('Run — Init').first().json.constants;
+const plan = $('Run — Detail Attach Embedding').all().map((i) => i.json).filter((p) => p && p.item_id);
+if (!plan.length) {
+  const first = (items[0] && items[0].json) || {};
+  return [{ json: first.detail_empty ? first : { detail_empty: true } }];
+}
+__RETR__
+__LIBS__
+const parseJ = (v) => {
+  if (typeof v === 'string') { try { return JSON.parse(v); } catch (_e) { return null; } }
+  return v || null;
+};
+const P = C.prices_usd_per_1m;
+const out = [];
+let spentDetail = Number(plan[0].spent_detail_usd) || 0;
+const spentMonth = Number(plan[0].spent_month_usd) || 0;
+const itemCount = Number(plan[0].item_count) || plan.length;
+for (let idx = 0; idx < plan.length; idx += 1) {
+  const p = plan[idx];
+  const m = (items[idx] && items[idx].json) || {};
+  const cands = m.error === undefined ? parseJ(m.chunks) || [] : [];
+  const chunks = rankChunks(
+    cands,
+    (p.terms || []).map((stem) => ({ stem })),
+    { top_k: C.detail_top_k, min_chunk_chars: C.min_chunk_chars, term_boost: C.term_boost },
+  );
+  const bullets = parseJ(p.bullets) || [];
+  const built = buildDetailMessages(
+    { question: p.question_text, etalon: p.etalon, bullets, fragments: chunks.map((c) => c.text) },
+    { max_fragments: C.detail_top_k, max_tokens: C.detail_max_tokens, temperature: C.detail_temperature, model: C.llm_model },
+  );
+  const est = estimateDetailCostUsd(built.request_body, { prices: P, chars_per_token: C.chars_per_token }) * (C.detail_overrun || 1.2);
+  const gate = detailGate({ spentDetailSet: spentDetail, itemCount, spentMonth, est }, C);
+  if (!gate.allow) {
+    out.push({
+      json: {
+        item_id: p.item_id,
+        exam_set_id: $('DB — Claim Job').first().json.exam_set_id,
+        skip: true,
+        skip_reason: gate.reason,
+        notify: !!p.notify,
+        user_id: p.user_id,
+        detail_status: 'skipped_budget',
+        projected_usd: Number(est.toFixed(5)),
+      },
+    });
+    continue;
+  }
+  spentDetail += est;
+  out.push({
+    json: {
+      item_id: p.item_id,
+      exam_set_id: $('DB — Claim Job').first().json.exam_set_id,
+      skip: false,
+      notify: !!p.notify,
+      user_id: p.user_id,
+      request_body: built.request_body,
+      projected_usd: Number(est.toFixed(5)),
+    },
+  });
+}
+return out.length ? out : [{ json: { detail_empty: true } }];
+""".strip()
+
+DETAIL_ONLY_CALLS_JS = r"""
+const rows = items.map((i) => i.json).filter((p) => p && p.request_body && !p.skip && !p.detail_empty);
+if (!rows.length) return [{ json: { no_llm: true } }];
+return rows.map((r) => ({ json: r }));
+""".strip()
+
+DETAIL_PARSE_JS = r"""
+const C = $('Run — Init').first().json.constants;
+const job = $('DB — Claim Job').first().json;
+const plan = $('Run — Detail Build').all().map((i) => i.json).filter((p) => p && (p.item_id || p.detail_empty));
+__PARSE_FN__
+__LIBS__
+if (plan.length === 1 && plan[0].detail_empty) return [{ json: plan[0] }];
+let responses = [];
+try {
+  responses = $('HTTP — DeepSeek Detail').all().map((i) => i.json);
+} catch (_e) {
+  responses = [];
+}
+let ri = 0;
+const out = [];
+plan.forEach((p) => {
+  if (!p.item_id) return;
+  if (p.skip) {
+    const budgetMsg = 'Подробное объяснение сейчас недоступно (лимит бюджета).';
+    out.push({
+      json: {
+        item_id: p.item_id,
+        exam_set_id: p.exam_set_id || job.exam_set_id,
+        detail_status: 'skipped_budget',
+        detail_text: '',
+        grounded: false,
+        cost_usd: 0,
+        usage_json: '[]',
+        prompt_version: PROMPT_VERSION,
+        notify: !!p.notify,
+        user_id: p.user_id || null,
+        notify_texts: p.notify ? [budgetMsg] : [],
+        skip: true,
+      },
+    });
+    return;
+  }
+  const j = responses[ri] || {};
+  ri += 1;
+  if (j.error !== undefined || !Array.isArray(j.choices)) {
+    out.push({
+      json: {
+        item_id: p.item_id,
+        exam_set_id: job.exam_set_id,
+        detail_status: 'failed',
+        detail_text: '',
+        grounded: false,
+        cost_usd: 0,
+        usage_json: '[]',
+        prompt_version: PROMPT_VERSION,
+        notify: !!p.notify,
+        user_id: p.user_id || null,
+        notify_texts: [],
+        parse_fail: true,
+      },
+    });
+    return;
+  }
+  const parsed = parseDeepSeek(j, C);
+  const u = parsed.usage;
+  const part = parseDetailResponse(parsed.content);
+  const usage = [{
+    model: u.model,
+    prompt_tokens: u.prompt_tokens,
+    completion_tokens: u.completion_tokens,
+    prompt_cache_hit_tokens: u.prompt_cache_hit_tokens,
+    cost_usd: u.cost_usd,
+    prompt_version: PROMPT_VERSION,
+    step: 'exam_detail',
+  }];
+  const detailText = part.ok ? part.detail : '';
+  out.push({
+    json: {
+      item_id: p.item_id,
+      exam_set_id: job.exam_set_id,
+      detail_status: part.ok ? 'ready' : 'failed',
+      detail_text: detailText,
+      grounded: !!part.grounded,
+      cost_usd: Number(u.cost_usd) || 0,
+      usage_json: JSON.stringify(usage),
+      prompt_version: PROMPT_VERSION,
+      notify: !!p.notify,
+      user_id: p.user_id || null,
+      notify_texts: part.ok && p.notify ? splitForTelegram(detailText) : [],
+      parse_error: part.ok ? null : part.error,
+    },
+  });
+});
+return out.length ? out : [{ json: { detail_empty: true } }];
+""".strip()
+
+DETAIL_SAVE_SQL = """WITH l AS (
+  INSERT INTO psy.llm_usage (
+    exam_set_id, workflow_name, model, prompt_tokens, completion_tokens, cost_usd,
+    prompt_version, workflow_version, prompt_cache_hit_tokens, step
+  )
+  SELECT $1::uuid, $2, r.model, r.prompt_tokens, r.completion_tokens, r.cost_usd,
+         r.prompt_version, $3, r.prompt_cache_hit_tokens, r.step
+  FROM jsonb_to_recordset(($4::text)::jsonb) AS r(
+    model text, prompt_tokens int, completion_tokens int, cost_usd numeric,
+    prompt_version text, prompt_cache_hit_tokens int, step text
+  )
+  WHERE jsonb_typeof(($4::text)::jsonb) = 'array' AND jsonb_array_length(($4::text)::jsonb) > 0
+  RETURNING id
+), u AS (
+  UPDATE psy.exam_items i
+  SET detail_status = $6,
+      detail_text = CASE WHEN $6 = 'ready' THEN NULLIF($7::text, '') ELSE i.detail_text END,
+      detail_prompt_version = NULLIF($8::text, ''),
+      detail_cost_usd = COALESCE($9::numeric, i.detail_cost_usd),
+      detail_generated_at = CASE WHEN $6 = 'ready' THEN now() ELSE i.detail_generated_at END
+  WHERE i.id = $5::uuid AND i.exam_set_id = $1::uuid
+  RETURNING i.id
+), o AS (
+  INSERT INTO psy.outbox (user_id, kind, payload, dedupe_key)
+  SELECT
+    NULLIF($10::text, '')::uuid,
+    'exam_detail',
+    jsonb_build_object(
+      'exam_set_id', $1::uuid,
+      'item_id', $5::uuid,
+      'texts', COALESCE(($11::text)::jsonb, '[]'::jsonb)
+    ),
+    'exam_detail:' || $5::text || ':' || extract(epoch from now())::bigint::text
+  WHERE $12::boolean
+    AND $6 IN ('ready', 'skipped_budget')
+    AND NULLIF($10::text, '') IS NOT NULL
+    AND jsonb_typeof(($11::text)::jsonb) = 'array'
+    AND jsonb_array_length(($11::text)::jsonb) > 0
+  ON CONFLICT ON CONSTRAINT outbox_dedupe_key_key DO NOTHING
+  RETURNING id
+)
+SELECT (SELECT count(*) FROM l)::int AS logged,
+       (SELECT count(*) FROM u)::int AS saved,
+       (SELECT count(*) FROM o)::int AS outboxed"""
+
+DETAIL_SAVE_PARAMS = """={{ [
+  $json.exam_set_id,
+  $('Run — Init').first().json.constants.workflow_name,
+  $('Run — Init').first().json.constants.workflow_version,
+  $json.usage_json || '[]',
+  $json.item_id,
+  $json.detail_status || 'failed',
+  $json.detail_text || '',
+  $json.prompt_version || '',
+  $json.cost_usd || 0,
+  $json.user_id || '',
+  JSON.stringify($json.notify_texts || []),
+  !!($json.notify && ($json.detail_status === 'ready' || $json.detail_status === 'skipped_budget'))
+] }}"""
+
+DETAIL_FINISH_JS = r"""
+const job = $('DB — Claim Job').first().json;
+const base = { job_id: job.job_id, exam_set_id: job.exam_set_id };
+const first = (items[0] && items[0].json) || {};
+if (first.detail_empty || first.no_llm && !first.item_id) {
+  // Nothing pending, or reached Finish without Parse (empty plan).
+  const isClick = !!(job.payload && job.payload.item_id);
+  return [{ json: { ...base, ok: true, check_remaining: !isClick, payload: { detail: { processed: 0, note: 'nothing_pending' } } } }];
+}
+let parsed = [];
+try {
+  parsed = $('Run — Detail Parse').all().map((i) => i.json).filter((p) => p && p.item_id);
+} catch (_e) {
+  parsed = [];
+}
+let cost = 0;
+let ready = 0;
+let failed = 0;
+let skipped = 0;
+parsed.forEach((p) => {
+  cost += Number(p.cost_usd) || 0;
+  if (p.detail_status === 'ready') ready += 1;
+  else if (p.detail_status === 'skipped_budget') skipped += 1;
+  else failed += 1;
+});
+// Requeue pregen when more none/failed remain (click jobs have item_id and finish in one tick).
+const isClick = !!(job.payload && job.payload.item_id);
+return [{
+  json: {
+    ...base,
+    ok: true,
+    check_remaining: !isClick,
+    payload: {
+      detail: {
+        processed: parsed.length,
+        ready,
+        failed,
+        skipped_budget: skipped,
+        cost_usd: Number(cost.toFixed(5)),
+      },
+    },
+  },
+}];
+""".strip()
+
+DETAIL_REQUEUE_SQL = """WITH rem AS (
+  SELECT count(*)::int AS n
+  FROM psy.exam_items i
+  WHERE i.exam_set_id = $1::uuid AND i.detail_status IN ('none', 'failed')
+), upd AS (
+  UPDATE psy.exam_jobs j
+  SET status = CASE
+        WHEN $3::boolean AND (SELECT n FROM rem) > 0 THEN 'queued'
+        ELSE 'done'
+      END,
+      finished_at = CASE
+        WHEN $3::boolean AND (SELECT n FROM rem) > 0 THEN NULL
+        ELSE now()
+      END,
+      error = NULL,
+      payload = COALESCE(payload, '{}'::jsonb) || ($2::text)::jsonb,
+      started_at = CASE
+        WHEN $3::boolean AND (SELECT n FROM rem) > 0 THEN NULL
+        ELSE j.started_at
+      END
+  WHERE j.id = $4::uuid AND j.status = 'running'
+  RETURNING j.id, j.status
+)
+SELECT u.id, u.status, (SELECT n FROM rem) AS remaining
+FROM upd u"""
+
 UNKNOWN_STEP_JS = r"""
 const job = $('DB — Claim Job').first().json;
 return [{ json: { job_id: job.job_id, exam_set_id: job.exam_set_id, ok: false, permanent: true, code: 'bad_step', detail: String(job.step || '') } }];
@@ -1157,7 +1550,7 @@ OUTBOX_SQL = """WITH picked AS (
   FROM psy.outbox o
   WHERE o.status = 'queued'
     AND o.attempts < 3
-    AND o.kind IN ('exam_ready', 'exam_failed')
+    AND o.kind IN ('exam_ready', 'exam_failed', 'exam_detail')
     AND EXISTS (
       SELECT 1 FROM psy.user_identities ui
       WHERE ui.user_id = o.user_id AND ui.channel = 'telegram' AND ui.external_chat_id IS NOT NULL
@@ -1223,6 +1616,23 @@ return items.map((item, index) => {
     return { json: { outbox_id: o.id, skip: true }, pairedItem: index };
   }
   try {
+    if (o.kind === 'exam_detail') {
+      const texts = Array.isArray(payload.texts) ? payload.texts.map((t) => String(t || '').trim()).filter(Boolean) : [];
+      if (!texts.length) {
+        return { json: { outbox_id: o.id, skip: true }, pairedItem: index };
+      }
+      // First part carries the outbox_id for Mark Sent; extra parts are plain sends (same outbox marked once).
+      return texts.map((t, ti) => ({
+        json: {
+          outbox_id: o.id,
+          chat_id: String(o.external_chat_id),
+          text: esc(t),
+          detail_part: ti,
+          detail_parts: texts.length,
+        },
+        pairedItem: index,
+      }));
+    }
     let text = renderExamNotification(o.kind, payload);
     // Failure codes this dispatcher produces that exam_intake.js has no dedicated sentence for.
     const reason = EXTRA_REASONS[payload.error_code];
@@ -1236,7 +1646,7 @@ return items.map((item, index) => {
     const why = String((e && e.code) || (e && e.message) || 'render_failed').slice(0, 120);
     return { json: { outbox_id: o.id, render_error: why }, pairedItem: index };
   }
-});
+}).flat();
 """.strip()
 
 MARK_SENT_SQL = """UPDATE psy.outbox
@@ -1286,6 +1696,22 @@ def build() -> tuple[str, list, dict]:
         ),
         "review libs",
     )
+    detail_libs = js_check_placeholders(
+        embed_libs(
+            ("channel_core.js", "exam_detail.js"),
+            {
+                "exam_detail": (
+                    "PROMPT_VERSION",
+                    "buildDetailMessages",
+                    "parseDetailResponse",
+                    "estimateDetailCostUsd",
+                    "detailGate",
+                    "splitForTelegram",
+                )
+            },
+        ),
+        "detail libs",
+    )
     nodes: list = []
     conn: dict = {}
 
@@ -1325,7 +1751,8 @@ def build() -> tuple[str, list, dict]:
             "**generate**: retrieval → DeepSeek flash (thinking off, tokens ≈ chars/2) → etalon, bullets, A–D; `llm_usage.exam_set_id`. "
             "Gate before any call: set cap $0.20, month stop 80% of $5. No chunks → `no_knowledge_base` (no invented course facts).\n"
             "**review** (migration 0011): MCQ check + etalon check (`exam_review_v2`, flash, temp 0; block issues need a verified quote), verdicts by code, "
-            "one repair, manual_lock kept; own gate (review cap $0.10 per set + month stop). Gate or budget failure = set stays not ready (quota not charged). Soft flags never hide a question.",
+            "one repair, manual_lock kept; own gate (review cap $0.10 per set + month stop). Gate or budget failure = set stays not ready (quota not charged). Soft flags never hide a question.\n"
+            "**detail** (migration 0013): ~1 A4 explanation (`exam_detail_v1`, DeepSeek flash, temp 0.3); separate detail_cap (not set_cap); batches of detail_batch; click notify via outbox.",
             1720,
             -300,
             3600,
@@ -1336,7 +1763,7 @@ def build() -> tuple[str, list, dict]:
         sticky(
             "NOTE — Finalize / Outbox",
             "## Finalize / Outbox\nJob done|failed (3 tries) → `finalize_exam_set` (quota +1 only here; grant = free) → `fail_exam_set` for broken sets → "
-            "outbox `exam_ready|exam_failed` (≤20, attempts+1) → `renderExamNotification` → Telegram → sent / retry / failed. "
+            "`enqueue_exam_detail` → outbox `exam_ready|exam_failed|exam_detail` (≤20, attempts+1) → Telegram → sent / retry / failed. "
             "`cancelled|superseded` are closed silently.",
             5400,
             -300,
@@ -1374,7 +1801,7 @@ def build() -> tuple[str, list, dict]:
     add(code("Run — Health Flags", HEALTH_FLAGS_JS, 1200, 300))
     add(harden(pg("DB — Claim Job", CLAIM_SQL, 1440, 300, "={{ [ !!$json.skip_embed ] }}")))
     add(if_bool("IF — Has Job", "={{ !!$json.job_id }}", 1680, 300))
-    add(switch_equals("Run — Switch Step", "={{ $json.step }}", ["parse", "embed", "generate", "review"], 1920, 300))
+    add(switch_equals("Run — Switch Step", "={{ $json.step }}", ["parse", "embed", "generate", "review", "detail"], 1920, 300))
 
     link(conn, "In — Schedule", "Run — Init")
     link(conn, "Run — Init", "DB — Has Exam Work")
@@ -1560,35 +1987,143 @@ def build() -> tuple[str, list, dict]:
     link(conn, "Run — Review Parse", "DB — Review Save")
     link(conn, "DB — Review Save", "Run — Review Finish")
 
+    # ---- detail branch (row y = 1280): migration 0013
+    add(
+        harden(
+            pg(
+                "DB — Detail Load Items",
+                DETAIL_LOAD_SQL,
+                2200,
+                1280,
+                "={{ [ $json.exam_set_id, ($json.payload && $json.payload.item_id) || '' ] }}",
+            )
+        )
+    )
+    add(
+        code(
+            "Run — Detail Plan",
+            DETAIL_PLAN_JS.replace("__RETR__", retr_libs("namedTerms", "buildQuery")).replace("__LIBS__", detail_libs),
+            2440,
+            1280,
+        )
+    )
+    add(if_bool("IF — Detail Has Items", "={{ !!$json.item_id }}", 2680, 1280))
+    add(if_bool("IF — Detail Use Embed", "={{ $json.use_embed === true }}", 2920, 1220))
+    add(
+        harden(
+            http(
+                "HTTP — Ollama Detail Embedding",
+                method="POST",
+                url="={{ $json.ollama_url }}",
+                x=3160,
+                y=1160,
+                body="={{ $json.body }}",
+                timeout_ms=60000,
+            ),
+            always=False,
+        )
+    )
+    add(loop_one("Run — Loop Detail Embeddings", 3040, 1100))
+    add(code("Run — Detail Attach Embedding", DETAIL_ATTACH_EMBEDDING_JS, 3400, 1220))
+    add(
+        harden(
+            pg(
+                "DB — Detail Match Chunks",
+                MATCH_CHUNKS_SQL,
+                3640,
+                1220,
+                f"={{{{ [ {cid}, $json.query_embedding_json || '', $json.search_text || $json.question_text, $('Run — Init').first().json.constants.detail_match_pool ] }}}}",
+            )
+        )
+    )
+    add(
+        code(
+            "Run — Detail Build",
+            DETAIL_BUILD_JS.replace("__RETR__", retr_libs("rankChunks")).replace("__LIBS__", detail_libs),
+            3880,
+            1220,
+        )
+    )
+    add(code("Run — Detail Only Calls", DETAIL_ONLY_CALLS_JS, 4120, 1220))
+    add(if_bool("IF — Detail Call LLM", "={{ !!$json.request_body }}", 4360, 1220))
+    add(deepseek("HTTP — DeepSeek Detail", 4600, 1160, timeout_ms=180000))
+    add(
+        code(
+            "Run — Detail Parse",
+            DETAIL_PARSE_JS.replace("__PARSE_FN__", PARSE_DEEPSEEK_JS).replace("__LIBS__", detail_libs),
+            4840,
+            1220,
+        )
+    )
+    add(harden(pg("DB — Detail Save", DETAIL_SAVE_SQL, 5080, 1220, DETAIL_SAVE_PARAMS)))
+    add(code("Run — Detail Finish", DETAIL_FINISH_JS.replace("__LIBS__", detail_libs), 5320, 1280))
+    link(conn, "Run — Switch Step", "DB — Detail Load Items", 4)
+    link(conn, "DB — Detail Load Items", "Run — Detail Plan")
+    link(conn, "Run — Detail Plan", "IF — Detail Has Items")
+    link(conn, "IF — Detail Has Items", "IF — Detail Use Embed", 0)
+    link(conn, "IF — Detail Has Items", "Run — Detail Finish", 1)
+    link(conn, "IF — Detail Use Embed", "Run — Loop Detail Embeddings", 0)
+    link(conn, "IF — Detail Use Embed", "Run — Detail Attach Embedding", 1)
+    link(conn, "Run — Loop Detail Embeddings", "Run — Detail Attach Embedding", 0)
+    link(conn, "Run — Loop Detail Embeddings", "HTTP — Ollama Detail Embedding", 1)
+    link(conn, "HTTP — Ollama Detail Embedding", "Run — Loop Detail Embeddings")
+    link(conn, "Run — Detail Attach Embedding", "DB — Detail Match Chunks")
+    link(conn, "DB — Detail Match Chunks", "Run — Detail Build")
+    link(conn, "Run — Detail Build", "Run — Detail Only Calls")
+    link(conn, "Run — Detail Only Calls", "IF — Detail Call LLM")
+    link(conn, "IF — Detail Call LLM", "HTTP — DeepSeek Detail", 0)
+    link(conn, "IF — Detail Call LLM", "Run — Detail Parse", 1)  # all skipped / no_llm
+    link(conn, "HTTP — DeepSeek Detail", "Run — Detail Parse")
+    link(conn, "Run — Detail Parse", "DB — Detail Save")
+    link(conn, "DB — Detail Save", "Run — Detail Finish")
+
     # unknown step -> permanent fail
-    add(code("Run — Unknown Step", UNKNOWN_STEP_JS, 2200, 1000))
-    link(conn, "Run — Switch Step", "Run — Unknown Step", 4)
+    add(code("Run — Unknown Step", UNKNOWN_STEP_JS, 2200, 1560))
+    link(conn, "Run — Switch Step", "Run — Unknown Step", 5)
 
     # ---- shared job end
     add(if_bool("IF — Job OK", "={{ $json.ok === true }}", 5320, 360))
-    add(harden(pg("DB — Job Done", JOB_DONE_SQL, 5560, 260, JOB_DONE_PARAMS)))
-    add(harden(pg("DB — Job Fail", JOB_FAIL_SQL, 5560, 460, JOB_FAIL_PARAMS)))
+    add(if_bool("IF — Detail Requeue", "={{ $json.check_remaining === true }}", 5440, 260))
+    add(harden(pg("DB — Job Done", JOB_DONE_SQL, 5680, 200, JOB_DONE_PARAMS)))
+    add(
+        harden(
+            pg(
+                "DB — Detail Job Done",
+                DETAIL_REQUEUE_SQL,
+                5680,
+                320,
+                "={{ [ $json.exam_set_id, JSON.stringify($json.payload || {}), !!$json.check_remaining, $json.job_id ] }}",
+            )
+        )
+    )
+    add(harden(pg("DB — Job Fail", JOB_FAIL_SQL, 5680, 460, JOB_FAIL_PARAMS)))
     for terminal in (
         "Run — Parse Finish",
         "Run — Embed Finish",
         "Run — Gen Finish",
         "Run — Review Finish",
+        "Run — Detail Finish",
         "Run — Unknown Step",
     ):
         link(conn, terminal, "IF — Job OK")
-    link(conn, "IF — Job OK", "DB — Job Done", 0)
+    link(conn, "IF — Job OK", "IF — Detail Requeue", 0)
     link(conn, "IF — Job OK", "DB — Job Fail", 1)
+    link(conn, "IF — Detail Requeue", "DB — Detail Job Done", 0)
+    link(conn, "IF — Detail Requeue", "DB — Job Done", 1)
 
     # ---- finalize / fail sets / outbox (also when no job was claimed)
-    add(harden(pg("DB — Expire Stale Jobs", EXPIRE_JOBS_SQL, 5800, 360)))
-    add(harden(pg("DB — Enqueue Reviews", ENQUEUE_REVIEW_SQL, 6040, 260)))
-    add(harden(pg("DB — Finalize Sets", FINALIZE_SQL, 6040, 360)))
-    add(harden(pg("DB — Fail Sets", FAIL_SETS_SQL, 6280, 360)))
+    add(harden(pg("DB — Expire Stale Jobs", EXPIRE_JOBS_SQL, 5920, 360)))
+    add(harden(pg("DB — Enqueue Reviews", ENQUEUE_REVIEW_SQL, 6160, 260)))
+    add(harden(pg("DB — Finalize Sets", FINALIZE_SQL, 6160, 360)))
+    add(harden(pg("DB — Enqueue Details", ENQUEUE_DETAIL_SQL, 6400, 260)))
+    add(harden(pg("DB — Fail Sets", FAIL_SETS_SQL, 6400, 360)))
     link(conn, "DB — Job Done", "DB — Expire Stale Jobs")
+    link(conn, "DB — Detail Job Done", "DB — Expire Stale Jobs")
     link(conn, "DB — Job Fail", "DB — Expire Stale Jobs")
     link(conn, "DB — Expire Stale Jobs", "DB — Enqueue Reviews")
     link(conn, "DB — Enqueue Reviews", "DB — Finalize Sets")
-    link(conn, "DB — Finalize Sets", "DB — Fail Sets")
+    link(conn, "DB — Finalize Sets", "DB — Enqueue Details")
+    link(conn, "DB — Enqueue Details", "DB — Fail Sets")
 
     add(harden(pg("Load — Exam Outbox Queued", OUTBOX_SQL, 6520, 360), always=False))
     add(code("Run — Render Notification", RENDER_JS.replace("__LIBS__", libs), 6760, 360))

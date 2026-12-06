@@ -25,6 +25,7 @@ const {
   submitOwnWords,
   applySelfRating,
   requestCheckAnswer,
+  requestDetail,
   applyCheckResult,
   goNext,
   setMode,
@@ -157,7 +158,7 @@ test('choose: correct answer -> «Верно», Good, review row, explanation, n
   assert.doesNotMatch(r.outgoing[0].text, /Почему не/);
   assert.equal(r.state.phase, 'answered');
   assert.equal(r.state.stats.choose_correct, 1);
-  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:next:0', 'exam:flag:0']);
+  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:next:0', 'exam:more:0', 'exam:flag:0']);
   assertExamIds(r);
   assert.deepEqual(r.reviewRow, {
     item_id: 'it-1',
@@ -276,6 +277,7 @@ test('submitOwnWords on a choose-mode MCQ opens the etalon; next question stays 
     'exam:rate:3:0',
     'exam:rate:4:0',
     'exam:check:0',
+    'exam:more:0',
     'exam:flag:0',
   ]);
   assertExamIds(r);
@@ -314,6 +316,7 @@ test('own_words: text -> etalon + bullets + rating buttons + «Проверь м
     'exam:rate:3:0',
     'exam:rate:4:0',
     'exam:check:0',
+    'exam:more:0',
     'exam:flag:0',
   ]);
   assert.ok(r.outgoing[0].buttons.every((row) => row.length <= LIMITS.max_buttons_per_row));
@@ -439,7 +442,7 @@ test('applyCheckResult: verdict text, missing points, rating buttons again; HTML
   assert.match(t, /Почти bверно\/b, но без деталей\./);
   assert.doesNotMatch(t, /[<>]/);
   assert.match(t, /Чего не хватает:\n• Признак два/);
-  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:rate:1:0', 'exam:rate:2:0', 'exam:rate:3:0', 'exam:rate:4:0', 'exam:flag:0']);
+  assert.deepEqual(allButtons(r).map((b) => b.id), ['exam:rate:1:0', 'exam:rate:2:0', 'exam:rate:3:0', 'exam:rate:4:0', 'exam:more:0', 'exam:flag:0']);
   assert.equal(r.reviewRow, null);
   assertExamIds(r);
 
@@ -538,6 +541,8 @@ test('parseSessionButton: all session buttons, with and without the index; intak
   assert.deepEqual(parseSessionButton('exam:check'), { action: 'check', index: null });
   assert.deepEqual(parseSessionButton('exam:next:1'), { action: 'next', index: 1 });
   assert.deepEqual(parseSessionButton('exam:next'), { action: 'next', index: null });
+  assert.deepEqual(parseSessionButton('exam:more:2'), { action: 'more', index: 2 });
+  assert.deepEqual(parseSessionButton('exam:more'), { action: 'more', index: null });
   assert.deepEqual(parseSessionButton('exam:mode:choose'), { action: 'mode', mode: 'choose' });
   assert.deepEqual(parseSessionButton('exam:mode:own'), { action: 'mode', mode: 'own_words' });
   assert.deepEqual(parseSessionButton('exam:stop'), { action: 'stop' });
@@ -547,10 +552,10 @@ test('parseSessionButton: all session buttons, with and without the index; intak
 });
 
 test('all button builders: exam: prefix only and <= 48 bytes, even for big indexes', () => {
-  const ids = [BTN.MODE_CHOOSE, BTN.MODE_OWN, BTN.STOP, BTN.check(), BTN.next()];
+  const ids = [BTN.MODE_CHOOSE, BTN.MODE_OWN, BTN.STOP, BTN.check(), BTN.next(), BTN.more(), BTN.flag()];
   for (const L of ['A', 'B', 'C', 'D']) ids.push(BTN.ans(L), BTN.ans(L, 9999));
   for (const n of [1, 2, 3, 4]) ids.push(BTN.rate(n), BTN.rate(n, 9999));
-  ids.push(BTN.check(9999), BTN.next(9999));
+  ids.push(BTN.check(9999), BTN.next(9999), BTN.more(9999), BTN.flag(9999));
   for (const id of ids) {
     assert.ok(id.startsWith('exam:'), id);
     assert.ok(utf8Bytes(id) <= 48, id);
@@ -735,4 +740,40 @@ test('applyItemOrder restores a stored permutation and appends leftovers', () =>
 test('shuffle:false keeps input order', () => {
   const r = startSession({ to: TO, items: ITEMS, now: NOW, shuffle: false });
   assert.deepEqual(r.state.items.map((it) => it.ordinal), [1, 2, 3]);
+});
+
+// ------------------------------------------------------------ Подробнее
+
+test('«Подробнее» only on feedback and etalon keyboards; not on the question', () => {
+  const q = start(MODES.CHOOSE);
+  const questionMsg = q.outgoing[q.outgoing.length - 1];
+  assert.ok(!allButtons({ outgoing: [questionMsg] }).some((b) => String(b.id).startsWith('exam:more')));
+  const fb = applyChoice(q.state, 'B', c0);
+  assert.ok(allButtons(fb).some((b) => b.id === 'exam:more:0' && b.label === 'Подробнее'));
+  const et = submitOwnWords(start(MODES.OWN).state, 'ответ', c0);
+  assert.ok(allButtons(et).some((b) => b.id === 'exam:more:0'));
+});
+
+test('requestDetail / exam:more: does not change phase/index/scores; old index is allowed', () => {
+  const answered = applyChoice(start(MODES.CHOOSE).state, 'B', c0);
+  const s = answered.state;
+  const snap = {
+    phase: s.phase,
+    index: s.index,
+    stats: { ...s.stats },
+    results: s.results.slice(),
+  };
+  const r = requestDetail(s, { ...c0, index: 0 });
+  assert.equal(r.state.phase, snap.phase);
+  assert.equal(r.state.index, snap.index);
+  assert.deepEqual(r.state.stats, snap.stats);
+  assert.deepEqual(r.effects, [{ type: 'show_detail', exam_set_id: 'set-1', item_id: 'it-1', index: 0 }]);
+  assert.deepEqual(r.outgoing, []);
+
+  const moved = goNext(s, c0).state;
+  assert.equal(moved.index, 1);
+  const old = step(moved, btn('exam:more:0'), c0);
+  assert.equal(old.state.index, 1);
+  assert.equal(old.state.phase, 'question');
+  assert.deepEqual(old.effects[0], { type: 'show_detail', exam_set_id: 'set-1', item_id: 'it-1', index: 0 });
 });

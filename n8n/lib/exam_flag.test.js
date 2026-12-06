@@ -38,9 +38,10 @@ test('flag button is offered after the answer (feedback and etalon), never on th
   const first = X.startSession({ to: TO, items: [item(1), item(2)], mode: X.MODES.CHOOSE, exam_set_id: 'set-1', now: NOW, shuffle: false });
   assert.ok(!ids(first).some((i) => i.startsWith('exam:flag')));
   const answered = X.step(s0, btn('exam:ans:B:0'), { now: NOW });
-  assert.deepEqual(ids(answered), ['exam:next:0', 'exam:flag:0']);
+  assert.deepEqual(ids(answered), ['exam:next:0', 'exam:more:0', 'exam:flag:0']);
   const own = X.step(start(X.MODES.OWN), ev('text', { text: 'ответ' }), { now: NOW });
   assert.ok(ids(own).includes('exam:flag:0'));
+  assert.ok(ids(own).includes('exam:more:0'));
   assert.ok(ids(own).includes('exam:rate:3:0'));
 });
 
@@ -120,7 +121,8 @@ test('keyboardVariant: the stacked «Дальше» + flag shape has its own var
   const r = T.renderOutgoing([{ to: TO, text: 't', buttons: rows }], '111');
   assert.equal(r[0].keyboard_variant, 'stack2');
   assert.ok(r[0].keyboard.inline_keyboard);
-  assert.equal(T.keyboardVariant([[{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }], [{ id: 'c', label: 'c' }, { id: 'd', label: 'd' }], [{ id: 'e', label: 'e' }], [{ id: 'f', label: 'f' }]]), 'rate_check');
+  assert.equal(T.keyboardVariant([[{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }], [{ id: 'c', label: 'c' }, { id: 'd', label: 'd' }], [{ id: 'e', label: 'e' }], [{ id: 'f', label: 'f' }]]), 'rate_more');
+  assert.equal(T.keyboardVariant([[{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }], [{ id: 'c', label: 'c' }, { id: 'd', label: 'd' }], [{ id: 'e', label: 'e' }], [{ id: 'f', label: 'f' }], [{ id: 'g', label: 'g' }]]), 'rate_check');
 });
 
 // ---- psy_08 export
@@ -142,11 +144,14 @@ test('psy_08: the route lets exam:flag through to the training', () => {
   assert.ok(re.test('exam:flag'));
   assert.ok(!re.test('exam:flag:x'));
   assert.ok(re.test('exam:next:3'));
+  assert.ok(re.test('exam:more:0'));
+  assert.ok(re.test('exam:more'));
 });
 
 test('psy_08: the flag is written after the session is saved, a failure does not stop the training', () => {
   assert.deepEqual(to('DB — Persist Exam Train', 0), ['DB — Flag Exam Item']);
-  assert.deepEqual(to('DB — Flag Exam Item', 0), ['IF — Train Check LLM']);
+  assert.deepEqual(to('DB — Flag Exam Item', 0), ['DB — Exam Detail Item']);
+  assert.deepEqual(to('DB — Exam Detail Item', 0), ['IF — Train Check LLM']);
   const f = node('DB — Flag Exam Item');
   assert.equal(f.onError, 'continueRegularOutput');
   assert.equal(f.alwaysOutputData, true);
@@ -156,6 +161,8 @@ test('psy_08: the flag is written after the session is saved, a failure does not
   assert.match(node('Run — Exam Train Step').parameters.jsCode, /flag_item_id: turn\.flag_item_id \|\| null/);
   const render = node('Run — Train Render').parameters.jsCode;
   assert.match(render, /applyFlagResult\(list, flagRow\)/);
+  assert.match(render, /applyDetailResult/);
+  assert.match(node('DB — Exam Detail Item').parameters.query, /enqueue_exam_detail_item/);
 });
 
 test('psy_08: training hides questions that are not reviewed yet (and still works before migration 0011)', () => {

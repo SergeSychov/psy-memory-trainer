@@ -74,9 +74,10 @@ const etaResp = (o) => ({
 
 test('psy_12 review: switch has a review output, unknown step moved to the fallback', () => {
   const rules = node('Run — Switch Step').parameters.rules.values.map((v) => v.outputKey);
-  assert.deepEqual(rules, ['parse', 'embed', 'generate', 'review']);
+  assert.deepEqual(rules, ['parse', 'embed', 'generate', 'review', 'detail']);
   assert.deepEqual(to('Run — Switch Step', 3), ['DB — Review Load Items']);
-  assert.deepEqual(to('Run — Switch Step', 4), ['Run — Unknown Step']);
+  assert.deepEqual(to('Run — Switch Step', 4), ['DB — Detail Load Items']);
+  assert.deepEqual(to('Run — Switch Step', 5), ['Run — Unknown Step']);
   assert.deepEqual(to('DB — Review Load Items', 0), ['Run — Review Plan']);
   assert.deepEqual(to('Run — Review Plan', 0), ['IF — Review Has Requests']);
   assert.deepEqual(to('IF — Review Has Requests', 0), ['HTTP — Qwen Review']);
@@ -100,14 +101,17 @@ test('psy_12 review: Qwen call uses the DashScope header cred, URL from constant
 
 test('psy_12 review: claim, has-work, enqueue and fail-sets know the review step', () => {
   const claim = node('DB — Claim Job').parameters.query;
-  assert.match(claim, /c\.step IN \('parse', 'embed', 'generate', 'review'\)/);
+  assert.match(claim, /c\.step IN \('parse', 'embed', 'generate', 'review', 'detail'\)/);
   // a complaint review runs on a ready set and does not wait for (or block) the set pipeline
   assert.match(claim, /s\.status = 'ready' AND c\.step = 'review' AND \(c\.payload ->> 'item_id'\) IS NOT NULL/);
   assert.match(claim, /p\.step = 'review' AND \(p\.payload ->> 'item_id'\) IS NULL/);
-  assert.match(node('DB — Has Exam Work').parameters.query, /IN \('parse', 'embed', 'generate', 'review'\)/);
+  assert.match(claim, /s\.status = 'ready' AND c\.step = 'detail'/);
+  assert.match(node('DB — Has Exam Work').parameters.query, /IN \('parse', 'embed', 'generate', 'review', 'detail'\)/);
   assert.match(node('DB — Enqueue Reviews').parameters.query, /psy\.enqueue_exam_review\(s\.id\)/);
   assert.deepEqual(to('DB — Expire Stale Jobs', 0), ['DB — Enqueue Reviews']);
   assert.deepEqual(to('DB — Enqueue Reviews', 0), ['DB — Finalize Sets']);
+  assert.deepEqual(to('DB — Finalize Sets', 0), ['DB — Enqueue Details']);
+  assert.match(node('DB — Enqueue Details').parameters.query, /psy\.enqueue_exam_detail\(s\.id\)/);
   const fail = node('DB — Fail Sets').parameters.query;
   assert.match(fail, /j\.step = 'review' AND \(j\.payload ->> 'item_id'\) IS NULL/);
   assert.match(fail, /j\.status IN \('queued', 'running'\)/);

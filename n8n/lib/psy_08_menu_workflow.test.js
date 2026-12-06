@@ -267,7 +267,9 @@ test('psy_08 Train Out templates match keyboards without inline «Стоп»', (
   assert.deepEqual(shapeOf('Out — Train (rate)'), [2, 2]);
   assert.deepEqual(shapeOf('Out — Train (cancel)'), [1]);
   assert.deepEqual(shapeOf('Out — Train (pair)'), [2]);
-  assert.deepEqual(shapeOf('Out — Train (rate_check)'), [2, 2, 1, 1]);
+  assert.deepEqual(shapeOf('Out — Train (rate_check)'), [2, 2, 1, 1, 1]);
+  assert.deepEqual(shapeOf('Out — Train (rate_more)'), [2, 2, 1, 1]);
+  assert.deepEqual(shapeOf('Out — Train (stack3)'), [1, 1, 1]);
   assert.deepEqual(shapeOf('Out — Train (stack2)'), [1, 1]);
 });
 
