@@ -15,6 +15,7 @@
  * Nothing here talks to the database or Telegram. See docs/bulk_course_loader.md.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseQuestionList } = require('../../lib/exam_parse');
@@ -38,37 +39,65 @@ function readManifest(file) {
   return { ...m, textDir: abs(m.textDir), questionFiles: m.questionFiles.map((f) => ({ ...f, file: abs(f.file) })) };
 }
 
+function textHash(t) {
+  return crypto.createHash('sha1').update(t).digest('hex').slice(0, 20);
+}
+
+/**
+ * Knowledge bases: manifest.knowledgeBases = { name: { include: [regex], exclude?: [regex], union?: [kbName] } }.
+ * Without it, one KB "all" with every kept file (older manifests).
+ * Dedupe and near-duplicate dropping run INSIDE each KB, so a paragraph is never lost from a KB
+ * just because another KB also has it.
+ */
+function kbDocs(name, defs, kept, seen = new Set()) {
+  const def = defs[name];
+  if (!def) throw new Error(`unknown knowledge base ${name}`);
+  if (seen.has(name)) throw new Error(`knowledge base cycle at ${name}`);
+  seen.add(name);
+  const inc = (def.include || []).map((r) => new RegExp(r, 'i'));
+  const exc = (def.exclude || []).map((r) => new RegExp(r, 'i'));
+  const out = new Set(kept.filter((d) => inc.some((r) => r.test(d.name)) && !exc.some((r) => r.test(d.name))).map((d) => d.name));
+  for (const u of def.union || []) for (const n of kbDocs(u, defs, kept, new Set(seen))) out.add(n);
+  return [...out].sort();
+}
+
 function buildPlan(m, secPerChunk) {
   const names = fs.readdirSync(m.textDir).filter((n) => /\.txt$/i.test(n)).sort();
   const files = names.map((name) => {
     const raw = fs.readFileSync(path.join(m.textDir, name), 'utf8');
     return { name, rawChars: raw.length, text: B.cleanText(raw) };
   });
-  const rawBy = Object.fromEntries(files.map((f) => [f.name, f.rawChars]));
   const { kept, dropped } = B.selectDocs(files, { minLetters: m.minLetters, exclude: m.exclude || [] });
+  const docIdx = new Map(kept.map((d, i) => [d.name, i]));
+  const defs = m.knowledgeBases || { all: { include: ['.'] } };
+  const minLetters = m.minLetters || 1500;
 
-  const near = B.nearDuplicates(kept, { min: 0.4 });
-  const nearDrop = new Set();
-  for (const p of near) {
-    if (p.containment >= (m.nearDuplicateDrop || 0.85)) {
-      nearDrop.add(p.a);
-      dropped.push({ name: p.a, reason: 'near_duplicate', of: p.b, containment: p.containment });
-    }
+  const kbs = {};
+  const kbReports = {};
+  const usedAnywhere = new Set();
+  for (const name of Object.keys(defs)) {
+    const members = kbDocs(name, defs, kept).map((n) => kept[docIdx.get(n)]);
+    const near = B.nearDuplicates(members, { min: 0.4 });
+    const nearDrop = new Map();
+    for (const p of near) if (p.containment >= (m.nearDuplicateDrop || 0.85) && !nearDrop.has(p.a)) nearDrop.set(p.a, p.b);
+    const live = members.filter((d) => !nearDrop.has(d.name));
+    const dd = B.dedupeParagraphs(live);
+    const docs = dd.docs.filter((d) => B.letters(d.text) >= minLetters / 2);
+    const local = B.buildChunks(docs, { sentenceSplit: m.sentenceSplit });
+    const chunks = local.map((c) => ({ src_idx: docIdx.get(docs[c.src_idx].name), ordinal: c.ordinal, text: c.text, h: textHash(c.text) }));
+    docs.forEach((d) => usedAnywhere.add(d.name));
+    kbs[name] = { chunks };
+    kbReports[name] = {
+      files: docs.length,
+      final_chars: docs.reduce((a, d) => a + d.text.length, 0),
+      chunks: chunks.length,
+      over_psy12_parse_max_chunks: chunks.length > PSY12_MAX_CHUNKS,
+      near_duplicate_dropped: [...nearDrop.entries()].map(([a, b]) => ({ name: a, of: b })),
+      dedupe_removed_chars: Object.values(dd.removed).reduce((a, x) => a + x, 0),
+      per_file: docs.map((d) => ({ name: d.name, final_chars: d.text.length, chunks: local.filter((c) => docs[c.src_idx] === d).length })),
+    };
   }
-  const afterNear = kept.filter((d) => !nearDrop.has(d.name));
-  const dd = B.dedupeParagraphs(afterNear);
-  const docs = dd.docs.filter((d) => B.letters(d.text) >= (m.minLetters || 1500) / 2);
-  for (const d of dd.docs) if (!docs.includes(d)) dropped.push({ name: d.name, reason: 'empty_after_dedupe' });
-
-  const chunks = B.buildChunks(docs, { sentenceSplit: m.sentenceSplit });
-  const perDoc = docs.map((d, i) => ({
-    name: d.name,
-    raw_chars: rawBy[d.name],
-    clean_chars: files.find((f) => f.name === d.name).text.length,
-    dedupe_removed_chars: dd.removed[d.name] || 0,
-    final_chars: d.text.length,
-    chunks: chunks.filter((c) => c.src_idx === i).length,
-  }));
+  const unassigned = kept.filter((d) => !usedAnywhere.has(d.name)).map((d) => d.name);
 
   const sets = [];
   const setReports = [];
@@ -82,68 +111,73 @@ function buildPlan(m, secPerChunk) {
       if (!r.ok) throw new Error(`question list ${i + 1} not parsed: ${r.error}`);
       k += 1;
       const def = qf.sets[i];
+      const kb = def.kb || Object.keys(defs)[0];
+      if (!kbs[kb]) throw new Error(`set ${k}: unknown knowledge base ${kb}`);
       if (def.expect != null && r.questions.length !== def.expect) throw new Error(`set ${k}: ${r.questions.length} questions, expected ${def.expect}`);
-      sets.push({ k, title: def.title, questions: r.questions });
-      const cov = B.lexicalCoverage(r.questions, chunks);
+      sets.push({ k, title: def.title, kb, questions: r.questions });
+      const cov = B.lexicalCoverage(r.questions, kbs[kb].chunks);
       const mean = cov.reduce((a, c) => a + c.ratio, 0) / Math.max(1, cov.length);
       setReports.push({
         k,
+        kb,
+        chunks: kbs[kb].chunks.length,
+        questions: r.questions.length,
+        longest_question_chars: Math.max(...r.questions.map((x) => x.text.length)),
+        warnings: r.warnings,
         lexical_coverage: {
           mean: Math.round(mean * 100) / 100,
           weak_lt_040: cov.filter((c) => c.ratio < 0.4).map((c) => c.ordinal),
           mid_040_060: cov.filter((c) => c.ratio >= 0.4 && c.ratio < 0.6).length,
           strong_ge_060: cov.filter((c) => c.ratio >= 0.6).length,
         },
-        questions: r.questions.length,
-        longest_question_chars: Math.max(...r.questions.map((x) => x.text.length)),
-        warnings: r.warnings,
       });
     });
   }
 
-  const planId = B.planHash(chunks);
+  const usedKbs = [...new Set(sets.map((s) => s.kb))];
+  const all = usedKbs.flatMap((n) => kbs[n].chunks);
+  const unique = new Set(all.map((c) => c.h));
+  const planId = B.planHash(all);
   const titles = m.titles || {};
   const plan = {
     planId,
     courseTitle: m.courseTitle,
     setCapUsd: m.setCapUsd == null ? 0.2 : m.setCapUsd,
-    docs: docs.map((d) => ({ name: d.name, title: titles[B.stemOf(d.name)] || B.stemOf(d.name) })),
+    docs: kept.map((d) => ({ name: d.name, title: titles[B.stemOf(d.name)] || B.stemOf(d.name) })),
     sets,
-    chunks,
+    kbs,
   };
   const items = sets.reduce((a, s) => a + s.questions.length, 0);
+  const chunksPerSet = sets.map((s) => kbs[s.kb].chunks.length);
   const report = {
     plan_id: planId,
     files_total: files.length,
-    files_kept: docs.length,
-    dropped: dropped.map(({ name, reason, of, letters, containment }) => ({ name, reason, of, letters, containment })),
-    per_file: perDoc,
-    near_duplicate_pairs_info: near.filter((p) => !nearDrop.has(p.a)).slice(0, 20),
-    totals: {
-      raw_chars: files.reduce((a, f) => a + f.rawChars, 0),
-      final_chars: docs.reduce((a, d) => a + d.text.length, 0),
-      chunks: chunks.length,
-      avg_chunk_chars: Math.round(chunks.reduce((a, c) => a + c.text.length, 0) / Math.max(1, chunks.length)),
-    },
-    psy12_max_chunks: PSY12_MAX_CHUNKS,
-    over_psy12_max_chunks: chunks.length > PSY12_MAX_CHUNKS,
-    embed_estimate: { sec_per_chunk: secPerChunk, ...B.estimateEmbed(chunks.length, secPerChunk) },
+    files_kept: kept.length,
+    unassigned_files: unassigned,
+    dropped: dropped.map(({ name, reason, of, letters }) => ({ name, reason, of, letters })),
+    knowledge_bases: kbReports,
+    psy12_parse_max_chunks: PSY12_MAX_CHUNKS,
+    unique_chunks_to_embed: unique.size,
+    embed_estimate: { sec_per_chunk: secPerChunk, ...B.estimateEmbed(unique.size, secPerChunk) },
     sets: setReports,
     items_total: items,
-    storage_mb_kb_for_all_sets: Math.round((chunks.length * KB_PER_CHUNK * sets.length) / 1024),
-    storage_mb_incl_student_copies: Math.round((chunks.length * KB_PER_CHUNK * sets.length * 2) / 1024),
+    storage_mb_sets: Math.round((chunksPerSet.reduce((a, x) => a + x, 0) * KB_PER_CHUNK) / 1024),
     db_writes: {
       courses: 1,
-      course_members: 1,
       exam_sets: sets.length,
       exam_items: items,
-      exam_sources: docs.length * sets.length,
-      exam_chunks: chunks.length * sets.length,
+      exam_sources: sets.reduce((a, s) => a + new Set(kbs[s.kb].chunks.map((c) => c.src_idx)).size, 0),
+      exam_chunks: chunksPerSet.reduce((a, x) => a + x, 0),
       exam_jobs: sets.length * 3,
-      student_copy_sets: sets.length,
     },
   };
   return { plan, report };
+}
+
+/** chunk lists of all KBs used by the plan (older plans: plan.chunks) */
+function planChunks(plan) {
+  if (!plan.kbs) return plan.chunks.map((c) => ({ ...c, h: c.h || textHash(c.text) }));
+  return [...new Set(plan.sets.map((s) => s.kb))].flatMap((n) => plan.kbs[n].chunks);
 }
 
 async function embedOne(url, text) {
@@ -164,45 +198,52 @@ async function embedOne(url, text) {
   throw new Error('embedding failed after 3 attempts');
 }
 
+function loadCache(file) {
+  const have = new Map();
+  if (fs.existsSync(file)) {
+    for (const l of fs.readFileSync(file, 'utf8').split('\n')) {
+      if (!l) continue;
+      const o = JSON.parse(l);
+      if (o.h && Array.isArray(o.e) && o.e.length === EMBED_DIM) have.set(o.h, o.e);
+    }
+  }
+  return have;
+}
+
 async function cmdEmbed(argv) {
   const planFile = arg(argv, '--plan');
   const url = arg(argv, '--ollama');
   const limit = Number(arg(argv, '--limit', '0')) || Infinity;
   const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
   const cache = path.join(path.dirname(planFile), 'embeddings.jsonl');
-  const have = new Map();
-  if (fs.existsSync(cache)) {
-    for (const l of fs.readFileSync(cache, 'utf8').split('\n')) {
-      if (!l) continue;
-      const o = JSON.parse(l);
-      have.set(o.i, o.e);
-    }
-  }
+  const have = loadCache(cache);
+  const todo = new Map();
+  for (const c of planChunks(plan)) if (!have.has(c.h)) todo.set(c.h, c.text);
+  const total = have.size + todo.size;
   let done = 0;
   const t0 = Date.now();
-  for (let i = 0; i < plan.chunks.length && done < limit; i += 1) {
-    if (have.has(i)) continue;
-    const e = await embedOne(url, plan.chunks[i].text);
-    fs.appendFileSync(cache, JSON.stringify({ i, e }) + '\n');
-    have.set(i, e);
+  for (const [h, text] of todo) {
+    if (done >= limit) break;
+    const e = await embedOne(url, text);
+    fs.appendFileSync(cache, JSON.stringify({ h, e }) + '\n', { mode: 0o600 });
+    have.set(h, e);
     done += 1;
-    if (done % 50 === 0) console.log(`embedded ${have.size}/${plan.chunks.length}, ${Math.round((Date.now() - t0) / 1000)}s`);
+    if (done % 100 === 0) console.log(`embedded ${have.size}/${total}, ${Math.round((Date.now() - t0) / 1000)}s`);
   }
-  console.log(`embedded ${have.size}/${plan.chunks.length}`);
+  console.log(`embedded ${have.size}/${total} in ${Math.round((Date.now() - t0) / 1000)}s`);
 }
 
 function cmdSql(argv) {
   const planFile = arg(argv, '--plan');
   const out = arg(argv, '--out');
   const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
-  const cache = path.join(path.dirname(planFile), 'embeddings.jsonl');
-  if (fs.existsSync(cache)) {
-    for (const l of fs.readFileSync(cache, 'utf8').split('\n')) {
-      if (!l) continue;
-      const o = JSON.parse(l);
-      if (plan.chunks[o.i]) plan.chunks[o.i].embedding = o.e;
-    }
-  }
+  const have = loadCache(path.join(path.dirname(planFile), 'embeddings.jsonl'));
+  const attach = (c) => {
+    const e = have.get(c.h || textHash(c.text));
+    if (e) c.embedding = e;
+  };
+  if (plan.kbs) Object.values(plan.kbs).forEach((kb) => kb.chunks.forEach(attach));
+  else plan.chunks.forEach(attach);
   fs.mkdirSync(out, { recursive: true, mode: 0o700 });
   const w = (n, s) => fs.writeFileSync(path.join(out, n), s, { mode: 0o600 });
   w('load.sql', S.buildLoadSql(plan));
@@ -238,4 +279,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { buildPlan, readManifest };
+module.exports = { buildPlan, readManifest, kbDocs, planChunks };

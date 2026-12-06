@@ -7,13 +7,14 @@
  * files stay outside git and are meant for `psql` on the VPS only. Keys never appear in them.
  *
  *   buildLoadSql(plan)      course + first exam set + the knowledge base (chunks with embeddings) + jobs
- *   buildNextSetSql(plan,k) one more exam set, knowledge base cloned from set 1 (no re-embedding)
+ *   buildNextSetSql(plan,k) one more exam set with its own knowledge base (COPY, embeddings already computed)
  *   buildShareSql(plan)     course membership + ready copies of all sets for a student (psql var :student_id)
  *   buildRollbackSql(plan)  deletes everything the plan created (by canonical marker), keeps llm_usage rows
  *   buildStatusSql(plan)    read-only progress query
  *
- * plan = { planId, courseTitle, setCapUsd, docs:[{name,title}], sets:[{k,title,questions:[{ordinal,text}]}],
- *          chunks:[{src_idx,ordinal,text,embedding?:number[]}] }
+ * plan = { planId, courseTitle, setCapUsd, docs:[{name,title}], sets:[{k,title,kb?,questions:[{ordinal,text}]}],
+ *          kbs?: { name: { chunks:[{src_idx,ordinal,text,h,embedding?}] } }   (one knowledge base per set)
+ *          chunks?: [...]                                                     (older one-KB plans) }
  */
 
 const MARK = (planId, k) => `bulk:${planId}:${k}`;
@@ -64,20 +65,52 @@ function createAndConfirm(plan, set, setVar) {
 ${markPrepared(setVar)}`;
 }
 
+/** chunks of one set: its own knowledge base (plan.kbs[set.kb]) or, for a one-KB plan, plan.chunks */
+function setChunks(plan, set) {
+  if (plan.kbs) {
+    const kb = plan.kbs[set.kb];
+    if (!kb) throw new Error(`set ${set.k}: unknown knowledge base ${set.kb}`);
+    return kb.chunks;
+  }
+  return plan.chunks;
+}
+
+function copyBlock(chunks) {
+  const missing = chunks.filter((c) => !Array.isArray(c.embedding)).length;
+  if (missing) throw new Error(`chunks without embedding: ${missing}`);
+  const rows = chunks.map((c) => [c.src_idx, c.ordinal, copyEscape(c.text), embLit(c.embedding)].join('\t')).join('\n');
+  return `CREATE TEMP TABLE bulk_stage (src_idx int, ordinal int, text text, embedding float4[]) ON COMMIT DROP;
+COPY bulk_stage (src_idx, ordinal, text, embedding) FROM STDIN;
+${rows}
+\\.`;
+}
+
+/** sources + chunks of one set from bulk_stage; only documents that have chunks in this set */
+function sourcesAndChunks(plan, chunks) {
+  const used = [...new Set(chunks.map((c) => c.src_idx))].sort((a, b) => a - b);
+  const defs = used.map((i) => ({ idx: i, title: plan.docs[i].title || plan.docs[i].name }));
+  return `  FOR d IN SELECT (e.v ->> 'idx')::int AS idx, e.v ->> 'title' AS title
+           FROM jsonb_array_elements(${jsonLit(defs)}) AS e(v)
+           ORDER BY 1
+  LOOP
+    INSERT INTO psy.exam_sources (exam_set_id, course_id, kind, ref)
+    VALUES (v_set, v_course, 'extra_file', jsonb_build_object('name', d.title, 'bulk', true))
+    RETURNING id INTO v_src;
+    INSERT INTO psy.exam_chunks (exam_set_id, source_id, ordinal, text, embedding)
+    SELECT v_set, v_src, s.ordinal, s.text, s.embedding FROM bulk_stage s WHERE s.src_idx = d.idx;
+  END LOOP;
+
+  SELECT count(*) INTO n FROM psy.exam_chunks c WHERE c.exam_set_id = v_set;
+  IF n <> ${chunks.length} THEN RAISE EXCEPTION 'chunk_count_mismatch %', n; END IF;`;
+}
+
 function buildLoadSql(plan) {
   const first = plan.sets[0];
-  const embedded = plan.chunks.filter((c) => Array.isArray(c.embedding)).length;
-  if (embedded !== plan.chunks.length) throw new Error(`chunks without embedding: ${plan.chunks.length - embedded}`);
-  const rows = plan.chunks
-    .map((c) => [c.src_idx, c.ordinal, copyEscape(c.text), embLit(c.embedding)].join('\t'))
-    .join('\n');
+  const chunks = setChunks(plan, first);
   return `\\set ON_ERROR_STOP on
 BEGIN;
 
-CREATE TEMP TABLE bulk_stage (src_idx int, ordinal int, text text, embedding float4[]) ON COMMIT DROP;
-COPY bulk_stage (src_idx, ordinal, text, embedding) FROM STDIN;
-${rows}
-\\.
+${copyBlock(chunks)}
 
 DO $do$
 DECLARE
@@ -95,19 +128,7 @@ ${guardAdmin()}
 
 ${createAndConfirm(plan, first, 'v_set')}
 
-  FOR d IN SELECT (e.v ->> 'idx')::int AS idx, e.v ->> 'title' AS title
-           FROM jsonb_array_elements(${jsonLit(plan.docs.map((x, i) => ({ idx: i, title: x.title || x.name })))}) AS e(v)
-           ORDER BY 1
-  LOOP
-    INSERT INTO psy.exam_sources (exam_set_id, course_id, kind, ref)
-    VALUES (v_set, v_course, 'extra_file', jsonb_build_object('name', d.title, 'bulk', true))
-    RETURNING id INTO v_src;
-    INSERT INTO psy.exam_chunks (exam_set_id, source_id, ordinal, text, embedding)
-    SELECT v_set, v_src, s.ordinal, s.text, s.embedding FROM bulk_stage s WHERE s.src_idx = d.idx;
-  END LOOP;
-
-  SELECT count(*) INTO n FROM psy.exam_chunks c WHERE c.exam_set_id = v_set;
-  IF n <> ${plan.chunks.length} THEN RAISE EXCEPTION 'chunk_count_mismatch %', n; END IF;
+${sourcesAndChunks(plan, chunks)}
   RAISE NOTICE 'loaded: course %, set 1 %, chunks %', v_course, v_set, n;
 END
 $do$;
@@ -117,46 +138,34 @@ ${buildStatusSql(plan)}
 `;
 }
 
+/** one more set (k >= 2) in the same course, with its own knowledge base; only when no other set of the owner is preparing */
 function buildNextSetSql(plan, k) {
   const set = plan.sets.find((s) => s.k === k);
   if (!set || k === 1) throw new Error('next set must be 2..N');
+  const chunks = setChunks(plan, set);
   return `\\set ON_ERROR_STOP on
 BEGIN;
+
+${copyBlock(chunks)}
+
 DO $do$
 DECLARE
-  v_admin uuid; v_ws uuid; v_course uuid; v_first uuid; v_set uuid; r record; n int;
+  v_admin uuid; v_ws uuid; v_course uuid; v_first uuid; v_set uuid; v_src uuid; r record; d record; n int;
 BEGIN
 ${guardAdmin()}
   SELECT x.id, x.course_id INTO v_first, v_course FROM psy.exam_sets x
-   WHERE x.source ->> 'canonical' = ${q(MARK(plan.planId, 1))};
+   WHERE x.source ->> 'canonical' = ${q(MARK(plan.planId, 1))} AND x.user_id = v_admin;
   IF v_first IS NULL THEN RAISE EXCEPTION 'first_set_missing'; END IF;
-  IF (SELECT x.status FROM psy.exam_sets x WHERE x.id = v_first) <> 'ready' THEN RAISE EXCEPTION 'first_set_not_ready'; END IF;
   IF EXISTS (SELECT 1 FROM psy.exam_sets x WHERE x.source ->> 'canonical' = ${q(MARK(plan.planId, k))}) THEN
     RAISE EXCEPTION 'set_already_exists';
+  END IF;
+  IF EXISTS (SELECT 1 FROM psy.exam_sets x WHERE x.user_id = v_admin AND x.status IN ('preparing', 'collecting')) THEN
+    RAISE EXCEPTION 'owner_busy';
   END IF;
 
 ${createAndConfirm(plan, set, 'v_set')}
 
-  CREATE TEMP TABLE bulk_src_map ON COMMIT DROP AS
-  WITH ins AS (
-    INSERT INTO psy.exam_sources (exam_set_id, course_id, kind, ref)
-    SELECT v_set, e.course_id, e.kind, e.ref FROM psy.exam_sources e WHERE e.exam_set_id = v_first
-    RETURNING id, ref
-  )
-  SELECT o.id AS old_id, i.id AS new_id
-  FROM psy.exam_sources o JOIN ins i ON i.ref IS NOT DISTINCT FROM o.ref
-  WHERE o.exam_set_id = v_first;
-  IF (SELECT count(*) FROM bulk_src_map) <> (SELECT count(*) FROM psy.exam_sources WHERE exam_set_id = v_first) THEN
-    RAISE EXCEPTION 'source_map_mismatch';
-  END IF;
-
-  INSERT INTO psy.exam_chunks (exam_set_id, source_id, ordinal, text, embedding)
-  SELECT v_set, m.new_id, c.ordinal, c.text, c.embedding
-  FROM psy.exam_chunks c JOIN bulk_src_map m ON m.old_id = c.source_id
-  WHERE c.exam_set_id = v_first;
-
-  SELECT count(*) INTO n FROM psy.exam_chunks c WHERE c.exam_set_id = v_set;
-  IF n <> (SELECT count(*) FROM psy.exam_chunks c WHERE c.exam_set_id = v_first) THEN RAISE EXCEPTION 'chunk_count_mismatch %', n; END IF;
+${sourcesAndChunks(plan, chunks)}
   RAISE NOTICE 'set % created: %, chunks %', ${k}, v_set, n;
 END
 $do$;
@@ -273,4 +282,4 @@ FROM psy.exam_sets x WHERE x.source ->> 'canonical' LIKE ${q(MARK(plan.planId, '
 ORDER BY x.user_id, x.source ->> 'k';`;
 }
 
-module.exports = { MARK, buildLoadSql, buildNextSetSql, buildShareSql, buildRollbackSql, buildStatusSql, copyEscape, embLit, q };
+module.exports = { MARK, setChunks, buildLoadSql, buildNextSetSql, buildShareSql, buildRollbackSql, buildStatusSql, copyEscape, embLit, q };

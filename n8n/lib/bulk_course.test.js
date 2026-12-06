@@ -129,11 +129,48 @@ test('SQL: load refuses chunks without embeddings', () => {
   assert.throws(() => S.buildLoadSql(plan(false)), /without embedding/);
 });
 
-test('SQL: next set clones from set 1 and only for k >= 2; share uses a psql var; rollback by marker', () => {
-  const p = plan();
+function kbPlan() {
+  const emb = Array(1024).fill(0.5);
+  const c = (src_idx, ordinal, text) => ({ src_idx, ordinal, text, h: B.planHash([{ text }]), embedding: emb });
+  return {
+    planId: 'abcdef123456',
+    courseTitle: 'Курс Фоо',
+    setCapUsd: 0.2,
+    docs: [{ name: 'a.txt', title: 'А' }, { name: 'b.txt', title: 'Б' }, { name: 'c.txt', title: 'В' }],
+    sets: [
+      { k: 1, title: 'Набор 1', kb: 'one', questions: [{ ordinal: 1, text: 'Что такое Фоо?' }] },
+      { k: 2, title: 'Набор 2', kb: 'two', questions: [{ ordinal: 1, text: 'Что такое Бар?' }] },
+    ],
+    kbs: { one: { chunks: [c(0, 0, 'Фоо один'), c(1, 0, 'Бар один')] }, two: { chunks: [c(2, 0, 'Баз два'), c(2, 1, 'Квукс два'), c(2, 2, 'Еще')] } },
+  };
+}
+
+test('SQL: per-set knowledge bases, each set gets only its own chunks and sources', () => {
+  const p = kbPlan();
+  const load = S.buildLoadSql(p);
+  assert.ok(load.includes('Фоо один') && !load.includes('Баз два'));
+  assert.ok(load.includes("IF n <> 2 THEN"));
   const next = S.buildNextSetSql(p, 2);
-  assert.ok(next.includes('first_set_not_ready') && next.includes('bulk_src_map'));
+  assert.ok(next.includes('Баз два') && !next.includes('Фоо один'));
+  assert.ok(next.includes("IF n <> 3 THEN") && next.includes('owner_busy') && next.includes('first_set_missing'));
+  assert.ok(next.includes('"idx":2') && !next.includes('"idx":0'));
   assert.throws(() => S.buildNextSetSql(p, 1));
+  p.kbs.two.chunks[0].embedding = undefined;
+  assert.throws(() => S.buildNextSetSql(p, 2), /without embedding/);
+});
+
+test('kbDocs: include patterns and union of knowledge bases', () => {
+  const { kbDocs } = require('../scripts/bulk_loader/bulk_loader');
+  const kept = ['X_1.txt', 'X_2.txt', 'Y_1.txt', 'Z_1.txt'].map((name) => ({ name }));
+  const defs = { x: { include: ['^X_'] }, y: { include: ['^Y_'], exclude: ['nothing'] }, xy: { union: ['x', 'y'] }, bad: { union: ['bad'] } };
+  assert.deepEqual(kbDocs('x', defs, kept), ['X_1.txt', 'X_2.txt']);
+  assert.deepEqual(kbDocs('xy', defs, kept), ['X_1.txt', 'X_2.txt', 'Y_1.txt']);
+  assert.throws(() => kbDocs('bad', defs, kept), /cycle/);
+  assert.throws(() => kbDocs('nope', defs, kept), /unknown/);
+});
+
+test('SQL: share uses a psql var and no Telegram; rollback by marker', () => {
+  const p = plan();
   const share = S.buildShareSql(p);
   assert.ok(share.includes(":'student_id'") && share.includes('quota_charged') && share.includes('course_members'));
   assert.ok(!/telegram_user_id|outbox/i.test(share), 'sharing must not touch Telegram/outbox');
