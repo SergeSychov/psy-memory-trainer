@@ -48,8 +48,15 @@ def embed_libs(
         "  return __mods[k];\n"
         "};",
     ]
+    have: set[str] = set()
     for name in files:
         src = (LIB / name).read_text(encoding="utf-8")
+        # every local require() must be embedded earlier in the same bundle, otherwise the node dies at
+        # runtime with "embed: missing module" (compile checks do not see it)
+        for dep in re.findall(r"require\(\s*['\"]\./([A-Za-z0-9_]+)(?:\.js)?['\"]\s*\)", src):
+            if dep not in have:
+                raise ValueError(f"embed_libs: {name} requires ./{dep}, list {dep}.js before it")
+        have.add(name[: -len(".js")])
         src = src.replace("'use strict';", "")
         src = _strip_comments(src)
         key = name[: -len(".js")]

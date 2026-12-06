@@ -1736,11 +1736,11 @@ def build() -> tuple[str, list, dict]:
     def detail_libs_after_retr() -> str:
         # Detail Plan / Detail Build already carry the retrieval bundle (with the __mods header)
         return js_check_placeholders(
-            embed_libs(("channel_core.js", "exam_detail.js"), DETAIL_EXPOSE, with_header=False), "detail libs"
+            embed_libs(("source_links.js", "channel_core.js", "exam_detail.js"), DETAIL_EXPOSE, with_header=False), "detail libs"
         )
 
     detail_libs = js_check_placeholders(
-        embed_libs(("channel_core.js", "exam_detail.js"), DETAIL_EXPOSE),
+        embed_libs(("source_links.js", "channel_core.js", "exam_detail.js"), DETAIL_EXPOSE),
         "detail libs",
     )
     nodes: list = []

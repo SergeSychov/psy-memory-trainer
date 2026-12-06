@@ -191,3 +191,25 @@ test('every Code node compiles (no duplicate top-level declarations from embedde
   }
   assert.deepEqual(bad, []);
 });
+
+test('embedded lib bundles load at runtime (every require() is embedded in the same node)', () => {
+  const wf = JSON.parse(fs.readFileSync(WF, 'utf8'));
+  const bad = [];
+  for (const n of wf.nodes) {
+    const js = n.parameters && n.parameters.jsCode;
+    if (!js || !js.includes('const __mods = {};')) continue;
+    const start = js.indexOf('const __mods = {};');
+    const re = /^const \{[^}]*\} = __mods\['[a-z_]+'\];$/gm;
+    let end = -1;
+    let m;
+    while ((m = re.exec(js))) end = m.index + m[0].length;
+    // run only the module bundle part (pure library code, no n8n globals)
+    const part = js.slice(start, end);
+    try {
+      new Function(part)(); // eslint-disable-line no-new-func
+    } catch (e) {
+      bad.push(`${n.name}: ${e.message}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
