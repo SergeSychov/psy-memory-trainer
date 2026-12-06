@@ -1,0 +1,19 @@
+{
+  "courseTitle": "Example course",
+  "textDir": "./text",
+  "minLetters": 1500,
+  "exclude": ["^draft_", "scratch"],
+  "titles": { "lecture_01": "Lecture 1" },
+  "setCapUsd": 0.2,
+  "questionFiles": [
+    {
+      "file": "./questions.txt",
+      "split": "number_reset",
+      "sets": [
+        { "title": "Exam: section A", "expect": 30 },
+        { "title": "Exam: section B", "expect": 30 }
+      ]
+    },
+    { "file": "./cases.txt", "split": "none", "sets": [{ "title": "Exam: cases", "expect": 26 }] }
+  ]
+}
