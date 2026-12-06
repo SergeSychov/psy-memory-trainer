@@ -1,0 +1,702 @@
+{
+  "name": "psy_14_exam_voice",
+  "nodes": [
+    {
+      "id": "7df1af22-b130-5dd4-839e-484fa8454679",
+      "name": "In — From psy_08",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7681edd4-2ee5-5937-9a34-4c205d4817f9",
+      "name": "Run — Voice Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "'use strict';\n\n/**\n * Voice for «Подробнее» (step 3d): pure helpers shared by psy_08 (button) and psy_14 (send).\n * No I/O. Inlined into n8n Code nodes by n8n/scripts/build_psy_14_exam_voice.py and\n * n8n/scripts/patch_psy_08_voice.py.\n */\n\nconst VOICE_ID = 'piper:ru_RU-denis-medium';\nconst VOICE_MODEL_VERSION = 'piper-1.9.0/denis-medium/norm-v1';\nconst VOICE_CB_PREFIX = 'exam:voice:';\nconst VOICE_LABEL = '🎧 Послушать';\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;\nconst VOICE_CB_RE = /^exam:voice:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;\n\nfunction isTrue(v) {\n  return v === true || v === 't' || v === 'true' || v === 1 || v === '1';\n}\n\n/** Callback id for the button (≤ 64 bytes) or null for a bad item id. */\nfunction voiceCallbackId(itemId) {\n  const id = String(itemId || '').toLowerCase();\n  return UUID_RE.test(id) ? VOICE_CB_PREFIX + id : null;\n}\n\n/** Parse callback_data → item uuid or null. */\nfunction parseVoiceCallback(data) {\n  const m = VOICE_CB_RE.exec(String(data || ''));\n  return m ? m[1] : null;\n}\n\n/** Was the «Подробнее» text actually sent now (ready text in the DB row)? */\nfunction detailWasSent(detailRow) {\n  if (!detailRow) return false;\n  const status = String(detailRow.detail_status || '');\n  return status === 'ready' && String(detailRow.detail_text || '').trim() !== '';\n}\n\n/**\n * Put the «🎧 Послушать» button on the LAST detail chunk in the outgoing list.\n * Only when the user has voice enabled and the detail text was sent. Returns a new list.\n * `detailCount` = how many trailing items are detail chunks (added by applyDetailResult).\n */\nfunction addVoiceButton(list, detailRow, itemId, detailCount) {\n  const arr = Array.isArray(list) ? list.slice() : [];\n  if (!detailRow || !isTrue(detailRow.voice_enabled) || !detailWasSent(detailRow)) return arr;\n  const cb = voiceCallbackId(itemId);\n  if (!cb || !detailCount || detailCount < 1 || arr.length < 1) return arr;\n  const idx = arr.length - 1;\n  const last = arr[idx] || {};\n  const hasButtons = Array.isArray(last.buttons) && last.buttons.length > 0;\n  if (hasButtons) return arr; // never overwrite other buttons\n  arr[idx] = { ...last, buttons: [[{ label: VOICE_LABEL, id: cb }]] };\n  return arr;\n}\n\nconst REFUSE_TEXT = {\n  not_enabled: 'Озвучка пока выключена.',\n  not_found: 'Не нашёл этот вопрос. Откройте его заново из экзамена.',\n  not_owner: 'Не нашёл этот вопрос. Откройте его заново из экзамена.',\n  no_detail: 'Сначала откройте «Подробнее» — озвучиваю именно его.',\n  pending: 'Уже собираю это голосовое, минутку 🙂',\n  limit: 'Лимит новых озвучек на этот месяц закончился (100). Уже готовые записи доступны как раньше.',\n  failed_permanent: 'Этот текст пока не получается озвучить. Попробуйте завтра.',\n};\n\n/** Decide what psy_14 does after psy.claim_exam_voice. */\nfunction decideVoice(plan, claim) {\n  const p = plan || {};\n  const c = claim || {};\n  const base = {\n    chat_id: String(p.chat_id || ''),\n    user_id: String(p.user_id || ''),\n    item_id: String(p.item_id || ''),\n    voice: p.voice || VOICE_ID,\n    model_version: p.model_version || VOICE_MODEL_VERSION,\n    text_hash: c.text_hash || '',\n    ordinal: c.ordinal == null ? null : Number(c.ordinal),\n  };\n  const n = base.ordinal ? ` — вопрос ${base.ordinal}` : '';\n  base.title = `Подробнее${n}`;\n  base.caption = `🎧 Подробнее${n}`;\n  base.file_name = `podrobnee${base.ordinal ? '_' + base.ordinal : ''}.mp3`;\n  if (!base.chat_id) return { ...base, route: 'drop', message: '' };\n  if (c.action === 'cached' && c.tg_file_id) {\n    return { ...base, route: 'cached', file_id: String(c.tg_file_id), message: '' };\n  }\n  if (c.action === 'generate' && String(c.detail_text || '').trim()) {\n    const chars = String(c.detail_text).length;\n    const wait = chars > 2500 ? 'около минуты' : 'полминуты';\n    return {\n      ...base,\n      route: 'generate',\n      detail_text: String(c.detail_text),\n      message: `Собираю голосовое… это займёт ${wait}.`,\n    };\n  }\n  const reason = String(c.reason || 'not_found');\n  return { ...base, route: 'refuse', reason, message: REFUSE_TEXT[reason] || REFUSE_TEXT.not_found };\n}\n\n/** Extract the audio file_id/duration from a Telegram sendAudio response (n8n node output). */\nfunction voiceResult(tg) {\n  const j = tg || {};\n  const msg = j.result && typeof j.result === 'object' ? j.result : j;\n  const audio = msg && (msg.audio || msg.voice || msg.document);\n  if (!audio || !audio.file_id) {\n    return { ok: false, error: String(j.error || j.description || 'no file_id in telegram response').slice(0, 300) };\n  }\n  return {\n    ok: true,\n    file_id: String(audio.file_id),\n    duration_s: audio.duration == null ? null : Number(audio.duration),\n    bytes: audio.file_size == null ? null : Number(audio.file_size),\n  };\n}\n\nconst api = {\n  VOICE_ID,\n  VOICE_MODEL_VERSION,\n  VOICE_CB_PREFIX,\n  VOICE_LABEL,\n  VOICE_CB_RE,\n  REFUSE_TEXT,\n  isTrue,\n  voiceCallbackId,\n  parseVoiceCallback,\n  detailWasSent,\n  addVoiceButton,\n  decideVoice,\n  voiceResult,\n};\n\nif (typeof module !== 'undefined' && module.exports) module.exports = api;\n\n// ---- glue: input from psy_08 Run — Route (action exam_voice) ----\nconst j = $input.first().json || {};\nconst item = parseVoiceCallback(VOICE_CB_PREFIX + String(j.voice_item_id || '').toLowerCase());\nreturn [{ json: {\n  chat_id: String(j.chat_id || ''),\n  user_id: String(j.user_id || ''),\n  callback_query_id: String(j.callback_query_id || ''),\n  item_id: item || '',\n  voice: VOICE_ID,\n  model_version: VOICE_MODEL_VERSION,\n} }];\n"
+      }
+    },
+    {
+      "id": "9d79b2a3-9f47-5d5d-acb7-98ea26e4dd5f",
+      "name": "Ack — Voice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{ $('Run — Voice Plan').first().json.callback_query_id }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xxaZ5HTQ7zihMvte",
+          "name": "TelegramStudy"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "0befa0da-3356-552d-b101-916fa6fa1e83",
+      "name": "DB — Claim Voice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT c.action, c.reason, c.tg_file_id, c.text_hash, c.detail_text, c.ordinal, c.quota_left FROM psy.claim_exam_voice(NULLIF($1::text, '')::uuid, NULLIF($2::text, '')::uuid, $3::text, $4::text) c;",
+        "options": {
+          "queryReplacement": "={{ [ $('Run — Voice Plan').first().json.user_id || '', $('Run — Voice Plan').first().json.item_id || '', $('Run — Voice Plan').first().json.voice, $('Run — Voice Plan').first().json.model_version ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "bc2aa127-8909-51f4-b07e-1a35926fb337",
+      "name": "Run — Voice Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "jsCode": "'use strict';\n\n/**\n * Voice for «Подробнее» (step 3d): pure helpers shared by psy_08 (button) and psy_14 (send).\n * No I/O. Inlined into n8n Code nodes by n8n/scripts/build_psy_14_exam_voice.py and\n * n8n/scripts/patch_psy_08_voice.py.\n */\n\nconst VOICE_ID = 'piper:ru_RU-denis-medium';\nconst VOICE_MODEL_VERSION = 'piper-1.9.0/denis-medium/norm-v1';\nconst VOICE_CB_PREFIX = 'exam:voice:';\nconst VOICE_LABEL = '🎧 Послушать';\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;\nconst VOICE_CB_RE = /^exam:voice:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;\n\nfunction isTrue(v) {\n  return v === true || v === 't' || v === 'true' || v === 1 || v === '1';\n}\n\n/** Callback id for the button (≤ 64 bytes) or null for a bad item id. */\nfunction voiceCallbackId(itemId) {\n  const id = String(itemId || '').toLowerCase();\n  return UUID_RE.test(id) ? VOICE_CB_PREFIX + id : null;\n}\n\n/** Parse callback_data → item uuid or null. */\nfunction parseVoiceCallback(data) {\n  const m = VOICE_CB_RE.exec(String(data || ''));\n  return m ? m[1] : null;\n}\n\n/** Was the «Подробнее» text actually sent now (ready text in the DB row)? */\nfunction detailWasSent(detailRow) {\n  if (!detailRow) return false;\n  const status = String(detailRow.detail_status || '');\n  return status === 'ready' && String(detailRow.detail_text || '').trim() !== '';\n}\n\n/**\n * Put the «🎧 Послушать» button on the LAST detail chunk in the outgoing list.\n * Only when the user has voice enabled and the detail text was sent. Returns a new list.\n * `detailCount` = how many trailing items are detail chunks (added by applyDetailResult).\n */\nfunction addVoiceButton(list, detailRow, itemId, detailCount) {\n  const arr = Array.isArray(list) ? list.slice() : [];\n  if (!detailRow || !isTrue(detailRow.voice_enabled) || !detailWasSent(detailRow)) return arr;\n  const cb = voiceCallbackId(itemId);\n  if (!cb || !detailCount || detailCount < 1 || arr.length < 1) return arr;\n  const idx = arr.length - 1;\n  const last = arr[idx] || {};\n  const hasButtons = Array.isArray(last.buttons) && last.buttons.length > 0;\n  if (hasButtons) return arr; // never overwrite other buttons\n  arr[idx] = { ...last, buttons: [[{ label: VOICE_LABEL, id: cb }]] };\n  return arr;\n}\n\nconst REFUSE_TEXT = {\n  not_enabled: 'Озвучка пока выключена.',\n  not_found: 'Не нашёл этот вопрос. Откройте его заново из экзамена.',\n  not_owner: 'Не нашёл этот вопрос. Откройте его заново из экзамена.',\n  no_detail: 'Сначала откройте «Подробнее» — озвучиваю именно его.',\n  pending: 'Уже собираю это голосовое, минутку 🙂',\n  limit: 'Лимит новых озвучек на этот месяц закончился (100). Уже готовые записи доступны как раньше.',\n  failed_permanent: 'Этот текст пока не получается озвучить. Попробуйте завтра.',\n};\n\n/** Decide what psy_14 does after psy.claim_exam_voice. */\nfunction decideVoice(plan, claim) {\n  const p = plan || {};\n  const c = claim || {};\n  const base = {\n    chat_id: String(p.chat_id || ''),\n    user_id: String(p.user_id || ''),\n    item_id: String(p.item_id || ''),\n    voice: p.voice || VOICE_ID,\n    model_version: p.model_version || VOICE_MODEL_VERSION,\n    text_hash: c.text_hash || '',\n    ordinal: c.ordinal == null ? null : Number(c.ordinal),\n  };\n  const n = base.ordinal ? ` — вопрос ${base.ordinal}` : '';\n  base.title = `Подробнее${n}`;\n  base.caption = `🎧 Подробнее${n}`;\n  base.file_name = `podrobnee${base.ordinal ? '_' + base.ordinal : ''}.mp3`;\n  if (!base.chat_id) return { ...base, route: 'drop', message: '' };\n  if (c.action === 'cached' && c.tg_file_id) {\n    return { ...base, route: 'cached', file_id: String(c.tg_file_id), message: '' };\n  }\n  if (c.action === 'generate' && String(c.detail_text || '').trim()) {\n    const chars = String(c.detail_text).length;\n    const wait = chars > 2500 ? 'около минуты' : 'полминуты';\n    return {\n      ...base,\n      route: 'generate',\n      detail_text: String(c.detail_text),\n      message: `Собираю голосовое… это займёт ${wait}.`,\n    };\n  }\n  const reason = String(c.reason || 'not_found');\n  return { ...base, route: 'refuse', reason, message: REFUSE_TEXT[reason] || REFUSE_TEXT.not_found };\n}\n\n/** Extract the audio file_id/duration from a Telegram sendAudio response (n8n node output). */\nfunction voiceResult(tg) {\n  const j = tg || {};\n  const msg = j.result && typeof j.result === 'object' ? j.result : j;\n  const audio = msg && (msg.audio || msg.voice || msg.document);\n  if (!audio || !audio.file_id) {\n    return { ok: false, error: String(j.error || j.description || 'no file_id in telegram response').slice(0, 300) };\n  }\n  return {\n    ok: true,\n    file_id: String(audio.file_id),\n    duration_s: audio.duration == null ? null : Number(audio.duration),\n    bytes: audio.file_size == null ? null : Number(audio.file_size),\n  };\n}\n\nconst api = {\n  VOICE_ID,\n  VOICE_MODEL_VERSION,\n  VOICE_CB_PREFIX,\n  VOICE_LABEL,\n  VOICE_CB_RE,\n  REFUSE_TEXT,\n  isTrue,\n  voiceCallbackId,\n  parseVoiceCallback,\n  detailWasSent,\n  addVoiceButton,\n  decideVoice,\n  voiceResult,\n};\n\nif (typeof module !== 'undefined' && module.exports) module.exports = api;\n\n// ---- glue ----\nconst plan = $('Run — Voice Plan').first().json;\nconst claim = $input.first().json || {};\nreturn [{ json: decideVoice(plan, claim) }];\n"
+      }
+    },
+    {
+      "id": "25156345-c443-57d8-a8f7-68070c87f0c3",
+      "name": "Switch — Voice Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "f444baba-3791-5a38-88d5-63bc4e71086a",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "cached",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cached"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "755f14f7-5cd5-5593-a8ae-f380a7860de5",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "generate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "generate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "96dc22e4-c55f-55ce-a04e-e11a6ac27bd5",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "refuse",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "refuse"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "c15d908c-d415-59bb-a38d-593d90b27aea",
+      "name": "Out — Voice Cached",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1340,
+        100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAudio",
+        "chatId": "={{ $json.chat_id }}",
+        "binaryData": false,
+        "file": "={{ $json.file_id }}",
+        "additionalFields": {
+          "caption": "={{ $json.caption }}",
+          "title": "={{ $json.title }}",
+          "performer": "Экзамен"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xxaZ5HTQ7zihMvte",
+          "name": "TelegramStudy"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a15ae61d-6c52-501e-8268-0eaf3868057d",
+      "name": "Out — Voice Wait",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xxaZ5HTQ7zihMvte",
+          "name": "TelegramStudy"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "24fdb8c5-91ee-525b-9adb-20e5337b1b3b",
+      "name": "HTTP — TTS Synthesize",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://psy-tts:8080/synthesize",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $('Run — Voice Decide').first().json.detail_text, format: 'mp3', store: true }) }}",
+        "options": {
+          "timeout": 240000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "bYw9YGt0CqLr0LVu",
+          "name": "psy TTS token"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "id": "9640bd37-51ed-50b0-805e-82c4f1378327",
+      "name": "IF — TTS Ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1780,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "02ee474d-6b98-5a21-84fe-08c7e5968a61",
+              "leftValue": "={{ String(!!($json.ok && $json.file_token && $json.file_name)) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "b54ab0dd-c729-5618-91fb-0cd787cfa777",
+      "name": "Out — Voice Audio",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2000,
+        200
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAudio",
+        "chatId": "={{ $('Run — Voice Decide').first().json.chat_id }}",
+        "binaryData": false,
+        "file": "={{ '__VOICE_FILE_BASE__?f=' + $json.file_name }}",
+        "additionalFields": {
+          "caption": "={{ $('Run — Voice Decide').first().json.caption }}",
+          "title": "={{ $('Run — Voice Decide').first().json.title }}",
+          "performer": "Экзамен",
+          "duration": "={{ Math.round(Number($json.duration_s) || 0) }}"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xxaZ5HTQ7zihMvte",
+          "name": "TelegramStudy"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "cb02154c-d822-503e-9838-335d9d8394cb",
+      "name": "Run — Voice Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        200
+      ],
+      "parameters": {
+        "jsCode": "'use strict';\n\n/**\n * Voice for «Подробнее» (step 3d): pure helpers shared by psy_08 (button) and psy_14 (send).\n * No I/O. Inlined into n8n Code nodes by n8n/scripts/build_psy_14_exam_voice.py and\n * n8n/scripts/patch_psy_08_voice.py.\n */\n\nconst VOICE_ID = 'piper:ru_RU-denis-medium';\nconst VOICE_MODEL_VERSION = 'piper-1.9.0/denis-medium/norm-v1';\nconst VOICE_CB_PREFIX = 'exam:voice:';\nconst VOICE_LABEL = '🎧 Послушать';\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;\nconst VOICE_CB_RE = /^exam:voice:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;\n\nfunction isTrue(v) {\n  return v === true || v === 't' || v === 'true' || v === 1 || v === '1';\n}\n\n/** Callback id for the button (≤ 64 bytes) or null for a bad item id. */\nfunction voiceCallbackId(itemId) {\n  const id = String(itemId || '').toLowerCase();\n  return UUID_RE.test(id) ? VOICE_CB_PREFIX + id : null;\n}\n\n/** Parse callback_data → item uuid or null. */\nfunction parseVoiceCallback(data) {\n  const m = VOICE_CB_RE.exec(String(data || ''));\n  return m ? m[1] : null;\n}\n\n/** Was the «Подробнее» text actually sent now (ready text in the DB row)? */\nfunction detailWasSent(detailRow) {\n  if (!detailRow) return false;\n  const status = String(detailRow.detail_status || '');\n  return status === 'ready' && String(detailRow.detail_text || '').trim() !== '';\n}\n\n/**\n * Put the «🎧 Послушать» button on the LAST detail chunk in the outgoing list.\n * Only when the user has voice enabled and the detail text was sent. Returns a new list.\n * `detailCount` = how many trailing items are detail chunks (added by applyDetailResult).\n */\nfunction addVoiceButton(list, detailRow, itemId, detailCount) {\n  const arr = Array.isArray(list) ? list.slice() : [];\n  if (!detailRow || !isTrue(detailRow.voice_enabled) || !detailWasSent(detailRow)) return arr;\n  const cb = voiceCallbackId(itemId);\n  if (!cb || !detailCount || detailCount < 1 || arr.length < 1) return arr;\n  const idx = arr.length - 1;\n  const last = arr[idx] || {};\n  const hasButtons = Array.isArray(last.buttons) && last.buttons.length > 0;\n  if (hasButtons) return arr; // never overwrite other buttons\n  arr[idx] = { ...last, buttons: [[{ label: VOICE_LABEL, id: cb }]] };\n  return arr;\n}\n\nconst REFUSE_TEXT = {\n  not_enabled: 'Озвучка пока выключена.',\n  not_found: 'Не нашёл этот вопрос. Откройте его заново из экзамена.',\n  not_owner: 'Не нашёл этот вопрос. Откройте его заново из экзамена.',\n  no_detail: 'Сначала откройте «Подробнее» — озвучиваю именно его.',\n  pending: 'Уже собираю это голосовое, минутку 🙂',\n  limit: 'Лимит новых озвучек на этот месяц закончился (100). Уже готовые записи доступны как раньше.',\n  failed_permanent: 'Этот текст пока не получается озвучить. Попробуйте завтра.',\n};\n\n/** Decide what psy_14 does after psy.claim_exam_voice. */\nfunction decideVoice(plan, claim) {\n  const p = plan || {};\n  const c = claim || {};\n  const base = {\n    chat_id: String(p.chat_id || ''),\n    user_id: String(p.user_id || ''),\n    item_id: String(p.item_id || ''),\n    voice: p.voice || VOICE_ID,\n    model_version: p.model_version || VOICE_MODEL_VERSION,\n    text_hash: c.text_hash || '',\n    ordinal: c.ordinal == null ? null : Number(c.ordinal),\n  };\n  const n = base.ordinal ? ` — вопрос ${base.ordinal}` : '';\n  base.title = `Подробнее${n}`;\n  base.caption = `🎧 Подробнее${n}`;\n  base.file_name = `podrobnee${base.ordinal ? '_' + base.ordinal : ''}.mp3`;\n  if (!base.chat_id) return { ...base, route: 'drop', message: '' };\n  if (c.action === 'cached' && c.tg_file_id) {\n    return { ...base, route: 'cached', file_id: String(c.tg_file_id), message: '' };\n  }\n  if (c.action === 'generate' && String(c.detail_text || '').trim()) {\n    const chars = String(c.detail_text).length;\n    const wait = chars > 2500 ? 'около минуты' : 'полминуты';\n    return {\n      ...base,\n      route: 'generate',\n      detail_text: String(c.detail_text),\n      message: `Собираю голосовое… это займёт ${wait}.`,\n    };\n  }\n  const reason = String(c.reason || 'not_found');\n  return { ...base, route: 'refuse', reason, message: REFUSE_TEXT[reason] || REFUSE_TEXT.not_found };\n}\n\n/** Extract the audio file_id/duration from a Telegram sendAudio response (n8n node output). */\nfunction voiceResult(tg) {\n  const j = tg || {};\n  const msg = j.result && typeof j.result === 'object' ? j.result : j;\n  const audio = msg && (msg.audio || msg.voice || msg.document);\n  if (!audio || !audio.file_id) {\n    return { ok: false, error: String(j.error || j.description || 'no file_id in telegram response').slice(0, 300) };\n  }\n  return {\n    ok: true,\n    file_id: String(audio.file_id),\n    duration_s: audio.duration == null ? null : Number(audio.duration),\n    bytes: audio.file_size == null ? null : Number(audio.file_size),\n  };\n}\n\nconst api = {\n  VOICE_ID,\n  VOICE_MODEL_VERSION,\n  VOICE_CB_PREFIX,\n  VOICE_LABEL,\n  VOICE_CB_RE,\n  REFUSE_TEXT,\n  isTrue,\n  voiceCallbackId,\n  parseVoiceCallback,\n  detailWasSent,\n  addVoiceButton,\n  decideVoice,\n  voiceResult,\n};\n\nif (typeof module !== 'undefined' && module.exports) module.exports = api;\n\n// ---- glue: Telegram sendAudio output -> file_id ----\nconst d = $('Run — Voice Decide').first().json;\nconst r = voiceResult($input.first().json || {});\nconst syn = $('HTTP — TTS Synthesize').first().json || {};\nif (r.ok && r.bytes == null) r.bytes = syn.bytes == null ? null : Number(syn.bytes);\nif (r.ok && r.duration_s == null) r.duration_s = syn.duration_s == null ? null : Number(syn.duration_s);\nreturn [{ json: { ...d, detail_text: undefined, ...r } }];\n"
+      }
+    },
+    {
+      "id": "b353121e-3ada-5814-a16c-adf01e818d62",
+      "name": "HTTP — TTS Drop File",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        0
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ 'http://psy-tts:8080/files/' + $('HTTP — TTS Synthesize').first().json.file_token }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "bYw9YGt0CqLr0LVu",
+          "name": "psy TTS token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8b6c4b31-c6e1-5b23-95a3-498dec9db6a0",
+      "name": "Run — TTS Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        420
+      ],
+      "parameters": {
+        "jsCode": "\nconst d = $('Run — Voice Decide').first().json;\nconst j = $input.first().json || {};\nconst err = (j.error && (j.error.message || j.error)) || 'tts returned no audio';\nreturn [{ json: { ...d, detail_text: undefined, ok: false, error: String(err).slice(0, 300) } }];\n"
+      }
+    },
+    {
+      "id": "facd73af-68f8-5bb2-a3dc-e0c5fadaca78",
+      "name": "IF — Voice Sent",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2440,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b61988a0-9f8a-5574-86a7-0bb28333b52d",
+              "leftValue": "={{ String(!!$json.ok) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "e9284b17-4ff5-59b3-ac17-d65d2ae4bf90",
+      "name": "DB — Finish Voice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2660,
+        100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT psy.finish_exam_voice($1::text, $2::text, $3::text, $4::text, NULLIF($5::text, '')::numeric, NULLIF($6::text, '')::integer) AS finished;",
+        "options": {
+          "queryReplacement": "={{ [ $json.text_hash, $json.voice, $json.model_version, $json.file_id, $json.duration_s == null ? '' : String($json.duration_s), $json.bytes == null ? '' : String($json.bytes) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "97c45f97-e9a4-5237-b084-9b79717d9554",
+      "name": "DB — Fail Voice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2660,
+        420
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT psy.fail_exam_voice($1::text, $2::text, $3::text, NULLIF($4::text, '')::uuid, $5::text) AS failed;",
+        "options": {
+          "queryReplacement": "={{ [ $json.text_hash, $json.voice, $json.model_version, $json.user_id || '', String($json.error || '') ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "fVodKFRegu3319i0",
+          "name": "psy Supabase (psy_n8n)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "30199d85-19ee-518c-884b-8f2af3906673",
+      "name": "Out — Voice Failed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2880,
+        420
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Run — Voice Decide').first().json.chat_id }}",
+        "text": "Не получилось собрать голосовое 😕 Попробуйте нажать «🎧 Послушать» ещё раз чуть позже.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xxaZ5HTQ7zihMvte",
+          "name": "TelegramStudy"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "359c5888-3c43-556b-956d-e405f3752a1f",
+      "name": "Out — Voice Refuse",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1340,
+        500
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xxaZ5HTQ7zihMvte",
+          "name": "TelegramStudy"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "In — From psy_08": {
+      "main": [
+        [
+          {
+            "node": "Run — Voice Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Voice Plan": {
+      "main": [
+        [
+          {
+            "node": "Ack — Voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ack — Voice": {
+      "main": [
+        [
+          {
+            "node": "DB — Claim Voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB — Claim Voice": {
+      "main": [
+        [
+          {
+            "node": "Run — Voice Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Voice Decide": {
+      "main": [
+        [
+          {
+            "node": "Switch — Voice Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch — Voice Route": {
+      "main": [
+        [
+          {
+            "node": "Out — Voice Cached",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Out — Voice Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Out — Voice Refuse",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Out — Voice Wait": {
+      "main": [
+        [
+          {
+            "node": "HTTP — TTS Synthesize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — TTS Synthesize": {
+      "main": [
+        [
+          {
+            "node": "IF — TTS Ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — TTS Ok": {
+      "main": [
+        [
+          {
+            "node": "Out — Voice Audio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run — TTS Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Out — Voice Audio": {
+      "main": [
+        [
+          {
+            "node": "Run — Voice Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Voice Result": {
+      "main": [
+        [
+          {
+            "node": "IF — Voice Sent",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP — TTS Drop File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — TTS Error": {
+      "main": [
+        [
+          {
+            "node": "DB — Fail Voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Voice Sent": {
+      "main": [
+        [
+          {
+            "node": "DB — Finish Voice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DB — Fail Voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB — Fail Voice": {
+      "main": [
+        [
+          {
+            "node": "Out — Voice Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Moscow"
+  },
+  "active": false
+}

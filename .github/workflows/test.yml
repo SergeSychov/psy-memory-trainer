@@ -37,6 +37,9 @@ jobs:
           n8n/lib/psy_08_menu_workflow.test.js
           n8n/lib/psy_12_exam_dispatcher_workflow.test.js
           n8n/lib/psy_12_review_workflow.test.js
+          n8n/lib/migration_0014.test.js
+          n8n/lib/exam_voice.test.js
+          n8n/lib/psy_14_exam_voice_workflow.test.js
 
   whisper:
     runs-on: ubuntu-latest
@@ -53,6 +56,16 @@ jobs:
         env:
           HF_HUB_DISABLE_TELEMETRY: "1"
         run: python -m pytest services/whisper/tests -q
+
+  tts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r services/tts/requirements-dev.txt
+      - run: python -m pytest services/tts/tests -q
 
   db:
     runs-on: ubuntu-latest

@@ -1,0 +1,28 @@
+# psy-tts on the VPS: /opt/psy-tts/docker-compose.yml
+# Internal only: no "ports", reachable from n8n as http://psy-tts:8080
+# .env (chmod 600) holds TTS_TOKEN; the same value lives only in the n8n credential.
+name: psy-tts
+services:
+  tts:
+    build: ./src
+    image: psy-tts:latest
+    container_name: psy-tts
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      OMP_NUM_THREADS: "4"
+      TTS_QUEUE_WAIT_SEC: "90"
+      TTS_IDLE_UNLOAD_SEC: "900"
+    mem_limit: 1280m
+    memswap_limit: 1280m
+    cpus: 4
+    networks:
+      n8n:
+        aliases: [psy-tts]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+networks:
+  n8n:
+    name: myn8n-n8n-iucjks
+    external: true

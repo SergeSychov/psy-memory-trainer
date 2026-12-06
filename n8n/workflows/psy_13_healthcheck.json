@@ -218,7 +218,7 @@
         400
       ],
       "parameters": {
-        "jsCode": "const st = $('Run — Score').first().json;\nconst ds = $('HTTP — DeepSeek Ping').first().json || {};\nconst qw = $('HTTP — Qwen Ping').first().json || {};\nconst problems = Array.isArray(st.db_problems) ? st.db_problems.slice() : [];\nconst pingCost = (j) => {\n  const u = j.usage || {};\n  const p = Number(u.prompt_tokens) || 0;\n  const c = Number(u.completion_tokens) || 0;\n  return (p * 0.3 + c * 1.2) / 1e6; // conservative peak; pings are tiny\n};\nif (ds.error !== undefined || !Array.isArray(ds.choices)) problems.push('deepseek_ping');\nif (qw.error !== undefined || !Array.isArray(qw.choices)) problems.push('qwen_ping');\nif (!st.critic_compat_base) {\n  if (!problems.includes('qwen_ping')) problems.push('qwen_base_missing');\n}\nconst cost = Number((pingCost(ds) + pingCost(qw)).toFixed(6));\nconst unique = [...new Set(problems)];\nconst verdict = unique.length === 0 ? 'ok' : 'problems';\nconst checks_total = 10;\nconst checks_failed = unique.length;\nconst when = new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });\nconst label = verdict === 'ok'\n  ? `Проверки ${when} МСК: ${checks_total} из ${checks_total} ок`\n  : `Проверки ${when} МСК: ${checks_failed} проблем: ${unique.join(', ')}`;\nreturn [{ json: {\n  trigger: st.trigger,\n  verdict,\n  checks_total,\n  checks_failed,\n  problem_codes: unique,\n  cost_usd: cost,\n  can_notify: !!st.can_notify,\n  chat_id: st.can_notify ? st.chat_id : null,\n  text: label,\n  detail: { spent_month_usd: st.spent_month_usd, cost_usd: cost },\n} }];"
+        "jsCode": "const st = $('Run — Score').first().json;\nconst ds = $('HTTP — DeepSeek Ping').first().json || {};\nconst qw = $('HTTP — Qwen Ping').first().json || {};\nconst problems = Array.isArray(st.db_problems) ? st.db_problems.slice() : [];\nconst pingCost = (j) => {\n  const u = j.usage || {};\n  const p = Number(u.prompt_tokens) || 0;\n  const c = Number(u.completion_tokens) || 0;\n  return (p * 0.3 + c * 1.2) / 1e6; // conservative peak; pings are tiny\n};\nif (ds.error !== undefined || !Array.isArray(ds.choices)) problems.push('deepseek_ping');\nif (qw.error !== undefined || !Array.isArray(qw.choices)) problems.push('qwen_ping');\nlet tts = {};\ntry { tts = $('HTTP — TTS Health').first().json || {}; } catch (_e) { tts = {}; }\nif (tts.ok !== true || tts.model_present !== true) problems.push('tts_health');\nif (!st.critic_compat_base) {\n  if (!problems.includes('qwen_ping')) problems.push('qwen_base_missing');\n}\nconst cost = Number((pingCost(ds) + pingCost(qw)).toFixed(6));\nconst unique = [...new Set(problems)];\nconst verdict = unique.length === 0 ? 'ok' : 'problems';\nconst checks_total = 11;\nconst checks_failed = unique.length;\nconst when = new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });\nconst label = verdict === 'ok'\n  ? `Проверки ${when} МСК: ${checks_total} из ${checks_total} ок`\n  : `Проверки ${when} МСК: ${checks_failed} проблем: ${unique.join(', ')}`;\nreturn [{ json: {\n  trigger: st.trigger,\n  verdict,\n  checks_total,\n  checks_failed,\n  problem_codes: unique,\n  cost_usd: cost,\n  can_notify: !!st.can_notify,\n  chat_id: st.can_notify ? st.chat_id : null,\n  text: label,\n  detail: { spent_month_usd: st.spent_month_usd, cost_usd: cost },\n} }];"
       }
     },
     {
@@ -318,6 +318,25 @@
         "replyMarkup": "none"
       },
       "onError": "continueRegularOutput"
+    },
+    {
+      "id": "792e144c-2559-4061-8f32-9039a3ab9035",
+      "name": "HTTP — TTS Health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        520
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://psy-tts:8080/health",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
     }
   ],
   "connections": {
@@ -424,7 +443,7 @@
       "main": [
         [
           {
-            "node": "Fin — Report",
+            "node": "HTTP — TTS Health",
             "type": "main",
             "index": 0
           }
@@ -469,6 +488,17 @@
         [
           {
             "node": "Out — Admin Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — TTS Health": {
+      "main": [
+        [
+          {
+            "node": "Fin — Report",
             "type": "main",
             "index": 0
           }

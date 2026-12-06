@@ -1,0 +1,252 @@
+{
+  "name": "psy_15_voice_file",
+  "nodes": [
+    {
+      "id": "5a15f3d2-0426-5ae8-b649-a8f2f2c4234d",
+      "name": "In — Voice File",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "__VOICE_FILE_PATH__",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "1df1fabd-dfef-5930-95b5-5c1e0242c882"
+    },
+    {
+      "id": "d6b71389-cb7c-5e5f-8e49-fd585b1399a0",
+      "name": "Run — Check File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst q = ($input.first().json || {}).query || {};\nconst f = String(q.f || '').toLowerCase();\nconst ok = /^[0-9a-f]{32}\\.mp3$/.test(f);\nreturn [{ json: { ok, token: ok ? f.slice(0, 32) : '' } }];\n"
+      }
+    },
+    {
+      "id": "70346296-b9fa-5244-a9bd-9a2cf8c24c50",
+      "name": "IF — File Name Ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "3072d7dc-bfe5-5e71-9cc6-8353b14a3027",
+              "leftValue": "={{ String(!!$json.ok) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "df100df0-8817-522b-b0fe-0be681d3c4d9",
+      "name": "HTTP — TTS File",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://psy-tts:8080/files/' + $json.token }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "bYw9YGt0CqLr0LVu",
+          "name": "psy TTS token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3ec5faf0-bc1d-5633-93a0-3f3b317f85e1",
+      "name": "IF — Has Audio",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "06b7b930-044e-5e14-9061-55dbd0d4ee09",
+              "leftValue": "={{ String(!!($binary && $binary.data)) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "9c091e92-6f5b-50d2-b802-d6c3920e0586",
+      "name": "Respond — Audio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "respondWith": "binary",
+        "inputDataFieldName": "data",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "audio/mpeg"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "44db8101-0194-5544-b49c-60807b3ea238",
+      "name": "Respond — Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        400
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "not found",
+        "options": {
+          "responseCode": 404
+        }
+      }
+    }
+  ],
+  "connections": {
+    "In — Voice File": {
+      "main": [
+        [
+          {
+            "node": "Run — Check File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run — Check File": {
+      "main": [
+        [
+          {
+            "node": "IF — File Name Ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — File Name Ok": {
+      "main": [
+        [
+          {
+            "node": "HTTP — TTS File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — TTS File": {
+      "main": [
+        [
+          {
+            "node": "IF — Has Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Has Audio": {
+      "main": [
+        [
+          {
+            "node": "Respond — Audio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Moscow",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "active": false
+}

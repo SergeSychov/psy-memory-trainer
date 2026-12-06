@@ -363,6 +363,8 @@ def main():
     wf = json.loads(path.read_text(encoding="utf-8"))
     wf.setdefault("settings", {})["timezone"] = "Europe/Moscow"
     wf["settings"]["executionOrder"] = "v1"
+    from patch_psy_13_tts_health import patch as add_tts_health  # step 3d: psy-tts /health
+    wf = add_tts_health(wf)
     path.write_text(json.dumps(wf, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"action": "exported_local", "name": WF_NAME, "nodes": len(nodes), "timezone": "Europe/Moscow"}, ensure_ascii=False))
 
