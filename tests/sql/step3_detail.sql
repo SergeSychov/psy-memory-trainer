@@ -11,7 +11,7 @@ BEGIN;
 SET LOCAL ROLE psy_n8n;
 
 -- ---------------------------------------------------------------------------
--- (1) Колонки и статусы по умолчанию; enqueue на ready-набор
+-- (1) Колонки и статусы по умолчанию; авто-enqueue без оживления; ручной requeue
 -- ---------------------------------------------------------------------------
 DO $t$
 DECLARE
@@ -41,6 +41,9 @@ BEGIN
     IF (SELECT count(*) FROM psy.exam_items WHERE exam_set_id = v_set AND detail_status = 'none') <> 2 THEN
         RAISE EXCEPTION '(1) new items must start with detail_status=none';
     END IF;
+    IF (SELECT count(*) FROM psy.exam_items WHERE exam_set_id = v_set AND detail_attempts = 0) <> 2 THEN
+        RAISE EXCEPTION '(1) new items must start with detail_attempts=0';
+    END IF;
 
     -- до ready enqueue ничего не ставит
     IF psy.enqueue_exam_detail(v_set) THEN
@@ -62,21 +65,29 @@ BEGIN
         RAISE EXCEPTION '(1) exactly one queued detail job expected';
     END IF;
 
-    -- после done повторная предгенерация оживляет ту же строку
+    -- после done авто-путь НЕ оживляет (даже если вопросы failed)
     UPDATE psy.exam_jobs SET status = 'done', finished_at = now(), attempts = 2
     WHERE exam_set_id = v_set AND step = 'detail';
     UPDATE psy.exam_items SET detail_status = 'failed' WHERE exam_set_id = v_set;
-    IF NOT psy.enqueue_exam_detail(v_set) THEN
-        RAISE EXCEPTION '(1) enqueue after done/failed must revive the job';
+    IF psy.enqueue_exam_detail(v_set) THEN
+        RAISE EXCEPTION '(1) auto enqueue after done/failed must NOT revive';
+    END IF;
+    IF (SELECT status FROM psy.exam_jobs WHERE exam_set_id = v_set AND step = 'detail' AND (payload ->> 'item_id') IS NULL) <> 'done' THEN
+        RAISE EXCEPTION '(1) auto path must leave done set detail job as done';
+    END IF;
+
+    -- ручной requeue оживляет
+    IF NOT psy.requeue_exam_detail(v_set) THEN
+        RAISE EXCEPTION '(1) requeue after done/failed must revive the job';
     END IF;
     IF (SELECT status FROM psy.exam_jobs WHERE exam_set_id = v_set AND step = 'detail' AND (payload ->> 'item_id') IS NULL) <> 'queued' THEN
-        RAISE EXCEPTION '(1) revived set detail job must be queued';
+        RAISE EXCEPTION '(1) requeued set detail job must be queued';
     END IF;
     IF (SELECT attempts FROM psy.exam_jobs WHERE exam_set_id = v_set AND step = 'detail' AND (payload ->> 'item_id') IS NULL) <> 0 THEN
-        RAISE EXCEPTION '(1) revived set detail job must reset attempts';
+        RAISE EXCEPTION '(1) requeued set detail job must reset attempts';
     END IF;
     IF (SELECT count(*) FROM psy.exam_jobs WHERE exam_set_id = v_set AND step = 'detail' AND (payload ->> 'item_id') IS NULL) <> 1 THEN
-        RAISE EXCEPTION '(1) revive must not create a second set detail job';
+        RAISE EXCEPTION '(1) requeue must not create a second set detail job';
     END IF;
 
     SELECT id INTO v_i1 FROM psy.exam_items WHERE exam_set_id = v_set AND ordinal = 1;
@@ -98,7 +109,11 @@ BEGIN
         NULL;
     END;
 
-    RAISE NOTICE 'ok (1) columns, enqueue set, revive after done, length check';
+    IF psy.exam_detail_item_retry_limit() <> 2 THEN
+        RAISE EXCEPTION '(1) retry limit must be 2';
+    END IF;
+
+    RAISE NOTICE 'ok (1) columns, auto enqueue no-revive, requeue, length check';
 END;
 $t$;
 
@@ -146,6 +161,9 @@ BEGIN
     IF (SELECT count(*) FROM psy.exam_jobs
         WHERE exam_set_id = v_set AND step = 'detail' AND payload ->> 'item_id' = v_i1::text) <> 1 THEN
         RAISE EXCEPTION '(2) one item detail job expected';
+    END IF;
+    IF (SELECT detail_attempts FROM psy.exam_items WHERE id = v_i1) <> 0 THEN
+        RAISE EXCEPTION '(2) first click from none must not bump detail_attempts';
     END IF;
     IF psy.exam_detail_click_quota(v_user) <> 99 THEN
         RAISE EXCEPTION '(2) quota after one click must be 99, got %', psy.exam_detail_click_quota(v_user);
@@ -245,11 +263,14 @@ BEGIN
     WHERE exam_set_id = v_set AND step = 'detail' AND payload ->> 'item_id' = v_i1::text;
     UPDATE psy.exam_items SET detail_status = 'failed' WHERE id = v_i1;
 
-    -- повторный клик после failed оживляет ту же queued-задачу
+    -- повторный клик после failed оживляет ту же queued-задачу (попытка 1 из 2)
     v_quota := psy.exam_detail_click_quota(v_user);
     SELECT * INTO c FROM psy.enqueue_exam_detail_item(v_user, v_i1);
     IF NOT c.ok OR c.reason <> 'ok' OR c.detail_status <> 'pending' THEN
         RAISE EXCEPTION '(3) click after failed must revive: ok=% reason=% status=%', c.ok, c.reason, c.detail_status;
+    END IF;
+    IF (SELECT detail_attempts FROM psy.exam_items WHERE id = v_i1) <> 1 THEN
+        RAISE EXCEPTION '(3) first failed restart must set detail_attempts=1';
     END IF;
     IF (SELECT status FROM psy.exam_jobs
         WHERE exam_set_id = v_set AND step = 'detail' AND payload ->> 'item_id' = v_i1::text) <> 'queued' THEN
@@ -286,7 +307,7 @@ BEGIN
         RAISE EXCEPTION '(3) running must not create a second job';
     END IF;
 
-    -- stale pending (> 30 min): перезапуск
+    -- stale pending (> 30 min): перезапуск (попытка 2 из 2)
     UPDATE psy.exam_jobs
     SET status = 'done', finished_at = now(), attempts = 2
     WHERE exam_set_id = v_set AND step = 'detail' AND payload ->> 'item_id' = v_i1::text;
@@ -299,6 +320,9 @@ BEGIN
     IF NOT c.ok OR c.reason <> 'ok' OR c.detail_status <> 'pending' THEN
         RAISE EXCEPTION '(3) stale pending must restart: ok=% reason=% status=%', c.ok, c.reason, c.detail_status;
     END IF;
+    IF (SELECT detail_attempts FROM psy.exam_items WHERE id = v_i1) <> 2 THEN
+        RAISE EXCEPTION '(3) second restart must set detail_attempts=2';
+    END IF;
     IF (SELECT status FROM psy.exam_jobs
         WHERE exam_set_id = v_set AND step = 'detail' AND payload ->> 'item_id' = v_i1::text) <> 'queued' THEN
         RAISE EXCEPTION '(3) stale restart must queue the job';
@@ -310,10 +334,30 @@ BEGIN
         RAISE EXCEPTION '(3) stale restart must refresh detail_requested_at';
     END IF;
 
-    -- окончательный провал задачи: pending -> failed (клик с item_id)
+    -- после исчерпания лимита: failed_permanent
     UPDATE psy.exam_jobs
-    SET status = 'running', started_at = now(), attempts = 3
-    WHERE exam_set_id = v_set AND step = 'detail' AND payload ->> 'item_id' = v_i1::text
+    SET status = 'done', finished_at = now(), attempts = 1
+    WHERE exam_set_id = v_set AND step = 'detail' AND payload ->> 'item_id' = v_i1::text;
+    UPDATE psy.exam_items SET detail_status = 'failed' WHERE id = v_i1;
+    SELECT * INTO c FROM psy.enqueue_exam_detail_item(v_user, v_i1);
+    IF c.ok OR c.reason <> 'failed_permanent' THEN
+        RAISE EXCEPTION '(3) over retry limit must be failed_permanent, got %', c.reason;
+    END IF;
+    IF (SELECT detail_attempts FROM psy.exam_items WHERE id = v_i1) <> 2 THEN
+        RAISE EXCEPTION '(3) failed_permanent must not bump detail_attempts further';
+    END IF;
+    IF (SELECT status FROM psy.exam_jobs
+        WHERE exam_set_id = v_set AND step = 'detail' AND payload ->> 'item_id' = v_i1::text) <> 'done' THEN
+        RAISE EXCEPTION '(3) failed_permanent must not revive the job';
+    END IF;
+
+    -- окончательный провал задачи: pending -> failed (клик с item_id) — на втором вопросе
+    UPDATE psy.exam_items SET detail_status = 'pending', detail_requested_at = now(), detail_attempts = 0 WHERE id = v_i2;
+    INSERT INTO psy.exam_jobs (exam_set_id, step, status, idempotency_key, payload, attempts, started_at)
+    VALUES (
+        v_set, 'detail', 'running', 'exam_detail_item:' || v_i2::text,
+        jsonb_build_object('exam_set_id', v_set, 'item_id', v_i2, 'notify', true), 3, now()
+    )
     RETURNING id INTO v_job;
     UPDATE psy.exam_jobs
     SET status = 'failed', error = 'pipeline_failed', finished_at = now()
@@ -321,7 +365,7 @@ BEGIN
     IF psy.fail_exam_detail_pending(v_job) <> 1 THEN
         RAISE EXCEPTION '(3) fail_exam_detail_pending(item) must mark 1 pending item';
     END IF;
-    IF (SELECT detail_status FROM psy.exam_items WHERE id = v_i1) <> 'failed' THEN
+    IF (SELECT detail_status FROM psy.exam_items WHERE id = v_i2) <> 'failed' THEN
         RAISE EXCEPTION '(3) item must become failed after terminal job fail';
     END IF;
 
@@ -346,7 +390,7 @@ BEGIN
         RAISE EXCEPTION '(3) stale interval must be 30 minutes';
     END IF;
 
-    RAISE NOTICE 'ok (3) revive after failed, stale pending, no dup queued/running, fail pending';
+    RAISE NOTICE 'ok (3) revive after failed up to limit, failed_permanent, stale, fail pending';
 END;
 $t$;
 

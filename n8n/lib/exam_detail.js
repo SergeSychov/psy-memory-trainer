@@ -325,7 +325,13 @@ function resolveDetailClick(row) {
   if (reason === 'limit') {
     return { action: 'error', message: 'Лимит запросов «Подробнее» на этот месяц исчерпан.' };
   }
-  if (r.enqueue_ok === false && (reason === 'budget' || reason === 'not_owner' || reason === 'not_found')) {
+  if (reason === 'failed_permanent') {
+    return {
+      action: 'error',
+      message: 'Не получилось подготовить подробное объяснение для этого вопроса.',
+    };
+  }
+  if (r.enqueue_ok === false && (reason === 'budget' || reason === 'not_owner' || reason === 'not_found' || reason === 'enqueue_failed')) {
     if (reason === 'budget') {
       return { action: 'budget', message: 'Подробное объяснение сейчас недоступно (лимит бюджета).' };
     }

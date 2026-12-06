@@ -19,11 +19,14 @@ const NEW_COLUMNS = [
   'detail_cost_usd',
   'detail_generated_at',
   'detail_requested_at',
+  'detail_attempts',
 ];
 const REQUIRED_FUNCTIONS = [
   'enqueue_exam_detail',
+  'requeue_exam_detail',
   'enqueue_exam_detail_item',
   'exam_detail_click_limit',
+  'exam_detail_item_retry_limit',
   'exam_detail_click_quota',
   'exam_detail_pending_stale_interval',
   'fail_exam_detail_pending',
@@ -33,6 +36,7 @@ const DROPPABLE_CONSTRAINTS = [
   'exam_items_detail_status_check',
   'exam_items_detail_text_len_check',
   'exam_items_detail_cost_check',
+  'exam_items_detail_attempts_check',
   'exam_jobs_step_check',
   'outbox_kind_check',
 ];
@@ -115,10 +119,23 @@ function analyze(sql) {
   const enq = functionBody(code, 'enqueue_exam_detail');
   if (!/status\s*=\s*'ready'/i.test(enq)) v.push('enqueue_exam_detail requires ready set');
   if (!/on\s+conflict/i.test(enq)) v.push('enqueue_exam_detail must be idempotent');
-  if (!/do\s+update/i.test(enq) || !/status\s+in\s*\(\s*'done'\s*,\s*'failed'\s*\)/i.test(enq)) {
-    v.push('enqueue_exam_detail must revive done/failed jobs on conflict');
+  if (!/do\s+nothing/i.test(enq)) v.push('enqueue_exam_detail must DO NOTHING on conflict (no revive)');
+  if (/do\s+update/i.test(enq)) v.push('enqueue_exam_detail must NOT revive via DO UPDATE (use requeue_exam_detail)');
+  if (!/detail_status\s*=\s*'none'/i.test(enq)) v.push('enqueue_exam_detail auto path only queues items with detail_status=none');
+  if (/detail_status\s+in\s*\(\s*'none'\s*,\s*'failed'\s*\)/i.test(enq)) {
+    v.push('enqueue_exam_detail must not auto-retry failed items');
   }
-  if (!/attempts\s*=\s*0/i.test(enq)) v.push('enqueue_exam_detail revive must reset attempts');
+
+  const req = functionBody(code, 'requeue_exam_detail');
+  if (!/status\s*=\s*'ready'/i.test(req)) v.push('requeue_exam_detail requires ready set');
+  if (!/do\s+update/i.test(req) || !/status\s+in\s*\(\s*'done'\s*,\s*'failed'\s*\)/i.test(req)) {
+    v.push('requeue_exam_detail must revive done/failed jobs on conflict');
+  }
+  if (!/attempts\s*=\s*0/i.test(req)) v.push('requeue_exam_detail revive must reset attempts');
+  if (!/detail_status\s+in\s*\(\s*'none'\s*,\s*'failed'\s*\)/i.test(req)) {
+    v.push('requeue_exam_detail must cover none|failed items');
+  }
+
   const item = functionBody(code, 'enqueue_exam_detail_item');
   if (!/not_owner/.test(item) || !/limit/.test(item)) v.push('enqueue_exam_detail_item: owner check and monthly limit required');
   if (!/already_pending/.test(item)) v.push('enqueue_exam_detail_item must be idempotent on pending');
@@ -128,12 +145,18 @@ function analyze(sql) {
   if (!/exam_detail_pending_stale_interval\s*\(/i.test(item)) {
     v.push('enqueue_exam_detail_item must treat stale pending via exam_detail_pending_stale_interval');
   }
+  if (!/failed_permanent/.test(item)) v.push('enqueue_exam_detail_item must return failed_permanent after retry limit');
+  if (!/exam_detail_item_retry_limit\s*\(/i.test(item)) {
+    v.push('enqueue_exam_detail_item must consult exam_detail_item_retry_limit');
+  }
+  if (!/detail_attempts/.test(item)) v.push('enqueue_exam_detail_item must track detail_attempts');
   if (!/enqueue_failed/.test(item)) v.push('enqueue_exam_detail_item must rollback with enqueue_failed');
   if (!/europe\/moscow/i.test(functionBody(code, 'exam_detail_click_quota'))
       && !/europe\/moscow/i.test(item)) {
     v.push('detail click quota counts a Moscow calendar month');
   }
   if (!/100/.test(functionBody(code, 'exam_detail_click_limit'))) v.push('click limit must be 100 per month');
+  if (!/2/.test(functionBody(code, 'exam_detail_item_retry_limit'))) v.push('item retry limit must be 2');
   const stale = functionBody(code, 'exam_detail_pending_stale_interval');
   if (!/30\s+minutes/i.test(stale)) v.push('stale pending threshold must be 30 minutes');
   const failPend = functionBody(code, 'fail_exam_detail_pending');
@@ -161,6 +184,7 @@ maybe('0013 is marked as a draft with the deploy order', () => {
   const sql = fs.readFileSync(FILE, 'utf8');
   assert.match(sql, /ЧЕРНОВИК/);
   assert.match(sql, /Порядок выкладки/);
+  assert.match(sql, /detail_pregen_enabled/);
 });
 
 test('the checker flags destructive and non-idempotent SQL', () => {

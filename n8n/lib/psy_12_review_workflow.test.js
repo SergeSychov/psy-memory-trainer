@@ -110,14 +110,36 @@ test('psy_12 review: claim, has-work, enqueue and fail-sets know the review step
   assert.match(node('DB — Enqueue Reviews').parameters.query, /psy\.enqueue_exam_review\(s\.id\)/);
   assert.deepEqual(to('DB — Expire Stale Jobs', 0), ['DB — Enqueue Reviews']);
   assert.deepEqual(to('DB — Enqueue Reviews', 0), ['DB — Finalize Sets']);
-  assert.deepEqual(to('DB — Finalize Sets', 0), ['DB — Enqueue Details']);
-  assert.match(node('DB — Enqueue Details').parameters.query, /psy\.enqueue_exam_detail\(s\.id\)/);
+  assert.deepEqual(to('DB — Finalize Sets', 0), ['IF — Detail Pregen']);
+  assert.deepEqual(to('IF — Detail Pregen', 0), ['DB — Enqueue Details']);
+  assert.deepEqual(to('IF — Detail Pregen', 1), ['DB — Fail Sets']);
+  assert.deepEqual(to('DB — Enqueue Details', 0), ['DB — Fail Sets']);
+  assert.match(
+    String(node('IF — Detail Pregen').parameters.conditions.conditions[0].leftValue),
+    /detail_pregen_enabled === true/,
+  );
+  const enqDetail = node('DB — Enqueue Details');
+  assert.match(enqDetail.parameters.query, /psy\.enqueue_exam_detail\(s\.id\)/);
+  assert.match(enqDetail.parameters.query, /finished_at\s*>=\s*\(\$1::text\)::timestamptz/);
+  assert.match(enqDetail.parameters.query, /NULLIF\(\$1::text,\s*''\)\s+IS NOT NULL/);
+  assert.match(String(enqDetail.parameters.options.queryReplacement), /detail_pregen_since/);
   const fail = node('DB — Fail Sets').parameters.query;
   assert.match(fail, /j\.step = 'review' AND \(j\.payload ->> 'item_id'\) IS NULL/);
   assert.match(fail, /j\.status IN \('queued', 'running'\)/);
   // terminal detail fail: pending items -> failed (set stays ready); same helper on expire
   assert.match(node('DB — Job Fail').parameters.query, /psy\.fail_exam_detail_pending/);
   assert.match(node('DB — Expire Stale Jobs').parameters.query, /psy\.fail_exam_detail_pending/);
+});
+
+test('psy_12 detail pregen: OFF by default; since null; auto SQL gated by finished_at threshold', () => {
+  const init = node('Run — Init').parameters.jsCode;
+  assert.match(init, /detail_pregen_enabled:\s*false/);
+  assert.match(init, /detail_pregen_since:\s*null/);
+  assert.match(init, /detail_cap_usd_per_question:\s*0\.005/);
+  assert.match(init, /detail:\s*'exam_detail_v1'/);
+  const q = node('DB — Enqueue Details').parameters.query;
+  assert.doesNotMatch(q, /requeue_exam_detail/);
+  assert.match(q, /enqueue_exam_detail/);
 });
 
 test('psy_12 review: load SQL takes pending items (set job) or one item (complaint job), stored fragments first', () => {

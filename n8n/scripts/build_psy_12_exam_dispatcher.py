@@ -17,10 +17,11 @@ Flow: cheap SQL "is there work" -> GET /health (whisper busy flag) -> claim ONE 
                  call (key checked for polarity/terms, then solved) and an etalon call; block issues need a verified quote; verdicts are computed by code (lib exam_review.js),
                  fixes are re-validated, one repair attempt, manual_lock is never overwritten. Needs migration 0011.
                  Also runs for one question after a user complaint (payload.item_id, set already ready).
-        detail   detailed explanation (~1 A4, prompt exam_detail_v1, DeepSeek flash): after set is ready (pregen batches)
-                 or on click (payload.item_id + notify). Own budget gate (detail_cap, not set_cap). Needs migration 0013.
+        detail   detailed explanation (~1 A4, prompt exam_detail_v1, DeepSeek flash): after set is ready (pregen batches,
+                 OFF by default via detail_pregen_enabled + detail_pregen_since) or on click (payload.item_id + notify).
+                 Own budget gate (detail_cap, not set_cap). Needs migration 0013.
       -> job done / failed (retry up to 3) -> psy.enqueue_exam_review -> psy.finalize_exam_set / psy.fail_exam_set
-      -> psy.enqueue_exam_detail -> psy.outbox exam_ready / exam_failed / exam_detail -> Telegram.
+      -> optional psy.enqueue_exam_detail (flag+since; no revive) -> psy.outbox exam_ready / exam_failed / exam_detail -> Telegram.
 
 One job per tick: the schedule drives progress (parse -> embed -> generate = three ticks plus run time).
 Credentials (names only): psy Supabase (psy_n8n), psy Whisper token, TelegramStudy, DeepSeek account, Qwen DashScope.
@@ -146,6 +147,11 @@ __LLM__
   detail_max_tokens: 2200,
   detail_temperature: 0.3,
   detail_overrun: 1.2,
+  // Auto pregeneration OFF by default. Enable only after a paid click-probe and an explicit owner «да»:
+  // set detail_pregen_enabled=true AND detail_pregen_since=<ISO time of enabling>. Older ready sets are skipped.
+  // Clicks (payload.item_id) always work regardless of this flag.
+  detail_pregen_enabled: false,
+  detail_pregen_since: null,
 };
 return [{ json: { constants } }];
 """.strip()
@@ -1070,9 +1076,15 @@ ENQUEUE_REVIEW_SQL = """SELECT count(*) FILTER (WHERE psy.enqueue_exam_review(s.
 FROM psy.exam_sets s
 WHERE s.status = 'preparing'"""
 
+# Auto pregen: only sets that became ready at/after detail_pregen_since (ISO). Empty/null since → 0 rows.
+# enqueue_exam_detail does NOT revive done/failed jobs (one shot per set). Clicks use enqueue_exam_detail_item.
 ENQUEUE_DETAIL_SQL = """SELECT count(*) FILTER (WHERE psy.enqueue_exam_detail(s.id))::int AS enqueued
 FROM psy.exam_sets s
-WHERE s.status = 'ready'"""
+WHERE s.status = 'ready'
+  AND NULLIF($1::text, '') IS NOT NULL
+  AND s.finished_at IS NOT NULL
+  AND s.finished_at >= ($1::text)::timestamptz"""
+ENQUEUE_DETAIL_PARAMS = "={{ [ String(($('Run — Init').first().json.constants.detail_pregen_since) || '') ] }}"
 
 # ---- detail (detailed explanation; migration 0013) ---------------------------------------------
 # Batch size is applied in the Code node (constants.detail_batch); SQL loads candidates.
@@ -1765,7 +1777,8 @@ def build() -> tuple[str, list, dict]:
             "Gate before any call: set cap $0.20, month stop 80% of $5. No chunks → `no_knowledge_base` (no invented course facts).\n"
             "**review** (migration 0011): MCQ check + etalon check (`exam_review_v2`, flash, temp 0; block issues need a verified quote), verdicts by code, "
             "one repair, manual_lock kept; own gate (review cap $0.10 per set + month stop). Gate or budget failure = set stays not ready (quota not charged). Soft flags never hide a question.\n"
-            "**detail** (migration 0013): ~1 A4 explanation (`exam_detail_v1`, DeepSeek flash, temp 0.3); separate detail_cap (not set_cap); batches of detail_batch; click notify via outbox.",
+            "**detail** (migration 0013): ~1 A4 explanation (`exam_detail_v1`, DeepSeek flash, temp 0.3); separate detail_cap (not set_cap); batches of detail_batch; click notify via outbox. "
+            "Auto pregen OFF by default (`detail_pregen_enabled` + `detail_pregen_since`); clicks always work.",
             1720,
             -300,
             3600,
@@ -1775,8 +1788,9 @@ def build() -> tuple[str, list, dict]:
     add(
         sticky(
             "NOTE — Finalize / Outbox",
-            "## Finalize / Outbox\nJob done|failed (3 tries) → `finalize_exam_set` (quota +1 only here; grant = free) → `fail_exam_set` for broken sets → "
-            "`enqueue_exam_detail` → outbox `exam_ready|exam_failed|exam_detail` (≤20, attempts+1) → Telegram → sent / retry / failed. "
+            "## Finalize / Outbox\nJob done|failed (3 tries) → `finalize_exam_set` (quota +1 only here; grant = free) → "
+            "optional `enqueue_exam_detail` (only if `detail_pregen_enabled` and `finished_at >= detail_pregen_since`; no revive) → "
+            "`fail_exam_set` for broken sets → outbox `exam_ready|exam_failed|exam_detail` (≤20, attempts+1) → Telegram → sent / retry / failed. "
             "`cancelled|superseded` are closed silently.",
             5400,
             -300,
@@ -2128,14 +2142,24 @@ def build() -> tuple[str, list, dict]:
     add(harden(pg("DB — Expire Stale Jobs", EXPIRE_JOBS_SQL, 5920, 360)))
     add(harden(pg("DB — Enqueue Reviews", ENQUEUE_REVIEW_SQL, 6160, 260)))
     add(harden(pg("DB — Finalize Sets", FINALIZE_SQL, 6160, 360)))
-    add(harden(pg("DB — Enqueue Details", ENQUEUE_DETAIL_SQL, 6400, 260)))
+    add(
+        if_bool(
+            "IF — Detail Pregen",
+            "={{ $('Run — Init').first().json.constants.detail_pregen_enabled === true }}",
+            6280,
+            260,
+        )
+    )
+    add(harden(pg("DB — Enqueue Details", ENQUEUE_DETAIL_SQL, 6400, 200, ENQUEUE_DETAIL_PARAMS)))
     add(harden(pg("DB — Fail Sets", FAIL_SETS_SQL, 6400, 360)))
     link(conn, "DB — Job Done", "DB — Expire Stale Jobs")
     link(conn, "DB — Detail Job Done", "DB — Expire Stale Jobs")
     link(conn, "DB — Job Fail", "DB — Expire Stale Jobs")
     link(conn, "DB — Expire Stale Jobs", "DB — Enqueue Reviews")
     link(conn, "DB — Enqueue Reviews", "DB — Finalize Sets")
-    link(conn, "DB — Finalize Sets", "DB — Enqueue Details")
+    link(conn, "DB — Finalize Sets", "IF — Detail Pregen")
+    link(conn, "IF — Detail Pregen", "DB — Enqueue Details", 0)  # true: auto pregen on
+    link(conn, "IF — Detail Pregen", "DB — Fail Sets", 1)  # false: skip (default)
     link(conn, "DB — Enqueue Details", "DB — Fail Sets")
 
     add(harden(pg("Load — Exam Outbox Queued", OUTBOX_SQL, 6520, 360), always=False))

@@ -134,7 +134,7 @@ test('estimateDetailCostUsd: peak prices chars_per_token 2', () => {
   assert.ok(usd > 0 && usd < 0.02);
 });
 
-test('resolveDetailClick: ready / pending / none / budget', () => {
+test('resolveDetailClick: ready / pending / none / budget / failed_permanent', () => {
   const ready = D.resolveDetailClick({ detail_status: 'ready', detail_text: 'z'.repeat(900) });
   assert.equal(ready.action, 'send');
   assert.ok(ready.texts.length >= 1);
@@ -150,4 +150,12 @@ test('resolveDetailClick: ready / pending / none / budget', () => {
   const budget = D.resolveDetailClick({ detail_status: 'skipped_budget' });
   assert.equal(budget.action, 'budget');
   assert.match(budget.message, /лимит бюджета/);
+
+  const permanent = D.resolveDetailClick({
+    detail_status: 'failed',
+    enqueue_ok: false,
+    enqueue_reason: 'failed_permanent',
+  });
+  assert.equal(permanent.action, 'error');
+  assert.match(permanent.message, /Не получилось подготовить подробное объяснение/);
 });

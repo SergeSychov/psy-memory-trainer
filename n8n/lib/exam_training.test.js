@@ -543,6 +543,13 @@ test('show_detail effect + applyDetailResult cache paths; filterDetailButtons', 
   const enq = T.applyDetailResult([], TO, { detail_status: 'pending', enqueue_reason: 'ok', enqueue_ok: true });
   assert.match(enq[0].text, /Готовлю подробное/);
 
+  const permanent = T.applyDetailResult([], TO, {
+    detail_status: 'failed',
+    enqueue_ok: false,
+    enqueue_reason: 'failed_permanent',
+  });
+  assert.match(permanent[0].text, /Не получилось подготовить подробное объяснение/);
+
   const stripped = T.filterDetailButtons(answered.outgoing, false);
   assert.ok(!stripped.some((m) => (m.buttons || []).flat().some((b) => String(b.id).startsWith('exam:more'))));
   const kept = T.filterDetailButtons(answered.outgoing, true);
