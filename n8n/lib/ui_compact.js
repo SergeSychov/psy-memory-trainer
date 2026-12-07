@@ -5,14 +5,14 @@
  * n8n/scripts/patch_psy_08_compact.py and covered by node:test.
  *
  * Under a message only the primary buttons stay; secondary ones («Ошибка в вопросе»,
- * mode switch) hide behind «☰ Ещё». The toggle is stateless: the callback carries a bitmask of
+ * mode switch) hide behind «⋯ Действия». The toggle is stateless: the callback carries a bitmask of
  * the hidden buttons (+ question index), the expanded keyboard is rebuilt from the message's own
  * current markup plus that mask, so every real callback id stays unchanged.
  *   ui:more:<mask>[:<idx>]   expand      ui:less:<mask>[:<idx>]   collapse
  * mask bits: 1 = flag, 2 = mode choose, 4 = mode own.
  */
 
-const MORE_LABEL = '☰ Ещё';
+const MORE_LABEL = '⋯ Действия';
 const LESS_LABEL = '↑ Свернуть';
 const MENU_LABEL = '☰ Меню';
 const MENU_TEXT = 'Что открыть?';

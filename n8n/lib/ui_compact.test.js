@@ -11,7 +11,7 @@ const rowsRate = [[{ label: '1', id: 'exam:rate:1:3' }, { label: '2', id: 'exam:
 test('compact keeps primary, hides secondary behind one «Ещё» (shape preserved)', () => {
   const [m] = u.compactList([{ text: 'q', buttons: rowsRate }]);
   assert.deepEqual(m.buttons.map((r) => r.length), [2, 2, 1, 1, 1]);
-  assert.deepEqual(m.buttons[4], [{ label: '☰ Ещё', id: 'ui:more:1:3' }]);
+  assert.deepEqual(m.buttons[4], [{ label: '⋯ Действия', id: 'ui:more:1:3' }]);
   assert.ok(m.buttons.flat().every((b) => !/flag/.test(b.id)));
 });
 
@@ -20,7 +20,7 @@ test('answer options + mode switch: mode hides, A–D stay', () => {
     [{ label: 'Ответить своими словами', id: 'exam:mode:own' }]];
   const [m] = u.compactList([{ text: 'q', buttons: ad }]);
   assert.equal(m.buttons.length, 3);
-  assert.deepEqual(m.buttons[2], [{ label: '☰ Ещё', id: 'ui:more:4' }]);
+  assert.deepEqual(m.buttons[2], [{ label: '⋯ Действия', id: 'ui:more:4' }]);
 });
 
 test('no secondary or no buttons: untouched; voice button is primary', () => {
@@ -45,7 +45,7 @@ test('expand then collapse restores the compact keyboard from the message markup
   assert.equal(open.length, 6);
   const back = u.toggledRows({ inline_keyboard: open }, u.parseToggle('ui:less:1:3'));
   assert.deepEqual(back, markup.inline_keyboard);
-  const both = u.toggledRows({ inline_keyboard: [[{ text: 'A', callback_data: 'exam:ans:A:0' }], [{ text: '☰ Ещё', callback_data: 'ui:more:5:0' }]] }, u.parseToggle('ui:more:5:0'));
+  const both = u.toggledRows({ inline_keyboard: [[{ text: 'A', callback_data: 'exam:ans:A:0' }], [{ text: '⋯ Действия', callback_data: 'ui:more:5:0' }]] }, u.parseToggle('ui:more:5:0'));
   assert.deepEqual(both.map((r) => r[0].callback_data), ['exam:ans:A:0', 'exam:flag:0', 'exam:mode:own', 'ui:less:5:0']);
 });
 
@@ -58,7 +58,7 @@ test('entities → HTML (utf-16 offsets, escaping)', () => {
 });
 
 test('planToggle: ok and failure cases', () => {
-  const markup = { inline_keyboard: [[{ text: 'A', callback_data: 'exam:ans:A:0' }], [{ text: '☰ Ещё', callback_data: 'ui:more:1:0' }]] };
+  const markup = { inline_keyboard: [[{ text: 'A', callback_data: 'exam:ans:A:0' }], [{ text: '⋯ Действия', callback_data: 'ui:more:1:0' }]] };
   const p = u.planToggle({ chat_id: 5, callback_data: 'ui:more:1:0', callback_query_id: 'q', cb_message: { message_id: 9, text: 'Вопрос <1>', entities: [], markup } });
   assert.equal(p.ok, true);
   assert.equal(p.message_id, 9);

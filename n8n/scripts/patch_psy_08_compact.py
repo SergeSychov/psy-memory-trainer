@@ -51,7 +51,7 @@ def if_node(name, pos, expr):
                 "combinator": "and"}}}
 
 
-ROUTE_BLOCK = f"""// ---- {MARK}: /menu and the «☰ Ещё» toggle (only users with ui_compact) ----
+ROUTE_BLOCK = f"""// ---- {MARK}: /menu and the «⋯ Действия» toggle (only users with ui_compact) ----
 {{
   const __cd = norm.update_type === 'callback' ? String(norm.callback_data || '') : '';
   if (/^ui:(more|less):/.test(__cd)) {{
@@ -64,7 +64,7 @@ ROUTE_BLOCK = f"""// ---- {MARK}: /menu and the «☰ Ещё» toggle (only user
 
 
 def toggle_shapes() -> list[str]:
-    """Row-length shapes a «☰ Ещё» message can have: collapsed (ends with the single «Ещё» row) and expanded
+    """Row-length shapes a «⋯ Действия» message can have: collapsed (ends with the single «Ещё» row) and expanded
     (kept rows + 1..3 secondary rows + «Свернуть»). Collapsed shapes are the renderer's existing variants."""
     variants = ["2,2,1", "2,2,1,1,1", "2,2,1,1", "1,1,1", "1,1", "1"]  # those that can end with the «Ещё» row
     out = list(variants)
@@ -114,7 +114,7 @@ def patch(wf: dict) -> dict:
     tr = N["Run — Train Render"]["parameters"]
     js = once(tr["jsCode"], "const DETAIL_WIRED = true;", LIB_INLINE + "const DETAIL_WIRED = true;", "Train Render lib")
     js = once(js, "const rendered = renderOutgoing(list, st.chat_id,",
-              f"// {MARK}: secondary buttons behind «☰ Ещё» (only ui_compact users; unsupported shapes stay as they were)\n"
+              f"// {MARK}: secondary buttons behind «⋯ Действия» (only ui_compact users; unsupported shapes stay as they were)\n"
               "try {\n"
               "  if ($('Run — Route').first().json.ui_compact === true) {\n"
               "    list = __ui.compactList(list, (rows) => __mods['exam_training'].keyboardVariant(rows) !== 'plain');\n"
