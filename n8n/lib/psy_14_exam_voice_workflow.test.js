@@ -13,7 +13,7 @@ const w14 = JSON.parse(raw14);
 const w15 = JSON.parse(raw15);
 
 test('public base and path are placeholders, no hosts or secrets in git', () => {
-  assert.match(raw14, /__VOICE_FILE_BASE__\?f=/);
+  assert.match(raw14, /__VOICE_FILE_BASE__\/'/);
   assert.match(raw15, /"path": "__VOICE_FILE_PATH__"/);
   for (const raw of [raw14, raw15]) {
     assert.doesNotMatch(raw, /https:\/\//);

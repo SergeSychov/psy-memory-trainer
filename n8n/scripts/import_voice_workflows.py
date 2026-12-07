@@ -3,7 +3,7 @@
 
 Substitutes the placeholders that must not live in git:
   __VOICE_FILE_PATH__  -> secret webhook path (kept in ~/.config/psy-memory-trainer/voice_private.json)
-  __VOICE_FILE_BASE__  -> <N8N_URL>/webhook/<secret path>
+  __VOICE_FILE_BASE__  -> `file_base` from the same private JSON (Worker route <host>/<secret>/voice)
 Creates the workflows on first run, PUTs them afterwards, then activates both.
 Workflow ids are stored in the same private JSON (not in git).
 
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env import api_request, load_env  # noqa: E402
+from _env import api_request  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PRIV = Path.home() / ".config" / "psy-memory-trainer" / "voice_private.json"
@@ -43,11 +43,9 @@ def load_priv() -> dict:
 def main() -> int:
     apply = "--apply" in sys.argv
     priv = load_priv()
-    env = load_env()
-    host = (env.get("N8N_URL") or env.get("N8N_API_URL") or "").rstrip("/")
-    if not host.startswith("https://"):
-        raise SystemExit("refuse: N8N_URL must be https")
-    base = f"{host}/webhook/{priv['file_path']}"
+    base = str(priv.get("file_base") or "").rstrip("/")
+    if not base.startswith("https://") or not base.endswith("/voice"):
+        raise SystemExit("refuse: voice_private.json needs file_base = https://<host>/<secret>/voice")
     for name, path in FILES.items():
         raw = path.read_text(encoding="utf-8")
         raw = raw.replace("__VOICE_FILE_BASE__", base).replace("__VOICE_FILE_PATH__", priv["file_path"])

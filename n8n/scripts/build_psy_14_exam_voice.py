@@ -5,11 +5,11 @@ Called only from psy_08 (Execute Workflow, action exam_voice). Flow:
   ack callback -> DB claim (flag, owner, cache, monthly limit) ->
     cached:   Telegram sendAudio by file_id
     generate: «Собираю голосовое…» -> HTTP psy-tts /synthesize (store) ->
-              Telegram sendAudio by one-time URL (psy_15_voice_file serves it) ->
+              Telegram sendAudio by one-time URL (Worker route -> psy_15_voice_file) ->
               DB finish (store file_id) | DB fail (refund)
     refuse:   short text
 Why a URL and not a binary upload: from the VPS, Telegram is reached through a Cloudflare
-proxy that stalls after ~16 KB, so Telegram downloads the MP3 itself from n8n.
+proxy that stalls after ~16 KB, so Telegram downloads the MP3 itself: Cloudflare Worker route /<secret>/voice/<32hex>.mp3 -> psy_15 -> psy-tts.
 sendAudio, not sendVoice: the n8n Telegram node has no sendVoice operation and the bot
 token must stay inside the n8n credential.
 
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "n8n" / "lib" / "exam_voice.js"
 OUT = ROOT / "n8n" / "workflows" / "psy_14_exam_voice.json"
 OUT15 = ROOT / "n8n" / "workflows" / "psy_15_voice_file.json"
-FILE_BASE = "__VOICE_FILE_BASE__"   # https://<n8n host>/webhook/<secret path> (file goes in ?f=), private import only
+FILE_BASE = "__VOICE_FILE_BASE__"   # public Worker route base, <host>/<secret>/voice (file name appended), private import only
 FILE_PATH = "__VOICE_FILE_PATH__"   # <secret path>, private import only
 TTS_FILES = "http://psy-tts:8080/files/"
 
@@ -172,7 +172,7 @@ def build() -> dict:
         tg("Out — Voice Audio", [2000, 200], {
             "resource": "message", "operation": "sendAudio",
             "chatId": f"={{{{ {D}.chat_id }}}}", "binaryData": False,
-            "file": "={{ '" + FILE_BASE + "?f=' + $json.file_name }}",
+            "file": "={{ '" + FILE_BASE + "/' + $json.file_name }}",
             "additionalFields": {"caption": f"={{{{ {D}.caption }}}}", "title": f"={{{{ {D}.title }}}}",
                                  "performer": "Экзамен", "duration": "={{ Math.round(Number($json.duration_s) || 0) }}"}}),
         code("Run — Voice Result", [2220, 200], RESULT_JS),
