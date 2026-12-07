@@ -21,6 +21,7 @@ jobs:
           n8n/lib/ui_compact.test.js
           n8n/lib/migration_0015.test.js
           n8n/lib/patch_psy_08_compact.test.js
+          n8n/lib/patch_psy_08_detail_always_output.test.js
           n8n/lib/quiz_session.test.js
           n8n/lib/source_links.test.js
           n8n/lib/channel_core.test.js
