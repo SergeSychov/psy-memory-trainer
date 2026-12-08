@@ -10,9 +10,10 @@ const rowsRate = [[{ label: '1', id: 'exam:rate:1:3' }, { label: '2', id: 'exam:
 
 test('compact keeps primary, hides secondary behind one «Ещё» (shape preserved)', () => {
   const [m] = u.compactList([{ text: 'q', buttons: rowsRate }]);
-  assert.deepEqual(m.buttons.map((r) => r.length), [2, 2, 1, 1, 1]);
-  assert.deepEqual(m.buttons[4], [{ label: '⋯ Действия', id: 'ui:more:1:3' }]);
-  assert.ok(m.buttons.flat().every((b) => !/flag/.test(b.id)));
+  // step 3f: under grades «Проверь» (8) and «Подробнее» (16) hide too, only 4 grades + «⋯ Действия» stay
+  assert.deepEqual(m.buttons.map((r) => r.length), [2, 2, 1]);
+  assert.deepEqual(m.buttons[2], [{ label: '⋯ Действия', id: 'ui:more:25:3' }]);
+  assert.ok(m.buttons.flat().every((b) => !/flag|check|exam:more/.test(b.id)));
 });
 
 test('answer options + mode switch: mode hides, A–D stay', () => {
@@ -34,16 +35,16 @@ test('toggle ids stay under 64 bytes and parse back', () => {
   assert.equal(u.toggleId('more', 7, '1234'), 'ui:more:7:1234');
   assert.deepEqual(u.parseToggle('ui:less:5:12'), { op: 'less', mask: 5, idx: '12' });
   assert.deepEqual(u.parseToggle('ui:more:1'), { op: 'more', mask: 1, idx: '' });
-  for (const bad of ['ui:more:0', 'ui:more:8', 'ui:x:1', 'exam:more:1', 'ui:more:1:99999', '']) assert.equal(u.parseToggle(bad), null, bad);
+  for (const bad of ['ui:more:0', 'ui:more:32', 'ui:x:1', 'exam:more:1', 'ui:more:1:99999', '']) assert.equal(u.parseToggle(bad), null, bad);
 });
 
 test('expand then collapse restores the compact keyboard from the message markup', () => {
   const [m] = u.compactList([{ text: 'q', buttons: rowsRate }]);
   const markup = { inline_keyboard: m.buttons.map((r) => r.map((b) => ({ text: b.label, callback_data: b.id }))) };
-  const open = u.toggledRows(markup, u.parseToggle('ui:more:1:3'));
-  assert.deepEqual(open.slice(-2).map((r) => r[0].callback_data), ['exam:flag:3', 'ui:less:1:3']);
+  const open = u.toggledRows(markup, u.parseToggle('ui:more:25:3'));
+  assert.deepEqual(open.slice(-4).map((r) => r[0].callback_data), ['exam:check:3', 'exam:more:3', 'exam:flag:3', 'ui:less:25:3']);
   assert.equal(open.length, 6);
-  const back = u.toggledRows({ inline_keyboard: open }, u.parseToggle('ui:less:1:3'));
+  const back = u.toggledRows({ inline_keyboard: open }, u.parseToggle('ui:less:25:3'));
   assert.deepEqual(back, markup.inline_keyboard);
   const both = u.toggledRows({ inline_keyboard: [[{ text: 'A', callback_data: 'exam:ans:A:0' }], [{ text: '⋯ Действия', callback_data: 'ui:more:5:0' }]] }, u.parseToggle('ui:more:5:0'));
   assert.deepEqual(both.map((r) => r[0].callback_data), ['exam:ans:A:0', 'exam:flag:0', 'exam:mode:own', 'ui:less:5:0']);
@@ -77,4 +78,35 @@ test('menu rows use only existing menu:* callbacks', () => {
 test('shape veto keeps the original message', () => {
   const m = { text: 'q', buttons: rowsRate };
   assert.deepEqual(u.compactList([m], () => false), [m]);
+});
+
+// ---- step 3f: grading keyboard hides «Проверь мой ответ» and «Подробнее» too ----
+test('3f: under grades only the 4 grades + «⋯ Действия» stay; toggle round-trip keeps ids', () => {
+  const U = require('./ui_compact');
+  const msg = { text: 't', buttons: [
+    [{ label: '1', id: 'exam:rate:1:3' }, { label: '2', id: 'exam:rate:2:3' }],
+    [{ label: '3', id: 'exam:rate:3:3' }, { label: '4', id: 'exam:rate:4:3' }],
+    [{ label: 'Проверь мой ответ', id: 'exam:check:3' }],
+    [{ label: 'Подробнее', id: 'exam:more:3' }],
+    [{ label: '⚠️ Ошибка в вопросе', id: 'exam:flag:3' }],
+  ] };
+  const [c] = U.compactList([msg]);
+  assert.deepEqual(c.buttons.map((r) => r.length), [2, 2, 1]);
+  assert.equal(c.buttons[2][0].id, 'ui:more:25:3');
+  const markup = { inline_keyboard: c.buttons.map((r) => r.map((b) => ({ text: b.label, callback_data: b.id }))) };
+  const exp = U.toggledRows(markup, U.parseToggle('ui:more:25:3'));
+  assert.deepEqual(exp.map((r) => r.map((b) => b.callback_data)), [
+    ['exam:rate:1:3', 'exam:rate:2:3'], ['exam:rate:3:3', 'exam:rate:4:3'],
+    ['exam:check:3'], ['exam:more:3'], ['exam:flag:3'], ['ui:less:25:3']]);
+  const back = U.toggledRows({ inline_keyboard: exp }, U.parseToggle('ui:less:25:3'));
+  assert.deepEqual(back.map((r) => r.map((b) => b.callback_data)), [
+    ['exam:rate:1:3', 'exam:rate:2:3'], ['exam:rate:3:3', 'exam:rate:4:3'], ['ui:more:25:3']]);
+});
+
+test('3f: «Подробнее» stays visible outside a grading keyboard', () => {
+  const U = require('./ui_compact');
+  const [c] = U.compactList([{ text: 't', buttons: [
+    [{ label: 'Дальше ▶', id: 'exam:next:2' }], [{ label: 'Подробнее', id: 'exam:more:2' }],
+    [{ label: '⚠️ Ошибка в вопросе', id: 'exam:flag:2' }]] }]);
+  assert.deepEqual(c.buttons.map((r) => r.map((b) => b.id)), [['exam:next:2'], ['exam:more:2'], ['ui:more:1:2']]);
 });

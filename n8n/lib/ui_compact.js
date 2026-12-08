@@ -9,7 +9,9 @@
  * the hidden buttons (+ question index), the expanded keyboard is rebuilt from the message's own
  * current markup plus that mask, so every real callback id stays unchanged.
  *   ui:more:<mask>[:<idx>]   expand      ui:less:<mask>[:<idx>]   collapse
- * mask bits: 1 = flag, 2 = mode choose, 4 = mode own.
+ * mask bits: 1 = flag, 2 = mode choose, 4 = mode own, 8 = «Проверь мой ответ», 16 = «Подробнее».
+ * Bits 8/16 (step 3f) are secondary only under a grading keyboard (a message with exam:rate:* buttons),
+ * so «Подробнее» stays visible under the A–D feedback and elsewhere.
  */
 
 const MORE_LABEL = '⋯ Действия';
@@ -17,6 +19,8 @@ const LESS_LABEL = '↑ Свернуть';
 const MENU_LABEL = '☰ Меню';
 const MENU_TEXT = 'Что открыть?';
 const SECONDARY = [
+  { bit: 8, rateOnly: true, re: /^exam:check(?::(\d{1,4}))?$/, label: 'Проверь мой ответ', id: (i) => `exam:check${i === '' ? '' : ':' + i}` },
+  { bit: 16, rateOnly: true, re: /^exam:more(?::(\d{1,4}))?$/, label: 'Подробнее', id: (i) => `exam:more${i === '' ? '' : ':' + i}` },
   { bit: 1, re: /^exam:flag(?::(\d{1,4}))?$/, label: '⚠️ Ошибка в вопросе', id: (i) => `exam:flag${i === '' ? '' : ':' + i}` },
   { bit: 2, re: /^exam:mode:choose$/, label: 'Выбрать ответ', id: () => 'exam:mode:choose' },
   { bit: 4, re: /^exam:mode:own$/, label: 'Ответить своими словами', id: () => 'exam:mode:own' },
@@ -25,11 +29,13 @@ const TOGGLE_RE = /^ui:(more|less):(\d{1,2})(?::(\d{1,4}))?$/;
 
 function utf8Bytes(s) { return Buffer.byteLength(String(s), 'utf8'); }
 
-function secondaryBit(id) {
+function secondaryBit(id, underRating) {
   const s = String(id || '');
-  for (const x of SECONDARY) if (x.re.test(s)) return x.bit;
+  for (const x of SECONDARY) if ((!x.rateOnly || underRating) && x.re.test(s)) return x.bit;
   return 0;
 }
+
+const RATE_RE = /^exam:rate:[1-4](?::\d{1,4})?$/;
 
 function idxOf(id) {
   const m = /:(\d{1,4})$/.exec(String(id || ''));
@@ -45,7 +51,7 @@ function parseToggle(data) {
   const m = TOGGLE_RE.exec(String(data || ''));
   if (!m) return null;
   const mask = Number(m[2]);
-  if (!(mask >= 1 && mask <= 7)) return null;
+  if (!(mask >= 1 && mask <= 31)) return null;
   return { op: m[1], mask, idx: m[3] == null ? '' : m[3] };
 }
 
@@ -57,6 +63,7 @@ function parseToggle(data) {
 function compactList(list, shapeOk) {
   return (Array.isArray(list) ? list : []).map((m) => {
     if (!m || !Array.isArray(m.buttons) || !m.buttons.length) return m;
+    const underRating = m.buttons.some((r) => Array.isArray(r) && r.some((b) => b && RATE_RE.test(String(b.id || ''))));
     let mask = 0;
     let idx = '';
     const kept = [];
@@ -64,7 +71,7 @@ function compactList(list, shapeOk) {
       if (!Array.isArray(row)) continue;
       const keep = [];
       for (const b of row) {
-        const bit = b && b.id ? secondaryBit(b.id) : 0;
+        const bit = b && b.id ? secondaryBit(b.id, underRating) : 0;
         if (bit) { mask |= bit; if (!idx) idx = idxOf(b.id); } else keep.push(b);
       }
       if (keep.length) kept.push(keep);
@@ -88,7 +95,8 @@ function rowsOf(markup) {
 function toggledRows(markup, tap) {
   if (!tap) return null;
   const base = rowsOf(markup)
-    .map((r) => r.filter((b) => !secondaryBit(b.callback_data) && !TOGGLE_RE.test(b.callback_data)))
+    .map((r) => r.filter((b) => !secondaryBit(b.callback_data) && !(secondaryBit(b.callback_data, true) & tap.mask)
+      && !TOGGLE_RE.test(b.callback_data)))
     .filter((r) => r.length);
   if (tap.op === 'less') {
     const id = toggleId('more', tap.mask, tap.idx);
@@ -162,6 +170,6 @@ const MENU_ROWS = [
   [{ text: 'Стоп', callback_data: 'menu:stop' }, { text: 'Справка', callback_data: 'menu:help' }],
 ];
 
-const api = { MORE_LABEL, LESS_LABEL, MENU_LABEL, MENU_TEXT, MENU_ROWS, TOGGLE_RE, secondaryBit, toggleId,
+const api = { MORE_LABEL, LESS_LABEL, MENU_LABEL, MENU_TEXT, MENU_ROWS, TOGGLE_RE, RATE_RE, secondaryBit, toggleId, rowsOf,
   parseToggle, compactList, toggledRows, entitiesToHtml, planToggle, escapeHtml };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
