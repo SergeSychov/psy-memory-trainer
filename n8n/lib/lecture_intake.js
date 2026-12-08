@@ -551,7 +551,9 @@ function onEnsureCourse(session, res, to) {
       step: 'new_course_title',
       data: { ...data, pending: null, course_id: null, created_new_course: false },
     };
-    return result(next, [mk(to, errorText('bad_course'), { buttons: [cancelRow()], expect: 'text' })], []);
+    // course title unique: friendly, gender-neutral wording; the title step stays open for another name
+    const dupText = 'Курс с таким названием уже есть — выберите его в списке или придумайте другое название.';
+    return result(next, [mk(to, res && res.error === 'duplicate_course' ? dupText : errorText('bad_course'), { buttons: [cancelRow()], expect: 'text' })], []);
   }
   const courses = Array.isArray(data.courses) ? data.courses.slice() : [];
   if (!courses.some((c) => c && c.id === res.course_id)) {

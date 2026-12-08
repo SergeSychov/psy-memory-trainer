@@ -562,7 +562,10 @@ return withEffect(st, {
   type: 'ensure_course',
   ok,
   course_id: ok ? j.course_id : null,
-  error: ok ? null : String(j.reason || 'bad_course'),
+  // course title unique: a race that hits the unique index arrives as a Postgres error item
+  error: ok ? null : (String(j.reason || '') === 'duplicate_course'
+    || /courses_workspace_title_norm_uidx/.test(typeof j.error === 'string' ? j.error : JSON.stringify(j.error || ''))
+    ? 'duplicate_course' : String(j.reason || 'bad_course')),
 });
 """.strip()
 
@@ -794,17 +797,29 @@ LIMIT 1""",
 cleaned AS (
   SELECT NULLIF(left(btrim(COALESCE($2::text, '')), 200), '') AS title
 ),
+dup AS (
+  -- course title unique: same workspace, same title ignoring case and repeated spaces
+  SELECT c.id
+  FROM psy.courses c, ws, cleaned
+  WHERE c.workspace_id = ws.workspace_id
+    AND lower(regexp_replace(btrim(c.title), '\\s+', ' ', 'g'))
+        = lower(regexp_replace(btrim(cleaned.title), '\\s+', ' ', 'g'))
+  LIMIT 1
+),
 ins AS (
   INSERT INTO psy.courses (user_id, workspace_id, title)
   SELECT $1::uuid, ws.workspace_id, cleaned.title
   FROM ws
   CROSS JOIN cleaned
   WHERE cleaned.title IS NOT NULL AND char_length(cleaned.title) >= 2
+    AND NOT EXISTS (SELECT 1 FROM dup)
   RETURNING id
 )
 SELECT
   EXISTS (SELECT 1 FROM ins) AS ok,
-  CASE WHEN EXISTS (SELECT 1 FROM ins) THEN NULL ELSE 'bad_course' END AS reason,
+  CASE WHEN EXISTS (SELECT 1 FROM ins) THEN NULL
+       WHEN EXISTS (SELECT 1 FROM dup) THEN 'duplicate_course'
+       ELSE 'bad_course' END AS reason,
   (SELECT id FROM ins LIMIT 1) AS course_id""",
             xh,
             rows[7],

@@ -1279,3 +1279,16 @@ test('quota display never goes negative', () => {
   assert.match(card, /Осталось лекций в квоте: 0/);
   assert.doesNotMatch(card, /-:|-3/);
 });
+
+test('course title unique: duplicate_course -> friendly neutral text, title step stays open', () => {
+  let r = run(null, cmd('new'));
+  r = run(r.session, btn(BTN.NEW_COURSE));
+  r = run(r.session, text('Физика'));
+  r = onEffectResult(r.session, { type: 'ensure_course', ok: false, course_id: null, error: 'duplicate_course' }, ctx());
+  assert.equal(r.session.step, 'new_course_title');
+  assert.equal(r.session.data.pending, null);
+  assert.equal(r.outgoing[0].text, 'Курс с таким названием уже есть — выберите его в списке или придумайте другое название.');
+  const other = onEffectResult({ ...r.session, data: { ...r.session.data, pending: 'ensure_course' } }, { type: 'ensure_course', ok: false, course_id: null, error: 'bad_course' }, ctx());
+  assert.equal(other.outgoing.length, 1);
+  assert.doesNotMatch(other.outgoing[0].text, /уже есть/);
+});
