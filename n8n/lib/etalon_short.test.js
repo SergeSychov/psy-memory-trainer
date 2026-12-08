@@ -46,3 +46,9 @@ test('validateShort: rejects invented words, numbers, too long, too few lines', 
 test('costFromUsage', () => {
   assert.equal(S.costFromUsage({ prompt_tokens: 1e6, completion_tokens: 0 }), 0.05);
 });
+
+test('prompt v2: exactly 4 points, merge ideas; v1 kept for history', () => {
+  assert.equal(S.PROMPT_VERSION, 'etalon_short_v2');
+  assert.match(S.SYSTEM, /РОВНО 4 пункта/);
+  assert.match(S.SYSTEM_V1, /3–5 пунктов/);
+});

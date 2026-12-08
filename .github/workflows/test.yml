@@ -21,6 +21,7 @@ jobs:
           n8n/lib/ui_compact.test.js
           n8n/lib/etalon_short.test.js
           n8n/lib/psy_16_workflow.test.js
+          n8n/lib/patch_followups.test.js
           n8n/lib/migration_0015.test.js
           n8n/lib/patch_psy_08_compact.test.js
           n8n/lib/patch_psy_08_detail_always_output.test.js

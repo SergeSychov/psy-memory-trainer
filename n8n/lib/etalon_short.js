@@ -9,9 +9,9 @@
  * Не прошло проверку → etalon_short остаётся NULL и бот показывает полный эталон.
  */
 
-const PROMPT_VERSION = 'etalon_short_v1';
-
-const SYSTEM = [
+const PROMPT_VERSION = 'etalon_short_v2';
+// v1 (first pass, 114 of 150 passed): too many points for long answers. v2: exactly 4 points, merge related ideas.
+const SYSTEM_V1 = [
   'Ты помогаешь запоминать ответы к экзамену. Сожми эталонный ответ до сути для карточки повторения.',
   'Правила:',
   '— Только факты и термины из эталона. Ничего не добавляй, не объясняй от себя, не меняй смысл и терминологию.',
@@ -21,6 +21,19 @@ const SYSTEM = [
   '— Ключевые термины пиши так же, как в эталоне.',
   '— Нейтрально: без обращений к читателю и без гендерных форм.',
   'Выведи только пункты.',
+].join('\n');
+
+const SYSTEM = [
+  'Ты помогаешь запоминать ответы к экзамену. Сожми эталонный ответ до сути для карточки повторения.',
+  'Правила:',
+  '— Только факты и термины из эталона. Ничего не добавляй, не объясняй от себя, не меняй смысл и терминологию.',
+  '— РОВНО 4 пункта (не больше), каждый с новой строки и начинается с «• ».',
+  '— Если фактов много, объедини близкие мысли в один пункт и оставь 4 самых важных. Не перечисляй всё подряд.',
+  '— Каждый пункт до 130 символов. Всего до 550 символов.',
+  '— Без вступления, заголовков, выводов и разметки markdown.',
+  '— Ключевые термины пиши так же, как в эталоне. Новых чисел не вводи.',
+  '— Нейтрально: без обращений к читателю и без гендерных форм.',
+  'Выведи только 4 пункта.',
 ].join('\n');
 
 const LIMITS = Object.freeze({
@@ -139,6 +152,6 @@ function validateShort(content, item) {
   return { ok: true, short, reason: null, stats };
 }
 
-const api = { PROMPT_VERSION, SYSTEM, LIMITS, bulletsOf, buildUser, buildRequest, estimateCostUsd, costFromUsage,
+const api = { PROMPT_VERSION, SYSTEM, SYSTEM_V1, LIMITS, bulletsOf, buildUser, buildRequest, estimateCostUsd, costFromUsage,
   normalizeShort, validateShort, stems };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

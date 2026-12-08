@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """psy_16_etalon_short: one batch pass that fills psy.exam_items.etalon_short («суть», step 3f).
 
-Webhook (POST, secret path set at import time, never in git) or manual trigger →
+Hourly schedule (new rows only), webhook (POST, secret path set at import time, never in git; {"retry": true} re-tries earlier rejects with the v2 prompt) or manual trigger →
 Init (constants, cap) → DB — Load Items (unique etalons without a short version) → Run — Plan
 (requests + pessimistic cost estimate; over the cap or dry_run → stop, nothing is spent) →
 HTTP — Qwen Short (credential «Qwen DashScope», workspace URL from Init / env, never in git) →
@@ -33,7 +33,7 @@ try {
   const envQwen = String($env.QWEN_COMPAT_BASE || '').trim().replace(/\/+$/, '');
   if (envQwen) qwenBase = envQwen;
 } catch (_e) {}
-const limit = Math.max(1, Math.min(1000, Number(body.limit) || 1000));
+const limit = Math.max(1, Math.min(200, Number(body.limit) || 100));
 return [{ json: {
   constants: {
     workflow_version: '__WF_VER__',
@@ -43,9 +43,11 @@ return [{ json: {
     prices_usd_per_1m: { miss: 0.05, out: 0.40 },
     chars_per_token: 2,
     max_tokens: 400,
-    cap_usd: 1.0,
+    // per run (schedule: hourly, only new rows; retry: one manual pass over earlier rejects)
+    cap_usd: 0.05,
   },
   dry_run: body.dry_run === true || body.dry_run === 'true',
+  retry: body.retry === true || body.retry === 'true',
   limit,
 } }];
 """.replace("__WF_VER__", WF_VER).replace("__WF_NAME__", NAME)
@@ -60,8 +62,13 @@ SELECT
   (array_agg(i.bullets ORDER BY i.id))[1] AS bullets,
   count(*)::int AS copies
 FROM psy.exam_items i
+JOIN psy.exam_sets s ON s.id = i.exam_set_id AND s.status = 'ready'
 WHERE i.etalon IS NOT NULL AND length(btrim(i.etalon)) > 0 AND i.etalon_short IS NULL
-  AND i.etalon_short_prompt_version IS NULL  -- rejected by validation once: not paid for again
+  AND COALESCE(i.review_status, 'legacy') <> 'pending'  -- the etalon may still be rewritten by the review
+  AND (
+    i.etalon_short_prompt_version IS NULL  -- new rows (rejected ones are not paid for again ...)
+    OR ($2::boolean AND i.etalon_short_prompt_version LIKE 'etalon_short_v1:rejected:%')  -- ... except one manual retry with the v2 prompt
+  )
 GROUP BY md5(i.etalon)
 ORDER BY 2
 LIMIT $1::int
@@ -172,10 +179,13 @@ def build() -> dict:
          "position": [0, 200], "webhookId": nid(),
          "parameters": {"httpMethod": "POST", "path": "__PSY16_WEBHOOK_PATH__", "responseMode": "onReceived",
                         "options": {}}},
+        {"id": nid(), "name": "In — Schedule", "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2,
+         "position": [0, 0],
+         "parameters": {"rule": {"interval": [{"field": "hours", "hoursInterval": 1, "triggerAtMinute": 17}]}}},
         {"id": nid(), "name": "In — Manual", "type": "n8n-nodes-base.manualTrigger", "typeVersion": 1,
          "position": [0, 400], "parameters": {}},
         code("Run — Init", INIT_JS, 220, 300),
-        harden(pg("DB — Load Items", LOAD_SQL, 440, 300, "={{ [$json.limit] }}")),
+        harden(pg("DB — Load Items", LOAD_SQL, 440, 300, "={{ [$json.limit, $json.retry === true] }}")),
         code("Run — Plan", lib + "\n\n" + PLAN_JS, 660, 300),
         if_bool("IF — Go", "={{ $json.go === true }}", 880, 300),
         http("HTTP — Qwen Short", method="POST", url=QWEN_CHAT_URL, x=1100, y=200,
@@ -183,7 +193,7 @@ def build() -> dict:
              generic_auth="httpHeaderAuth", timeout_ms=120000, on_error="continueRegularOutput"),
         code("Run — Parse", lib + "\n\n" + PARSE_JS, 1320, 200),
         pg("DB — Save", SAVE_SQL, 1540, 200,
-           "={{ [$json.rows_json, $json.usage_json, '" + "etalon_short_v1" + "', '" + NAME + "', '" + WF_VER + "', $json.rejected_json] }}"),
+           "={{ [$json.rows_json, $json.usage_json, 'etalon_short_v2', '" + NAME + "', '" + WF_VER + "', $json.rejected_json] }}"),
         code("Run — Summary", SUMMARY_JS, 1760, 200),
         code("Run — Stop", STOP_JS, 1100, 420),
     ]
@@ -196,6 +206,7 @@ def build() -> dict:
             n["waitBetweenTries"] = 5000
     conns: dict = {}
     link(conns, "In — Webhook", "Run — Init")
+    link(conns, "In — Schedule", "Run — Init")
     link(conns, "In — Manual", "Run — Init")
     link(conns, "Run — Init", "DB — Load Items")
     link(conns, "DB — Load Items", "Run — Plan")
