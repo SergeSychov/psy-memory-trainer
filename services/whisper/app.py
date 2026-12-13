@@ -181,6 +181,8 @@ class SourceFetchRequest(BaseModel):
     url: str = Field(min_length=1, max_length=safe_http.MAX_URL_LEN)
     output_path: str = Field(min_length=1, max_length=4096)
     max_bytes: int = Field(ge=1, le=2**40)
+    # File inside a public Yandex folder. Absent for a link that already points at one file.
+    yandex_path: str | None = Field(default=None, max_length=1024)
 
 
 class TranscribeRequest(BaseModel):
@@ -717,6 +719,66 @@ def drive_list_media(folder_id: str, depth: int, token: str, settings: Settings)
     return {"folder_id": folder_id, "folders_scanned": folders, "files": files}
 
 
+# One past the card cap so the caller can say the folder is too big. Metadata only.
+FOLDER_LIST_CAP = 61
+
+
+def drive_list_folder(folder_id: str, token: str, settings: Settings) -> dict[str, object]:
+    """Public-or-shared Drive folder: media and documents, one level, same OAuth token as list-media."""
+    files: list[dict[str, object]] = []
+    queue: list[tuple[str, list[str], int]] = [(folder_id, [], 0)]
+    seen: set[str] = set()
+    truncated = False
+    while queue and len(files) <= FOLDER_LIST_CAP:
+        current, path, level = queue.pop(0)
+        if current in seen:
+            continue
+        seen.add(current)
+        page_token = None
+        while len(files) <= FOLDER_LIST_CAP:
+            params = {
+                "q": f"'{current}' in parents and trashed = false",
+                "fields": f"nextPageToken,files({DRIVE_FILE_FIELDS})",
+                "pageSize": "1000",
+                "orderBy": "createdTime",
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            url = f"{settings.drive_api_base}/files?{urllib.parse.urlencode(params)}"
+            payload = _drive_json(url, token, settings.drive_timeout_sec)
+            for item in payload.get("files") or []:
+                mime = item.get("mimeType")
+                name = str(item.get("name") or "")
+                if mime == DRIVE_FOLDER_MIME:
+                    if level < 1 and not name.startswith("_"):
+                        queue.append((item["id"], path + [name], level + 1))
+                    continue
+                if any(part.startswith("_") for part in path):
+                    continue
+                if len(files) >= FOLDER_LIST_CAP:
+                    truncated = True
+                    break
+                duration_ms = (item.get("videoMediaMetadata") or {}).get("durationMillis")
+                files.append(
+                    {
+                        "id": item.get("id"),
+                        "name": item.get("name"),
+                        "mime_type": mime,
+                        "size_bytes": int(item["size"]) if str(item.get("size") or "").isdigit() else None,
+                        "duration_ms": int(duration_ms) if str(duration_ms or "").isdigit() else None,
+                        "folder_path": path,
+                    }
+                )
+            if truncated:
+                break
+            page_token = payload.get("nextPageToken")
+            if not page_token:
+                break
+    return {"files": files, "truncated": truncated or len(files) > 60}
+
+
 def drive_fetch(file_id: str, dst: Path, token: str, settings: Settings) -> dict[str, object]:
     meta = drive_metadata(file_id, token, settings)
     if meta.get("trashed"):
@@ -1236,6 +1298,34 @@ def delete_file_route(body: DeleteRequest) -> dict[str, object]:
 
 # Эндпоинты Drive защищены токеном Google в Authorization (его подставляет
 # credential n8n). WHISPER_TOKEN здесь не проверяется: заголовок Authorization занят.
+class SourceFolderRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=safe_http.MAX_URL_LEN)
+
+
+@app.post("/source/list-folder", dependencies=[Depends(require_token_strict)])
+def source_list_folder_route(body: SourceFolderRequest) -> dict[str, object]:
+    """Список публичной папки Яндекс Диска. Без ключа API, без скачивания файлов."""
+    settings = load_settings()
+    try:
+        return sources.list_yandex_public_folder(body.url, source_config(settings), source_policy())
+    except safe_http.SourceError as exc:
+        raise HTTPException(exc.status, exc.code) from None
+
+
+@app.post("/drive/list-folder")
+def drive_list_folder_route(body: DriveListRequest, token: str = Depends(google_token)) -> dict[str, object]:
+    """Список папки Диска. Токен — credential n8n «Google Drive account», как у /drive/list-media."""
+    settings = load_settings()
+    try:
+        result = drive_list_folder(body.folder_id, token, settings)
+    except HTTPException as exc:
+        if exc.status_code in (403, 404):
+            raise HTTPException(403, "not_public") from None
+        raise
+    log.info("drive folder files=%s truncated=%s", len(result["files"]), result["truncated"])
+    return result
+
+
 @app.post("/drive/list-media")
 def drive_list_route(body: DriveListRequest, token: str = Depends(google_token)) -> dict[str, object]:
     settings = load_settings()
@@ -1401,6 +1491,7 @@ def source_fetch_route(body: SourceFetchRequest) -> dict[str, object]:
             source_policy(),
             disk_free_mb=disk_free_mb,
             touch=touch_activity,
+            item_path=body.yandex_path,
         )
     except safe_http.SourceError as exc:
         raise HTTPException(exc.status, exc.code) from None

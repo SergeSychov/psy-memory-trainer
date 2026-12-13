@@ -129,13 +129,13 @@ JSON-экспорт и `.id` файлы. Деплой: `python3 n8n/scripts/pull
 | | |
 |---|---|
 | Триггер | `In — Execute` (только Execute Workflow; вызывает адаптер канала, `waitForSubWorkflow: true`) — **не активировать** |
-| Credentials | `psy Supabase (psy_n8n)`, `psy Whisper token` |
+| Credentials | `psy Supabase (psy_n8n)`, `psy Whisper token`, для списка папки Google Диска ещё `Google Drive account` (как у psy_01, нового ключа нет) |
 | Вход | `IncomingEvent` или `{ incoming_event: {...} }`; допы адаптера (не входят в IncomingEvent): `inbox_path` (файл уже в `inbox/`), `file_text` (текст `.txt/.md`) |
 | Выход | один item `{ outgoing: OutgoingMessage[] }` |
-| Логика | `source_links.js` + `channel_core.js` + `lecture_intake.js` встраиваются при сборке (без `require`/`exports`); `step()` и `onEffectResult()` |
-| Читает | `psy.resolve_identity`, `psy.intake_sessions`, `psy.courses` (workspace), `workspace_quota_remaining`, `psy.lecture_requests` (active), `queue_position` |
-| Пишет | `psy.intake_sessions` (upsert/DELETE), через SQL-функции: `create_lecture_request`, `confirm_lecture_request`, `cancel_lecture_request` |
-| Эффекты | `Run — Switch Effect` по `effects[0].type`: `probe_source` (HTTP `/source/probe`) · `upload_inbox` (приём `inbox_path`/текста от адаптера, сам файл качает и заливает psy_08) · `create_request` · `confirm_request` · `cancel_request` · `show_status`. **2 раунда** (линейно, без циклов): `Run — Switch Effect` → `Run — Apply Effect Result` → `IF — More Effects` → `Run — Switch Effect 2` → … Остаток после 2-го раунда отбрасывается |
+| Логика | `source_links.js` + `channel_core.js` + `folder_upload.js` + `lecture_intake.js` встраиваются при сборке (без `require`/`exports`); `step()` и `onEffectResult()` |
+| Читает | `psy.resolve_identity`, `psy.intake_sessions`, `psy.courses` (квота workspace курса), `users.folder_upload`, даты и origin лекций курса, `workspace_quota_remaining`, `psy.lecture_requests` (active), `queue_position` |
+| Пишет | `psy.intake_sessions` (upsert/DELETE), через SQL-функции: `create_lecture_request`, `confirm_lecture_request`, `cancel_lecture_request`, `enqueue_folder_lectures` |
+| Эффекты | `Run — Switch Effect` по `effects[0].type`: `probe_source` · `upload_inbox` · `extract_text` · `create_request` · `confirm_request` · `cancel_request` · `show_status` · `ensure_course` · `list_yandex_folder` (`POST /source/list-folder`, без ключа API) · `list_drive_folder` (`POST /drive/list-folder`, credential `Google Drive account`) · `enqueue_folder` (`psy.enqueue_folder_lectures`). **3 раунда**, линейно. Папка только при `users.folder_upload`. До «Загрузить» файлы не скачиваются |
 | Ошибки | HTTP/SQL: `onError: continueRegularOutput`, человеческий текст из lib; ошибка редьюсера/контекста → «внутренняя ошибка» и сессия не трогается |
 | Версия | `psy_09_lecture_core_v1`; константы в `Run — Init Constants` (`monthly_budget_usd=5`, `stop_ratio=0.8`, `daily_cap=10`) |
 | Экспорт | `python3 n8n/scripts/build_psy_09_lecture_core.py --local` (без API). Без флага скрипт ничего не делает; `--deploy` — только после «ок» владельца |

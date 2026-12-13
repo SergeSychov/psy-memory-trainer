@@ -24,6 +24,7 @@ from pathlib import Path
 
 from _env import WORKFLOWS, api_request
 from build_psy_01_03 import (
+    GDRIVE,
     PG,
     WHISPER,
     WHISPER_BASE,
@@ -44,7 +45,7 @@ WF_NAME = "psy_09_lecture_core"
 WF_VER = "psy_09_lecture_core_v1"
 SLUG = "psy_09_lecture_core"
 
-LIB_FILES = ("source_links.js", "channel_core.js", "lecture_intake.js")
+LIB_FILES = ("source_links.js", "channel_core.js", "folder_upload.js", "lecture_intake.js")
 
 
 def load_libs_js() -> str:
@@ -99,6 +100,9 @@ EFFECT_CASES = [
     "cancel_request",
     "show_status",
     "ensure_course",
+    "list_yandex_folder",
+    "list_drive_folder",
+    "enqueue_folder",
 ]
 
 
@@ -185,7 +189,11 @@ LOAD_CONTEXT_SQL = """SELECT
   ) AS session,
   COALESCE(
     (
-      SELECT jsonb_agg(jsonb_build_object('id', c.id, 'title', c.title) ORDER BY c.title, c.id)
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', c.id,
+        'title', c.title,
+        'quota_remaining', psy.workspace_quota_remaining(c.workspace_id)
+      ) ORDER BY c.title, c.id)
       FROM psy.courses c
       WHERE c.workspace_id = $2::uuid
          OR EXISTS (  -- editor role (migration 0018): courses where the user may add lectures
@@ -195,18 +203,37 @@ LOAD_CONTEXT_SQL = """SELECT
     ),
     '[]'::jsonb
   ) AS courses,
-  CASE
-    -- editor role: an editor may add to a course whose workspace has no limit; the start check must not
-    -- block on the personal quota then (the request itself is charged to the course workspace).
-    WHEN EXISTS (
-      SELECT 1 FROM psy.course_members m
-      JOIN psy.courses c ON c.id = m.course_id
-      WHERE m.user_id = $1::uuid AND m.role IN ('editor', 'owner')
-        AND c.workspace_id <> $2::uuid
-        AND psy.workspace_quota_remaining(c.workspace_id) IS NULL
-    ) THEN NULL
-    ELSE psy.workspace_quota_remaining($2::uuid)
-  END AS quota_remaining,
+  -- personal workspace quota. «Новый курс» is charged here. An editor course uses that course's
+  -- quota_remaining above. Do not collapse the dialog to NULL just because some other course is unlimited.
+  psy.workspace_quota_remaining($2::uuid) AS quota_remaining,
+  psy.workspace_quota_remaining($2::uuid) AS personal_quota_remaining,
+  COALESCE((SELECT u.folder_upload FROM psy.users u WHERE u.id = $1::uuid), false) AS folder_upload,
+  COALESCE(
+    (
+      SELECT jsonb_agg(jsonb_build_object(
+        'course_id', l.course_id,
+        'title', left(COALESCE(l.title, ''), 80),
+        'lecture_date', l.source_meta ->> 'lecture_date',
+        'drive_folder', l.source_meta #>> '{drive,folder_path,0}',
+        'origin_url', l.source_meta #>> '{ref,origin,folder_url}',
+        'origin_path', l.source_meta #>> '{ref,origin,folder_path}',
+        'external_file_id', l.external_file_id,
+        'file_names', COALESCE((
+          SELECT jsonb_agg(f ->> 'name')
+          FROM jsonb_array_elements(COALESCE(l.source_meta -> 'files', '[]'::jsonb)) AS f
+          WHERE jsonb_typeof(f) = 'object' AND COALESCE(f ->> 'name', '') <> ''
+        ), '[]'::jsonb)
+      ))
+      FROM psy.lectures l
+      JOIN psy.courses c ON c.id = l.course_id
+      WHERE c.workspace_id = $2::uuid
+         OR EXISTS (
+           SELECT 1 FROM psy.course_members m
+           WHERE m.course_id = c.id AND m.user_id = $1::uuid AND m.role IN ('editor', 'owner')
+         )
+    ),
+    '[]'::jsonb
+  ) AS known_lectures,
   (
     SELECT jsonb_build_object(
       'request_id', lr.id,
@@ -280,10 +307,23 @@ if (!base.user_id || ident.error !== undefined) return failure('identity_failed'
 if (c.error !== undefined || !('courses' in c)) return failure('context_failed', to);
 
 const session = parseJ(c.session);
+const courseRows = parseJ(c.courses) || [];
+const courses = courseRows.map((row) => {
+  const o = { id: row && row.id, title: row && row.title };
+  if (row && Object.prototype.hasOwnProperty.call(row, 'quota_remaining')) {
+    o.quota_remaining = row.quota_remaining == null ? null : Number(row.quota_remaining);
+  }
+  return o;
+});
 const ctx = {
   now: c.now ? String(c.now) : new Date().toISOString(),
-  courses: parseJ(c.courses) || [],
+  courses,
   quota_remaining: c.quota_remaining == null ? null : Number(c.quota_remaining),
+  personal_quota_remaining: Object.prototype.hasOwnProperty.call(c, 'personal_quota_remaining')
+    ? (c.personal_quota_remaining == null ? null : Number(c.personal_quota_remaining))
+    : undefined,
+  folder_upload: c.folder_upload === true || c.folder_upload === 't' || c.folder_upload === 'true',
+  known_lectures: parseJ(c.known_lectures) || [],
   active_request: parseJ(c.active_request) || null,
   to,
 };
@@ -584,6 +624,39 @@ return withEffect(st, {
 });
 """.strip()
 
+MAP_LIST_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
+const j = items[0].json || {};
+const eff = (st.effects || [])[0] || {};
+const kind = eff.type === 'list_drive_folder' ? 'list_drive_folder' : 'list_yandex_folder';
+const listingOk = j && (j.type === 'dir' || Array.isArray(j.files) || (j._embedded && Array.isArray(j._embedded.items)));
+if (j.error !== undefined || !listingOk) {
+  const hay = JSON.stringify(j.error !== undefined ? j.error : j).toLowerCase();
+  let error = 'download_failed';
+  if (hay.includes('token rejected') || hay.includes('401')) error = 'internal';
+  else if (
+    hay.includes('not_public') || hay.includes('403') || hay.includes('404')
+    || hay.includes('disknotfound') || hay.includes('access denied')
+  ) error = 'not_public';
+  return withEffect(st, { type: kind, ok: false, error });
+}
+return withEffect(st, { type: kind, ok: true, listing: j });
+""".strip()
+
+MAP_ENQUEUE_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
+const j = items[0].json || {};
+const ok = (j.ok === true || j.ok === 'true') && j.error === undefined;
+return withEffect(st, {
+  type: 'enqueue_folder',
+  ok,
+  created: Number(j.created) || 0,
+  reason: ok ? null : String(j.reason || 'internal'),
+});
+""".strip()
+
 SKIP_JS = r"""
 __LOAD__
 const st = loadRoundState('__SW__') || {};
@@ -694,8 +767,8 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
     """One effect round. Returns (switch_name, apply_name)."""
     sfx = "" if rnd == 1 else f" {rnd}"
     sw_name = f"Run — Switch Effect{sfx}"
-    # 9 rows: probe, upload, extract, create, confirm, cancel, status, ensure_course, skip
-    rows = [y0 + i * 150 for i in range(9)]
+    # probe, upload, extract, create, confirm, cancel, status, ensure, list yandex, list drive, enqueue, skip
+    rows = [y0 + i * 150 for i in range(12)]
     xh, xm, xa = x0 + 260, x0 + 520, x0 + 800
 
     sw = switch_effect(sw_name, x0, y0 + 360)
@@ -843,7 +916,56 @@ SELECT
     )
     n_after_ensure = code(f"Run — After Ensure Course{sfx}", _effect_js(MAP_ENSURE_JS, sw_name), xm, rows[7])
 
-    n_skip = code(f"Run — Skip Effect{sfx}", _effect_js(SKIP_JS, sw_name), xm, rows[8])
+    n_list_yandex = harden(
+        http(
+            f"HTTP — List Yandex Folder{sfx}",
+            method="POST",
+            url="={{ ($json.constants && $json.constants.whisper_base) || '" + WHISPER_BASE + "' }}/source/list-folder",
+            x=xh,
+            y=rows[8],
+            body="={{ JSON.stringify({ url: $json.effects[0].url }) }}",
+            auth="genericCredentialType",
+            generic_auth="httpBearerAuth",
+            creds=WHISPER,
+            timeout_ms=60000,
+        )
+    )
+    n_after_yandex = code(f"Run — After Yandex Folder{sfx}", _effect_js(MAP_LIST_JS, sw_name), xm, rows[8])
+    n_list_drive = harden(
+        http(
+            f"HTTP — List Drive Folder{sfx}",
+            method="POST",
+            url="={{ ($json.constants && $json.constants.whisper_base) || '" + WHISPER_BASE + "' }}/drive/list-folder",
+            x=xh,
+            y=rows[9],
+            body="={{ JSON.stringify({ folder_id: $json.effects[0].folder_id, depth: 1 }) }}",
+            auth="predefinedCredentialType",
+            node_cred_type="googleDriveOAuth2Api",
+            creds=GDRIVE,
+            timeout_ms=120000,
+        )
+    )
+    n_after_drive = code(f"Run — After Drive Folder{sfx}", _effect_js(MAP_LIST_JS, sw_name), xm, rows[9])
+    n_enqueue = harden(
+        pg(
+            f"DB — Enqueue Folder{sfx}",
+            "SELECT * FROM psy.enqueue_folder_lectures($1::uuid, $2::text, $3::uuid, $4::jsonb, $5::numeric, $6::numeric, $7::int)",
+            xh,
+            rows[10],
+            """={{ [
+  $json.user_id,
+  $json.ctx.to.channel,
+  $json.effects[0].course_id || null,
+  JSON.stringify($json.effects[0].plan || {}),
+  $json.constants.monthly_budget_usd,
+  $json.constants.stop_ratio,
+  $json.constants.daily_cap
+] }}""",
+        )
+    )
+    n_after_enqueue = code(f"Run — After Enqueue Folder{sfx}", _effect_js(MAP_ENQUEUE_JS, sw_name), xm, rows[10])
+
+    n_skip = code(f"Run — Skip Effect{sfx}", _effect_js(SKIP_JS, sw_name), xm, rows[11])
     n_apply = code(
         f"Run — Apply Effect Result{sfx}",
         APPLY_JS.replace("__LIBS__", libs).replace("__LOAD__", LOAD_STATE_JS).replace("__SW__", sw_name),
@@ -868,6 +990,12 @@ SELECT
             n_after_status,
             n_ensure,
             n_after_ensure,
+            n_list_yandex,
+            n_after_yandex,
+            n_list_drive,
+            n_after_drive,
+            n_enqueue,
+            n_after_enqueue,
             n_skip,
             n_apply,
         ]
@@ -882,7 +1010,10 @@ SELECT
     link(conn, sw_name, n_cancel["name"], 5)
     link(conn, sw_name, n_status["name"], 6)
     link(conn, sw_name, n_ensure["name"], 7)
-    link(conn, sw_name, n_skip["name"], 8)  # fallback
+    link(conn, sw_name, n_list_yandex["name"], 8)
+    link(conn, sw_name, n_list_drive["name"], 9)
+    link(conn, sw_name, n_enqueue["name"], 10)
+    link(conn, sw_name, n_skip["name"], 11)  # fallback
     link(conn, n_probe["name"], n_after_probe["name"])
     link(conn, n_extract["name"], n_after_extract["name"])
     link(conn, n_create["name"], n_after_create["name"])
@@ -890,6 +1021,9 @@ SELECT
     link(conn, n_cancel["name"], n_after_cancel["name"])
     link(conn, n_status["name"], n_after_status["name"])
     link(conn, n_ensure["name"], n_after_ensure["name"])
+    link(conn, n_list_yandex["name"], n_after_yandex["name"])
+    link(conn, n_list_drive["name"], n_after_drive["name"])
+    link(conn, n_enqueue["name"], n_after_enqueue["name"])
     for n in (
         n_after_probe,
         n_after_upload,
@@ -899,6 +1033,9 @@ SELECT
         n_after_cancel,
         n_after_status,
         n_after_ensure,
+        n_after_yandex,
+        n_after_drive,
+        n_after_enqueue,
         n_skip,
     ):
         link(conn, n["name"], n_apply["name"])

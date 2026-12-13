@@ -163,10 +163,66 @@ def make_handler(state):
                 return self._send(404, b"nf", "text/plain")
             if path == "/v1/disk/public/resources":
                 key = qs.get("public_key", [""])[0]
+                item_path = qs.get("path", [""])[0]
+                if item_path.endswith(".mp3"):
+                    return self._send(
+                        200,
+                        {"type": "file", "name": "inside.mp3", "size": len(BLOB), "mime_type": "audio/mpeg", "media_type": "audio"},
+                        "application/json",
+                    )
+                if item_path:
+                    return self._send(
+                        200,
+                        {
+                            "type": "dir",
+                            "name": "2026-01-02 demo",
+                            "_embedded": {
+                                "items": [
+                                    {
+                                        "type": "file",
+                                        "name": "talk.mp3",
+                                        "path": "/2026-01-02 demo/talk.mp3",
+                                        "size": 20,
+                                        "mime_type": "audio/mpeg",
+                                        "media_type": "audio",
+                                    }
+                                ],
+                                "total": 1,
+                            },
+                        },
+                        "application/json",
+                    )
                 if "/i/okfile" in key:
                     return self._send(
                         200,
                         {"type": "file", "name": "yadisk.m4a", "size": len(BLOB), "mime_type": "audio/mp4", "media_type": "audio"},
+                        "application/json",
+                    )
+                if "/d/FakeKey1" in key:
+                    return self._send(
+                        200,
+                        {
+                            "type": "dir",
+                            "name": "root",
+                            "_embedded": {
+                                "items": [
+                                    {
+                                        "type": "dir",
+                                        "name": "2026-01-02 demo",
+                                        "path": "/2026-01-02 demo",
+                                    },
+                                    {
+                                        "type": "file",
+                                        "name": "loose.mp3",
+                                        "path": "/loose.mp3",
+                                        "size": 12,
+                                        "mime_type": "audio/mpeg",
+                                        "media_type": "audio",
+                                    },
+                                ],
+                                "total": 2,
+                            },
+                        },
                         "application/json",
                     )
                 if "/d/folder1" in key:
@@ -990,6 +1046,52 @@ def test_probe_semaphore_limits_concurrency(client, web, policy):
             app_module._probe_slots.release()
     ok = probe(client, "direct_url", direct(web, "/files/l.mp3"))
     assert ok.status_code == 200, ok.text
+
+
+def test_list_yandex_folder_uses_public_api_and_does_not_download(client, web, policy):
+    response = client.post(
+        "/source/list-folder",
+        json={"url": "https://disk.yandex.ru/d/FakeKey1"},
+        headers=AUTH,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    names = []
+    for item in body["_embedded"]["items"]:
+        if item["type"] == "file":
+            names.append(item["name"])
+        else:
+            names.extend(child["name"] for child in item["_embedded"]["items"])
+    assert "talk.mp3" in names
+    assert "loose.mp3" in names
+    assert body["truncated"] is False
+    assert not any("/files/yandex-download" in hit for hit in web["hits"])
+
+
+def test_list_yandex_folder_closed(client, web, policy):
+    response = client.post(
+        "/source/list-folder",
+        json={"url": "https://disk.yandex.ru/d/missing1"},
+        headers=AUTH,
+    )
+    assert response.status_code == 403
+    assert response.json()["error"] == "not_public"
+
+
+def test_fetch_yandex_path_reads_a_file_inside_the_folder(client, web, policy, data_dir):
+    response = client.post(
+        "/source/fetch",
+        json={
+            "kind": "yandex_public",
+            "url": "https://disk.yandex.ru/d/FakeKey1",
+            "yandex_path": "/2026-01-02 demo/talk.mp3",
+            "output_path": "inbox/inside.mp3",
+            "max_bytes": 10**7,
+        },
+        headers=AUTH,
+    )
+    assert response.status_code == 200, response.text
+    assert (data_dir / "inbox" / "inside.mp3").is_file()
 
 
 def test_protocol_whitelist_in_ffmpeg_helpers():

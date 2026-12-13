@@ -1,0 +1,588 @@
+'use strict';
+
+/**
+ * Folder link for «Добавить лекцию» (flag users.folder_upload).
+ * Pure: listing JSON in, plan out. No network, no DB, no n8n.
+ *
+ * Listing itself is done elsewhere, with what the product already has:
+ *   Yandex public folder — cloud-api public resources, no API key;
+ *   Google Drive folder — n8n credential «Google Drive account» (same as psy_01).
+ *
+ * Mapping: a direct subfolder named `YYYY-MM-DD …` is one lecture (that date).
+ * Loose files in the folder root are one more lecture («Файлы в корне»).
+ * The lecture model has no separate shelf for course extras (that exists only
+ * on exam sources). A lecture is queued only when it has an audio or video
+ * file: that file is transcribed by the existing pipeline. Documents in the
+ * same folder are stored on the lecture as text sources (source_meta.files
+ * and ref.origin). A folder that has only documents is shown on the card and
+ * is not queued — the batch must not download before «Загрузить», and there
+ * is no background text-extract job. Chapter split of a long book is not
+ * implemented (docs/upload_v1_big_books.md is design only); per-file limits stay.
+ *
+ * Origin matches the bulk loader: { folder_url, folder_path } under ref.origin.
+ */
+
+const { LIMITS, isGdriveId, normalizeLinkText, checkLimits } = require('./source_links');
+
+const FILE_CAP = 60;
+const ROOT_TITLE = 'Файлы в корне';
+const AUDIO_EXT = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wma'];
+const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3gp'];
+const FOLDER_TEXT_EXT = ['txt', 'md', 'markdown'];
+const PDF_MIME = 'application/pdf';
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const GDOC_MIME = 'application/vnd.google-apps.document';
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
+
+const FOLDER_CLOSED =
+  'Не получилось открыть папку: доступ по ссылке, похоже, закрыт. Откройте доступ всем, у кого есть ссылка, и пришлите её ещё раз. ' +
+  'Яндекс Диск: «Поделиться» и скопировать ссылку, не только по приглашению. ' +
+  'Google Диск: «Настроить доступ» → «Все, у кого есть ссылка».';
+
+function folderPlural(n, one, few, many) {
+  const a = Math.abs(Number(n) || 0) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return many;
+  if (b > 1 && b < 5) return few;
+  if (b === 1) return one;
+  return many;
+}
+
+function extOf(name) {
+  const s = String(name || '').toLowerCase();
+  const i = s.lastIndexOf('.');
+  return i >= 0 ? s.slice(i + 1) : '';
+}
+
+function finite(n) {
+  const v = Number(n);
+  return Number.isFinite(v) && v >= 0 ? v : null;
+}
+
+function isValidDate(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+/** Subfolder name `YYYY-MM-DD` or `YYYY-MM-DD <rest>`. Names starting with `_` are skipped. */
+function folderNameDate(name) {
+  const s = String(name || '').trim();
+  if (!s || s.startsWith('_')) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})(?:\s+\S.*)?$/.exec(s);
+  if (!m || !isValidDate(m[1])) return null;
+  return m[1];
+}
+
+function sanitizeName(str, max) {
+  let s = String(str == null ? '' : str)
+    .replace(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/\S+/g, '')
+    .replace(/[<>]/g, ' ');
+  // eslint-disable-next-line no-control-regex
+  s = s.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (max && s.length > max) s = s.slice(0, max).trim();
+  return s;
+}
+
+function fileKind(meta) {
+  const mime = String((meta && (meta.mime || meta.mime_type || meta.mimeType)) || '').split(';', 1)[0].trim().toLowerCase();
+  const name = meta && meta.name;
+  const ext = extOf(name);
+  const media = String((meta && (meta.media_type || meta.mediaType)) || '').toLowerCase();
+  if (mime === FOLDER_MIME || (meta && meta.type === 'dir')) return 'dir';
+  if (mime.startsWith('audio/') || media === 'audio' || AUDIO_EXT.includes(ext)) return 'audio';
+  if (mime.startsWith('video/') || media === 'video' || VIDEO_EXT.includes(ext)) return 'video';
+  if (mime === PDF_MIME || ext === 'pdf') return 'pdf';
+  if (mime === DOCX_MIME || ext === 'docx') return 'docx';
+  if (mime === GDOC_MIME) return 'gdoc';
+  if (mime.startsWith('text/') || FOLDER_TEXT_EXT.includes(ext)) return 'text';
+  return 'other';
+}
+
+function fileKey(folderUrl, folderPath, name) {
+  return `${folderUrl}\n${folderPath}\n${name}`;
+}
+
+/**
+ * Public Drive folder or Yandex `/d/` link. `/i/` is always a single file.
+ * @returns {{provider:'gdrive'|'yandex', canonical:string, folder_id?:string}|null}
+ */
+function classifyFolderLink(url) {
+  const raw = normalizeLinkText(typeof url === 'string' ? url : '');
+  const drive = raw.match(/^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([^/?#]+)/i);
+  if (drive) {
+    let id = drive[1];
+    try {
+      id = decodeURIComponent(id);
+    } catch (_e) {
+      /* keep */
+    }
+    if (!isGdriveId(id)) return null;
+    return { provider: 'gdrive', canonical: `https://drive.google.com/drive/folders/${id}`, folder_id: id };
+  }
+  const y = raw.match(/^https:\/\/(?:disk\.yandex\.(?:ru|com)|yadi\.sk)\/d\/([A-Za-z0-9_-]{6,128})(?:\/|[?#]|$)/i);
+  if (!y) return null;
+  const host = raw.match(/^https:\/\/([^/]+)/i)[1].toLowerCase();
+  const canonHost = host === 'yadi.sk' ? 'yadi.sk' : host;
+  return { provider: 'yandex', canonical: `https://${canonHost}/d/${y[1]}` };
+}
+
+function pushFile(out, file) {
+  out.seen += 1;
+  if (out.seen > FILE_CAP) {
+    out.overCap = true;
+    return false;
+  }
+  out.files.push(file);
+  return true;
+}
+
+function listedFile(base) {
+  const kind = fileKind(base);
+  const duration = finite(base.duration_sec);
+  const durationMs = finite(base.duration_ms);
+  return {
+    name: sanitizeName(base.name, 200) || 'файл',
+    kind,
+    size_bytes: finite(base.size_bytes != null ? base.size_bytes : base.size),
+    duration_sec: duration != null ? duration : durationMs != null ? Math.round(durationMs / 1000) : null,
+    folder_name: sanitizeName(base.folder_name, 200),
+    yandex_path: typeof base.yandex_path === 'string' ? base.yandex_path.slice(0, 1024) : null,
+    drive_id: typeof base.drive_id === 'string' && isGdriveId(base.drive_id) ? base.drive_id : null,
+  };
+}
+
+/**
+ * Yandex public resource JSON (type=dir, one level of `_embedded` on child dirs).
+ * Does not follow links inside HTML and does not download file bodies.
+ */
+function parseYandexListing(root) {
+  const out = { files: [], seen: 0, overCap: false, error: null };
+  if (!root || typeof root !== 'object') {
+    out.error = 'download_failed';
+    return out;
+  }
+  if (root.error || root.message === 'DiskNotFoundError') {
+    out.error = 'not_public';
+    return out;
+  }
+  if (root.type === 'file') {
+    out.error = 'not_folder';
+    return out;
+  }
+  if (root.type !== 'dir') {
+    out.error = 'not_public';
+    return out;
+  }
+  const items = (root._embedded && root._embedded.items) || [];
+  const walk = (list, folderName) => {
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const name = item.name;
+      if (item.type === 'dir') {
+        if (folderName) continue; // one level only
+        if (String(name || '').startsWith('_')) continue;
+        const nested = (item._embedded && item._embedded.items) || [];
+        if (!walk(nested, sanitizeName(name, 200))) return false;
+        continue;
+      }
+      if (item.type !== 'file') continue;
+      const file = listedFile({
+        name,
+        mime: item.mime_type,
+        media_type: item.media_type,
+        size: item.size,
+        folder_name: folderName,
+        yandex_path: typeof item.path === 'string' ? item.path : null,
+      });
+      if (!pushFile(out, file)) return false;
+    }
+    return true;
+  };
+  walk(items, '');
+  if (root.truncated === true) out.overCap = true;
+  return out;
+}
+
+/**
+ * Drive files.list-shaped payload: `{ files: [{ id, name, mime_type|mimeType, size|size_bytes, folder_path, duration_ms }] }`.
+ * `folder_path` is the chain of subfolder names (empty = root).
+ */
+function parseDriveListing(payload) {
+  const out = { files: [], seen: 0, overCap: false, error: null };
+  const files = payload && Array.isArray(payload.files) ? payload.files : null;
+  if (!files) {
+    out.error = payload && payload.error ? 'not_public' : 'download_failed';
+    return out;
+  }
+  for (const item of files) {
+    if (!item || typeof item !== 'object') continue;
+    const mime = item.mime_type || item.mimeType;
+    if (mime === FOLDER_MIME) continue;
+    const path = Array.isArray(item.folder_path) ? item.folder_path.map((p) => String(p)) : [];
+    if (path.some((p) => p.startsWith('_'))) continue;
+    if (path.length > 1) continue; // one level, same as psy_01 depth 1
+    const folderName = path.length === 1 ? sanitizeName(path[0], 200) : '';
+    const durMs = item.duration_ms != null
+      ? item.duration_ms
+      : item.videoMediaMetadata && item.videoMediaMetadata.durationMillis;
+    const file = listedFile({
+      name: item.name,
+      mime,
+      size: item.size_bytes != null ? item.size_bytes : item.size,
+      duration_ms: durMs,
+      folder_name: folderName,
+      drive_id: item.id,
+    });
+    if (!pushFile(out, file)) break;
+  }
+  if (payload.truncated === true) out.overCap = true;
+  return out;
+}
+
+function sourceKindOf(provider) {
+  return provider === 'yandex' ? 'yandex_public' : 'gdrive_public';
+}
+
+function primaryUrl(provider, folderUrl, file) {
+  if (provider === 'yandex') return folderUrl;
+  if (file.kind === 'gdoc' && file.drive_id) return `https://docs.google.com/document/d/${file.drive_id}/edit`;
+  if (file.drive_id) return `https://drive.google.com/file/d/${file.drive_id}/view`;
+  return folderUrl;
+}
+
+function resolvedOf(kind) {
+  if (kind === 'audio' || kind === 'video') return kind;
+  if (kind === 'pdf' || kind === 'docx') return kind;
+  if (kind === 'text' || kind === 'gdoc') return 'text';
+  return null;
+}
+
+function withinLimits(provider, file) {
+  const resolved = resolvedOf(file.kind);
+  if (!resolved || file.kind === 'other' || file.kind === 'dir') return false;
+  const lim = checkLimits({
+    kind: sourceKindOf(provider),
+    size_bytes: file.size_bytes == null ? undefined : file.size_bytes,
+    duration_sec: resolved === 'audio' || resolved === 'video' ? file.duration_sec : undefined,
+    resolved_kind: resolved === 'audio' || resolved === 'video' ? undefined : resolved,
+  });
+  return lim.ok;
+}
+
+function dateFromKnown(row) {
+  if (!row || typeof row !== 'object') return null;
+  if (isValidDate(row.lecture_date)) return row.lecture_date;
+  return folderNameDate(row.title) || folderNameDate(row.drive_folder) || folderNameDate(row.origin_path);
+}
+
+function knownIndex(rows, folderUrl) {
+  const dates = new Set();
+  const fileKeys = new Set();
+  const driveIds = new Set();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const date = dateFromKnown(row);
+    if (date) dates.add(date);
+    const path = sanitizeName(row.origin_path, 200);
+    const url = typeof row.origin_url === 'string' && row.origin_url ? row.origin_url : folderUrl;
+    const names = Array.isArray(row.file_names) ? row.file_names : [];
+    for (const n of names) {
+      const name = sanitizeName(n, 200);
+      if (name) fileKeys.add(fileKey(url, path, name));
+    }
+    if (row.external_file_id) driveIds.add(String(row.external_file_id));
+  }
+  return { dates, fileKeys, driveIds };
+}
+
+function pickPrimary(files) {
+  const rank = { audio: 0, video: 1, pdf: 2, docx: 3, text: 4, gdoc: 5 };
+  const usable = files.filter((f) => rank[f.kind] != null);
+  usable.sort((a, b) => rank[a.kind] - rank[b.kind] || a.name.localeCompare(b.name));
+  return usable[0] || null;
+}
+
+/**
+ * @param {{provider:string, folderUrl:string, listing:object, known?:object[]}} input
+ */
+function planFolder(input) {
+  const provider = input && input.provider === 'yandex' ? 'yandex' : 'gdrive';
+  const folderUrl = String((input && input.folderUrl) || '');
+  const parsed = provider === 'yandex' ? parseYandexListing(input && input.listing) : parseDriveListing(input && input.listing);
+  const known = knownIndex(input && input.known, folderUrl);
+  const groups = new Map();
+  const types = { audio: 0, video: 0, pdf: 0, docx: 0, text: 0, other: 0 };
+  let totalBytes = 0;
+  let sizeUnknown = 0;
+  let skippedLimit = 0;
+  const mediaDuration = [];
+
+  for (const file of parsed.files) {
+    if (file.kind === 'dir') continue;
+    const bucket = file.kind === 'gdoc' ? 'text' : types[file.kind] != null ? file.kind : 'other';
+    types[bucket] += 1;
+    if (file.size_bytes == null) sizeUnknown += 1;
+    else totalBytes += file.size_bytes;
+    if (file.kind === 'audio' || file.kind === 'video') mediaDuration.push(file.duration_sec);
+    const date = folderNameDate(file.folder_name);
+    const key = date ? `d:${date}` : file.folder_name ? `n:${file.folder_name}` : 'root';
+    if (!groups.has(key)) {
+      groups.set(key, {
+        folder_name: file.folder_name,
+        lecture_date: date,
+        files: [],
+      });
+    }
+    groups.get(key).files.push(file);
+  }
+
+  // Undated named subfolders (not YYYY-MM-DD) are not lectures: count as other loose? 
+  // They are not root and not dated. Treat their files as not mapped (shown as skipped type "без даты в имени").
+  const lectures = [];
+  let skippedLectures = 0;
+  let skippedFiles = 0;
+  let textOnly = 0;
+  let undatedFiles = 0;
+
+  for (const group of groups.values()) {
+    const dated = !!group.lecture_date;
+    const isRoot = !group.folder_name;
+    if (!dated && !isRoot) {
+      // subfolder without a date in the name: not a lecture
+      undatedFiles += group.files.length;
+      continue;
+    }
+    if (dated && known.dates.has(group.lecture_date)) {
+      skippedLectures += 1;
+      skippedFiles += group.files.length;
+      continue;
+    }
+    const folderPath = isRoot ? '' : group.folder_name;
+    const kept = [];
+    for (const file of group.files) {
+      if (file.kind === 'other') continue;
+      const dup = known.fileKeys.has(fileKey(folderUrl, folderPath, file.name))
+        || (file.drive_id && known.driveIds.has(file.drive_id));
+      if (dup) {
+        skippedFiles += 1;
+        continue;
+      }
+      if (!withinLimits(provider, file)) {
+        skippedLimit += 1;
+        continue;
+      }
+      kept.push(file);
+    }
+    if (!kept.length) continue;
+    const primary = pickPrimary(kept);
+    const media = primary && (primary.kind === 'audio' || primary.kind === 'video');
+    if (!media) {
+      textOnly += 1;
+      continue;
+    }
+    const resolved = resolvedOf(primary.kind);
+    lectures.push({
+      title: isRoot ? ROOT_TITLE : group.folder_name,
+      lecture_date: group.lecture_date,
+      origin: { folder_url: folderUrl, folder_path: folderPath },
+      queue: true,
+      primary: {
+        source_kind: sourceKindOf(provider),
+        url: primaryUrl(provider, folderUrl, primary),
+        yandex_path: provider === 'yandex' ? primary.yandex_path : null,
+        name: primary.name,
+        size_bytes: primary.size_bytes,
+        duration_sec: primary.duration_sec,
+        resolved_kind: resolved,
+        media_kind: primary.kind === 'video' ? 'video' : 'audio',
+        drive_id: primary.drive_id,
+      },
+      files: kept.map((f) => ({
+        name: f.name,
+        kind: f.kind === 'gdoc' ? 'text' : f.kind,
+        size_bytes: f.size_bytes,
+        duration_sec: f.duration_sec,
+      })),
+    });
+  }
+
+  lectures.sort((a, b) => String(a.lecture_date || '9999').localeCompare(String(b.lecture_date || '9999')) || a.title.localeCompare(b.title));
+
+  let durationSec = null;
+  const durationKnown = mediaDuration.length > 0 && mediaDuration.every((d) => d != null);
+  if (durationKnown) durationSec = mediaDuration.reduce((s, d) => s + d, 0);
+
+  const overCap = !!(parsed.overCap || parsed.seen > FILE_CAP);
+  return {
+    provider,
+    folder_url: folderUrl,
+    file_count: parsed.seen || parsed.files.length,
+    over_cap: overCap,
+    cap: FILE_CAP,
+    types,
+    total_bytes: totalBytes,
+    size_unknown: sizeUnknown,
+    duration_sec: durationKnown ? durationSec : null,
+    duration_known: durationKnown,
+    lectures: overCap ? [] : lectures,
+    text_only: overCap ? 0 : textOnly,
+    undated_files: undatedFiles,
+    skipped_lectures: skippedLectures,
+    skipped_files: skippedFiles,
+    skipped_limit: skippedLimit,
+    error: parsed.error,
+  };
+}
+
+/** «Квота: без ограничений.» only when this workspace really has no limit (null). */
+function quotaLabel(quota) {
+  if (quota === undefined) return '';
+  if (quota === null) return 'Квота: без ограничений.';
+  return `Осталось лекций в квоте: ${Math.max(0, Number(quota) || 0)}.`;
+}
+
+function formatBytes(n) {
+  if (n == null || !Number.isFinite(Number(n)) || n < 0) return null;
+  const v = Number(n);
+  const kb = 1024;
+  const mb = kb * 1024;
+  const gb = mb * 1024;
+  const dec = (x) => (Math.round(x * 10) / 10).toString().replace('.', ',');
+  if (v >= gb) return `${dec(v / gb)} ГБ`;
+  if (v >= mb) return `${dec(v / mb)} МБ`;
+  if (v >= kb) return `${Math.round(v / kb)} КБ`;
+  return `${Math.round(v)} Б`;
+}
+
+function formatMinutes(sec) {
+  const minutes = Math.round(Number(sec) / 60);
+  if (minutes < 1) return 'меньше минуты';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h && m) return `${h} ч ${m} мин`;
+  if (h) return `${h} ч`;
+  return `${m} мин`;
+}
+
+function typeLine(types) {
+  const parts = [];
+  if (types.audio) parts.push(`аудио ${types.audio}`);
+  if (types.video) parts.push(`видео ${types.video}`);
+  if (types.pdf) parts.push(`PDF ${types.pdf}`);
+  if (types.docx) parts.push(`DOCX ${types.docx}`);
+  if (types.text) parts.push(`текст ${types.text}`);
+  if (types.other) parts.push(`прочие ${types.other}`);
+  return parts.length ? parts.join(', ') : 'нет подходящих файлов';
+}
+
+function summaryText(plan, quota) {
+  const p = plan || {};
+  const lines = ['Папка. Ничего ещё не скачано и квота не списана.'];
+  if (p.over_cap) {
+    lines.push(`Файлов больше ${p.cap || FILE_CAP}. За один раз беру не больше ${p.cap || FILE_CAP}. Разбейте папку и пришлите части отдельно.`);
+  }
+  lines.push(`Файлов: ${p.file_count || 0}.`);
+  lines.push(`Типы: ${typeLine(p.types || {})}.`);
+  const size = formatBytes(p.total_bytes);
+  if (size) lines.push(p.size_unknown ? `Общий размер: не меньше ${size} (есть файлы без размера).` : `Общий размер: ${size}.`);
+  else lines.push('Общий размер: неизвестно.');
+  lines.push(
+    p.duration_known && p.duration_sec != null
+      ? `Длительность аудио и видео: ${formatMinutes(p.duration_sec)}.`
+      : 'Длительность аудио и видео: неизвестно.',
+  );
+  const n = (p.lectures || []).length;
+  lines.push(`Лекций будет: ${n}.`);
+  if (p.text_only) {
+    lines.push(
+      `Папок только с документами: ${p.text_only}. В очередь их не ставлю: пришлите документ отдельной ссылкой. Рядом с записью документ сохраняется как текстовый источник.`,
+    );
+  }
+  if (p.undated_files) {
+    lines.push(`Файлов в папках без даты в имени: ${p.undated_files}. Такие папки лекцией не становятся.`);
+  }
+  const skipL = p.skipped_lectures || 0;
+  const skipF = p.skipped_files || 0;
+  if (skipL || skipF) {
+    const bits = [];
+    if (skipL) bits.push(`${skipL} ${folderPlural(skipL, 'лекция', 'лекции', 'лекций')}`);
+    if (skipF) bits.push(`${skipF} ${folderPlural(skipF, 'файл', 'файла', 'файлов')}`);
+    lines.push(`Пропущено (уже есть): ${bits.join(', ')}.`);
+  } else {
+    lines.push('Пропущено (уже есть): 0.');
+  }
+  if (p.skipped_limit) lines.push(`Не подходят по размеру или длительности: ${p.skipped_limit}.`);
+  const q = quotaLabel(quota);
+  if (q) lines.push(q);
+  if (quota === null) lines.push(`Оценка списания: ${n}, только если обработка каждой лекции пройдёт успешно.`);
+  else if (typeof quota === 'number') {
+    lines.push(`Оценка списания: ${n}.`);
+    if (n > quota) lines.push(`Квоты не хватит: нужно ${n}, осталось ${Math.max(0, quota)}. Ничего не скачаю.`);
+  }
+  lines.push('Суточный потолок лекций и месячный потолок моделей те же, что у одной лекции.');
+  lines.push('Скачивание начнётся только после «Загрузить».');
+  return lines.join('\n');
+}
+
+/**
+ * Quota of the workspace the lecture will actually be charged to.
+ * New course → personal workspace. Existing course → that course's workspace.
+ * null = that workspace has no limit. Missing personal falls back to ctx.quota_remaining.
+ */
+function chargedQuota(data, ctx) {
+  const c = ctx || {};
+  const d = data || {};
+  const isNew = !!(d.created_new_course || (!d.course_id && d.new_course_title));
+  if (!isNew && d.course_id && Array.isArray(c.courses)) {
+    const course = c.courses.find((x) => x && String(x.id) === String(d.course_id));
+    if (course && Object.prototype.hasOwnProperty.call(course, 'quota_remaining')) {
+      return course.quota_remaining === null ? null : Number(course.quota_remaining);
+    }
+  }
+  // Personal quota applies to a new course. An existing course without its own
+  // figure falls through (undefined) so the caller can use the value it already has.
+  if ((isNew || !d.course_id) && Object.prototype.hasOwnProperty.call(c, 'personal_quota_remaining')) {
+    return c.personal_quota_remaining === null ? null : Number(c.personal_quota_remaining);
+  }
+  return undefined;
+}
+
+/** Block «Добавить лекцию» only when every writable workspace is a finite zero. */
+function intakeQuotaBlocked(ctx) {
+  const c = ctx || {};
+  const values = [];
+  if (Object.prototype.hasOwnProperty.call(c, 'personal_quota_remaining')) values.push(c.personal_quota_remaining);
+  else if (c.quota_remaining !== undefined) values.push(c.quota_remaining);
+  for (const course of Array.isArray(c.courses) ? c.courses : []) {
+    if (course && Object.prototype.hasOwnProperty.call(course, 'quota_remaining')) values.push(course.quota_remaining);
+  }
+  if (!values.length) return false;
+  return values.every((q) => typeof q === 'number' && q <= 0);
+}
+
+function flagOn(ctx) {
+  const v = ctx && ctx.folder_upload;
+  return v === true || v === 't' || v === 'true' || v === 1 || v === '1';
+}
+
+module.exports = {
+  FILE_CAP,
+  ROOT_TITLE,
+  FOLDER_CLOSED,
+  classifyFolderLink,
+  parseYandexListing,
+  parseDriveListing,
+  planFolder,
+  summaryText,
+  quotaLabel,
+  chargedQuota,
+  intakeQuotaBlocked,
+  flagOn,
+  folderNameDate,
+  fileKey,
+};

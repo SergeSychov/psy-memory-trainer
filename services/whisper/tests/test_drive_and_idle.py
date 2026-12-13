@@ -119,6 +119,22 @@ def test_list_media_descends_one_level(client, drive):
     assert {f["id"] for f in flat.json()["files"]} == {"aud00001"}
 
 
+def test_list_folder_includes_documents_and_one_level(client, drive):
+    response = client.post("/drive/list-folder", json={"folder_id": "root0001", "depth": 1}, headers=auth())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    ids = {f["id"]: f for f in body["files"]}
+    assert set(ids) == {"vid00001", "aud00001", "doc00001"}
+    assert ids["vid00001"]["folder_path"] == ["Лекция X"]
+    assert ids["doc00001"]["mime_type"] == "text/markdown"
+    assert ids["aud00001"]["folder_path"] == []
+    assert body["truncated"] is False
+
+
+def test_drive_folder_without_token_is_rejected(client, drive):
+    assert client.post("/drive/list-folder", json={"folder_id": "root0001", "depth": 1}).status_code == 401
+
+
 def test_drive_requires_google_token(client, drive):
     assert client.post("/drive/list-media", json={"folder_id": "root0001"}).status_code == 401
     bad = client.post("/drive/list-media", json={"folder_id": "root0001"}, headers=auth("expired"))

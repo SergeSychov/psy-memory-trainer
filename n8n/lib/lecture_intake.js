@@ -44,13 +44,24 @@ const {
   classifySource,
   checkLimits,
 } = require('./source_links');
+const {
+  FOLDER_CLOSED,
+  classifyFolderLink,
+  planFolder,
+  summaryText,
+  quotaLabel,
+  chargedQuota,
+  intakeQuotaBlocked,
+  flagOn,
+} = require('./folder_upload');
 const { normalizeIncoming, validateOutgoing, truncateCodePoints, codePointLength } = require('./channel_core');
 
-const STEPS = Object.freeze(['pick_course', 'new_course_title', 'await_source', 'confirm']);
+const STEPS = Object.freeze(['pick_course', 'new_course_title', 'await_source', 'confirm', 'folder_preview']);
 const PREFIX = 'new:';
 const BTN = Object.freeze({
   OK: 'new:ok',
   CANCEL: 'new:cancel',
+  UPLOAD: 'new:upload',
   NEW_COURSE: 'new:newcourse',
   course: (idx) => `new:course:${idx}`,
   page: (offset) => `new:page:${offset}`,
@@ -136,6 +147,7 @@ const ERROR_TEXTS = Object.freeze({
   unsupported_format:
     'Этот формат не подходит: таблицы и презентации Google не принимаю; старый Word (.doc) — сохраните как .docx или PDF, либо откройте файл в Google Документах и пришлите ссылку на документ.',
   folder: 'По этой ссылке открывается папка. Нужна ссылка на один файл: откройте сам файл и скопируйте ссылку на него.',
+  folder_closed: FOLDER_CLOSED,
   google_doc:
     'Такой вид файла Google пока не принимаю. Откройте материал в Google Документах и пришлите ссылку вида docs.google.com/document/…, либо сохраните PDF/DOCX и пришлите ссылку на файл.',
   pdf_scanned:
@@ -198,6 +210,7 @@ const T = Object.freeze({
   unknownCommand: 'Не знаю такую команду. Добавить лекцию — «Добавить лекцию» внизу, отменить — «Стоп» внизу.',
   pressButtons: 'Выберите вариант кнопками ниже или нажмите «Стоп» внизу.',
   pressConfirm: 'Нажмите «Начать», чтобы поставить лекцию в очередь, или «Отмена».',
+  pressUpload: 'Нажмите «Загрузить», чтобы начать скачивание, или «Отмена». Ничего ещё не скачано.',
   checkingLink: 'Проверяю ссылку, это займёт несколько секунд…',
   multipleLinks: 'В сообщении несколько ссылок — беру первую, остальные пропускаю.',
   uploadingFile: 'Принимаю файл, это займёт несколько секунд…',
@@ -319,7 +332,8 @@ function confirmationText(card, quotaRemaining) {
   const dur = formatDuration(c.duration_sec);
   if (dur) lines.push(`Длительность: ${dur}`);
   if (quotaRemaining !== undefined) {
-    lines.push(quotaRemaining === null ? 'Квота: без ограничений.' : `Осталось лекций в квоте: ${Math.max(0, Number(quotaRemaining) || 0)}.`);
+    const line = quotaLabel(quotaRemaining);
+    if (line) lines.push(line);
   }
   lines.push('Квота списывается только если лекция успешно обработана. Если не получится — квота останется.');
   lines.push('Нажмите «Начать», чтобы поставить лекцию в очередь.');
@@ -376,6 +390,7 @@ function cancelEffect(requestId, notify) {
 function parseButton(id) {
   if (typeof id !== 'string' || !id.startsWith(PREFIX)) return null;
   if (id === BTN.OK) return { action: 'ok' };
+  if (id === BTN.UPLOAD) return { action: 'upload' };
   if (id === BTN.CANCEL) return { action: 'cancel' };
   if (id === BTN.NEW_COURSE) return { action: 'newcourse' };
   const m = /^new:(course|page):(\d{1,6})$/.exec(id);
@@ -437,7 +452,7 @@ function startNew(env) {
   if (active && (active.status === 'queued' || active.status === 'processing')) {
     return result(session, [statusMessage(to, active, ctx.quota_remaining), mk(to, T.busyNew)], []);
   }
-  if (typeof ctx.quota_remaining === 'number' && ctx.quota_remaining <= 0) {
+  if (intakeQuotaBlocked(ctx)) {
     return result(session, [mk(to, T.noQuota)], []);
   }
   const effects = [];
@@ -509,6 +524,9 @@ function handleButton(env) {
       const next = sessionBump(env, { course_id: course.id, course_title: course.title, new_course_title: null }, 'await_source');
       return result(next, [sourcePromptMessage(to, course.title, false)], []);
     }
+  }
+  if (session.step === 'folder_preview' && b.action === 'upload') {
+    return startFolderUpload(env);
   }
   if (session.step === 'confirm' && b.action === 'ok') {
     if (!data.request_id) return result(sessionBump(env, {}), [mk(to, T.staleButton)], []);
@@ -599,6 +617,12 @@ function handleSourceText(env) {
   const urls = collectSourceUrls(normalizeLinkText(text), event.link_urls);
   if (urls.length) {
     const cls = classifySource(urls[0]);
+    const folder = flagOn(env.ctx) ? classifyFolderLink(urls[0]) : null;
+    if (folder && folder.provider === 'gdrive') {
+      const outgoing = urls.length > 1 ? [mk(to, T.multipleLinks)] : [];
+      const next = sessionBump(env, { pending: 'list', source: { kind: 'gdrive_folder', url: folder.canonical, folder_id: folder.folder_id } });
+      return result(next, outgoing, [{ type: 'list_drive_folder', url: folder.canonical, folder_id: folder.folder_id }]);
+    }
     if (cls.error) {
       return result(sessionBump(env, {}), [mk(to, errorText(cls.error), { buttons: [cancelRow()], expect: 'link' })], []);
     }
@@ -686,6 +710,8 @@ function step(session, rawEvent, ctx = {}) {
       return event.kind === 'file' ? handleSourceFile(env) : handleSourceText(env);
     case 'confirm':
       return bump(T.pressConfirm, { buttons: [[{ id: BTN.OK, label: '▶ Начать' }, ...cancelRow()]], expect: null });
+    case 'folder_preview':
+      return bump(T.pressUpload, { buttons: [[{ id: BTN.UPLOAD, label: '✅ Загрузить' }, ...cancelRow()]], expect: null });
     default:
       return result(null, [mk(to, T.noSession)], []);
   }
@@ -710,7 +736,43 @@ function sourceError(session, to, text) {
   return result(backToSource(session), [mk(to, text, { buttons: [cancelRow()], expect: 'link' })], []);
 }
 
-function onProbe(session, res, to) {
+function startFolderUpload(env) {
+  const { session, to } = env;
+  const plan = session.data && session.data.folder_plan;
+  if (!plan || session.data.pending === 'enqueue') return result(session, [], []);
+  if (plan.over_cap) {
+    return result(
+      sessionBump(env, { pending: null }),
+      [mk(to, `За один раз беру не больше ${plan.cap || 60} файлов. Разбейте папку и пришлите части отдельно. Ничего не скачано.`, { buttons: [cancelRow()] })],
+      [],
+    );
+  }
+  const queued = (plan.lectures || []).filter((l) => l && l.queue);
+  if (!queued.length) {
+    return result(
+      sessionBump(env, { pending: null }),
+      [mk(to, 'В папке нет записей, которые можно поставить в очередь. Документ пришлите отдельной ссылкой. Ничего не скачано.', { buttons: [cancelRow()], expect: 'link' })],
+      [],
+    );
+  }
+  return result(sessionBump(env, { pending: 'enqueue' }), [], [{
+    type: 'enqueue_folder',
+    course_id: session.data.course_id || null,
+    plan: { file_count: plan.file_count || 0, lectures: queued },
+  }]);
+}
+
+function onProbe(session, res, to, ctx) {
+  if ((res.ok === false || res.ok == null) && res.error === 'folder' && flagOn(ctx)) {
+    const src = session.data && session.data.source;
+    if (src && src.kind === 'yandex_public' && src.url) {
+      return result(
+        { ...session, data: { ...session.data, pending: 'list' } },
+        [],
+        [{ type: 'list_yandex_folder', url: src.url }],
+      );
+    }
+  }
   if (res.ok === false || res.ok == null) {
     return sourceError(session, to, errorText(res.error || 'download_failed'));
   }
@@ -821,9 +883,47 @@ function onCreate(session, res, to, ctx) {
     return sourceError(session, to, text);
   }
   if (!res.request_id) return sourceError(session, to, errorText('internal'));
-  const quota = res.quota_remaining !== undefined ? res.quota_remaining : ctx.quota_remaining;
+  const specific = chargedQuota(data, ctx);
+  const quota = specific !== undefined ? specific : (res.quota_remaining !== undefined ? res.quota_remaining : ctx.quota_remaining);
   const next = { ...session, step: 'confirm', data: { ...data, pending: null, request_id: res.request_id, source: null } };
   return result(next, [confirmationMessage(to, data.card, quota)], []);
+}
+
+function onList(session, res, to, ctx) {
+  if (!res || res.ok === false || res.ok == null) {
+    const code = res && res.error === 'not_public' ? 'folder_closed' : ((res && res.error) || 'download_failed');
+    return sourceError(session, to, errorText(code));
+  }
+  const src = (session.data && session.data.source) || {};
+  const provider = res.type === 'list_yandex_folder' ? 'yandex' : 'gdrive';
+  const courseId = session.data && session.data.course_id;
+  const known = (ctx.known_lectures || []).filter((row) => !courseId || String(row.course_id) === String(courseId));
+  const plan = planFolder({ provider, folderUrl: src.url, listing: res.listing, known });
+  if (plan.error === 'not_public') return sourceError(session, to, errorText('folder_closed'));
+  if (plan.error) return sourceError(session, to, errorText('download_failed'));
+  const specificQuota = chargedQuota(session.data, ctx);
+  const quota = specificQuota !== undefined ? specificQuota : ctx.quota_remaining;
+  const next = { ...session, step: 'folder_preview', data: { ...session.data, pending: null, folder_plan: plan, source: null } };
+  return result(next, [mk(to, summaryText(plan, quota), {
+    buttons: [[{ id: BTN.UPLOAD, label: '✅ Загрузить' }, ...cancelRow()]],
+  })], []);
+}
+
+function onEnqueue(session, res, to) {
+  if (res && res.ok) {
+    const n = Number(res.created) || 0;
+    return result(null, [mk(to, `Принято лекций: ${n}. Скачивание начнётся в очереди. Квота спишется только если обработка пройдёт успешно.`)], []);
+  }
+  const reason = res && res.reason;
+  const text = ({
+    no_quota: CREATE_FAIL_TEXTS.no_quota,
+    busy_user: CREATE_FAIL_TEXTS.busy_user,
+    bad_course: CREATE_FAIL_TEXTS.bad_course,
+    daily_cap: CONFIRM_FAIL_TEXTS.daily_cap,
+    budget_stop: CONFIRM_FAIL_TEXTS.budget_stop,
+    too_many_files: 'За один раз беру не больше 60 файлов. Ничего не скачано.',
+  })[reason] || errorText('internal');
+  return result(null, [mk(to, text)], []);
 }
 
 function onConfirm(session, res, to) {
@@ -853,7 +953,11 @@ function onEffectResult(session, res, ctx = {}) {
 
   const pending = session.data.pending;
   if (res.type === 'ensure_course' && pending === 'ensure_course') return onEnsureCourse(session, res, to);
-  if (res.type === 'probe_source' && pending === 'probe') return onProbe(session, res, to);
+  if (res.type === 'probe_source' && pending === 'probe') return onProbe(session, res, to, ctx);
+  if ((res.type === 'list_yandex_folder' || res.type === 'list_drive_folder') && pending === 'list') {
+    return onList(session, res, to, ctx);
+  }
+  if (res.type === 'enqueue_folder' && pending === 'enqueue') return onEnqueue(session, res, to);
   if (res.type === 'upload_inbox' && pending === 'upload') return onUpload(session, res, to);
   if (res.type === 'extract_text' && pending === 'extract') return onExtract(session, res, to);
   if (res.type === 'create_request' && pending === 'create') return onCreate(session, res, to, ctx);
@@ -906,6 +1010,7 @@ module.exports = {
   errorText,
   parseButton,
   confirmationText,
+  chargedQuota,
   statusMessage,
   sanitizeText,
   formatSize,

@@ -623,6 +623,7 @@ return [{
   lr.id AS request_id,
   lr.source_kind,
   lr.source->>'url' AS url,
+  NULLIF(lr.source->>'yandex_path', '') AS yandex_path,
   COALESCE(lr.source->>'max_bytes', $2::text) AS max_bytes
 FROM psy.lecture_requests lr
 WHERE lr.id = $1::uuid
@@ -641,7 +642,7 @@ WHERE lr.id = $1::uuid
         url=f"={{{{ $('Audio — Prep Paths').item.json.constants.whisper_base || '{WHISPER_BASE}' }}}}/source/fetch",
         x=1980,
         y=360,
-        body="={{ JSON.stringify({ kind: $('Load — Source').item.json.source_kind || $('Audio — Prep Paths').item.json.source_kind, url: $('Load — Source').item.json.url, output_path: $('Audio — Prep Paths').item.json.inbox_path, max_bytes: Number($('Load — Source').item.json.max_bytes || $('Audio — Prep Paths').item.json.max_bytes) }) }}",
+        body="={{ (() => { const src = $('Load — Source').item.json || {}; const prep = $('Audio — Prep Paths').item.json || {}; const payload = prep.payload || {}; const body = { kind: src.source_kind || payload.source_kind || prep.source_kind, url: src.url || payload.url, output_path: prep.inbox_path, max_bytes: Number(src.max_bytes || payload.max_bytes || prep.max_bytes) }; const yp = src.yandex_path || payload.yandex_path; if (yp) body.yandex_path = String(yp); return JSON.stringify(body); })() }}",
         auth="genericCredentialType",
         generic_auth="httpBearerAuth",
         creds=WHISPER,
