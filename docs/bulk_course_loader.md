@@ -58,3 +58,10 @@ LLM не вызывается из загрузчика: генерация и �
 
 `node --test n8n/lib/bulk_course.test.js` (синтетика). Скрипты дополнительно прогнаны на одноразовом PostgreSQL
 со схемой миграций 0001–0013 (load → следующий набор → share → повторный share → rollback).
+
+## Источник материалов (с 2026-12-13)
+
+Необязательное поле манифеста `origin` — откуда взяты файлы: `folder_url`, `folder_path`, `local_path`, `note`.
+Оно попадает в `plan.json`, а при генерации SQL записывается в `psy.exam_sources.ref.origin` у каждой строки
+`extra_file` с `bulk = true` (и в `load.sql`, и в `next_set_K.sql`). Без `origin` запись остаётся прежней: `{name, bulk}`.
+Манифест и `plan.json` хранятся вне git, как и раньше.

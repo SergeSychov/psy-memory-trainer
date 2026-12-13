@@ -15,5 +15,6 @@
       ]
     },
     { "file": "./cases.txt", "split": "none", "sets": [{ "title": "Exam: cases", "expect": 26 }] }
-  ]
+  ],
+  "origin": { "local_path": "./text", "note": "optional: where the materials came from; copied to exam_sources.ref.origin (DB only)" }
 }

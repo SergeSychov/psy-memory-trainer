@@ -188,10 +188,25 @@ LOAD_CONTEXT_SQL = """SELECT
       SELECT jsonb_agg(jsonb_build_object('id', c.id, 'title', c.title) ORDER BY c.title, c.id)
       FROM psy.courses c
       WHERE c.workspace_id = $2::uuid
+         OR EXISTS (  -- editor role (migration 0018): courses where the user may add lectures
+           SELECT 1 FROM psy.course_members m
+           WHERE m.course_id = c.id AND m.user_id = $1::uuid AND m.role IN ('editor', 'owner')
+         )
     ),
     '[]'::jsonb
   ) AS courses,
-  psy.workspace_quota_remaining($2::uuid) AS quota_remaining,
+  CASE
+    -- editor role: an editor may add to a course whose workspace has no limit; the start check must not
+    -- block on the personal quota then (the request itself is charged to the course workspace).
+    WHEN EXISTS (
+      SELECT 1 FROM psy.course_members m
+      JOIN psy.courses c ON c.id = m.course_id
+      WHERE m.user_id = $1::uuid AND m.role IN ('editor', 'owner')
+        AND c.workspace_id <> $2::uuid
+        AND psy.workspace_quota_remaining(c.workspace_id) IS NULL
+    ) THEN NULL
+    ELSE psy.workspace_quota_remaining($2::uuid)
+  END AS quota_remaining,
   (
     SELECT jsonb_build_object(
       'request_id', lr.id,

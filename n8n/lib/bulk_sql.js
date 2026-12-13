@@ -17,6 +17,19 @@
  *          chunks?: [...]                                                     (older one-KB plans) }
  */
 
+
+const ORIGIN_KEYS = ['folder_url', 'folder_path', 'local_path', 'note'];
+
+/** keep only known non-empty string fields of an origin description; null if nothing usable */
+function normalizeOrigin(o) {
+  if (!o || typeof o !== 'object') return null;
+  const out = {};
+  for (const k of ORIGIN_KEYS) {
+    if (typeof o[k] === 'string' && o[k].trim()) out[k] = o[k].trim();
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 const MARK = (planId, k) => `bulk:${planId}:${k}`;
 
 function q(s) {
@@ -89,12 +102,18 @@ ${rows}
 function sourcesAndChunks(plan, chunks) {
   const used = [...new Set(chunks.map((c) => c.src_idx))].sort((a, b) => a - b);
   const defs = used.map((i) => ({ idx: i, title: plan.docs[i].title || plan.docs[i].name }));
+  // source origin (2026-12-13): where the files came from, stored in ref.origin (DB only, never in git).
+  // plan.origin = { folder_url?, folder_path?, local_path?, note? }; absent -> ref stays {name, bulk} as before.
+  const origin = normalizeOrigin(plan.origin);
+  const refExpr = origin
+    ? `jsonb_build_object('name', d.title, 'bulk', true, 'origin', ${jsonLit(origin)})`
+    : `jsonb_build_object('name', d.title, 'bulk', true)`;
   return `  FOR d IN SELECT (e.v ->> 'idx')::int AS idx, e.v ->> 'title' AS title
            FROM jsonb_array_elements(${jsonLit(defs)}) AS e(v)
            ORDER BY 1
   LOOP
     INSERT INTO psy.exam_sources (exam_set_id, course_id, kind, ref)
-    VALUES (v_set, v_course, 'extra_file', jsonb_build_object('name', d.title, 'bulk', true))
+    VALUES (v_set, v_course, 'extra_file', ${refExpr})
     RETURNING id INTO v_src;
     INSERT INTO psy.exam_chunks (exam_set_id, source_id, ordinal, text, embedding)
     SELECT v_set, v_src, s.ordinal, s.text, s.embedding FROM bulk_stage s WHERE s.src_idx = d.idx;

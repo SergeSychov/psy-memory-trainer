@@ -144,6 +144,8 @@ function buildPlan(m, secPerChunk) {
     courseTitle: m.courseTitle,
     setCapUsd: m.setCapUsd == null ? 0.2 : m.setCapUsd,
     docs: kept.map((d) => ({ name: d.name, title: titles[B.stemOf(d.name)] || B.stemOf(d.name) })),
+    // where the materials came from (manifest.origin, optional): copied into exam_sources.ref.origin by the SQL
+    ...(m.origin && typeof m.origin === 'object' ? { origin: m.origin } : {}),
     sets,
     kbs,
   };
