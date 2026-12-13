@@ -805,22 +805,48 @@ function enqueueShape(lecture) {
   };
 }
 
+/** Clear reason why document lectures were not queued: too little text vs unreadable files. */
+function folderDocsFailText(skipped) {
+  const rows = Array.isArray(skipped) ? skipped : [];
+  const lines = [];
+  const short = rows.filter((r) => r && !r.unreadable);
+  const bad = rows.filter((r) => r && r.unreadable);
+  if (short.length) {
+    const n = short.reduce((s, r) => s + (Number(r.chars) || 0), 0);
+    lines.push('В документах слишком мало текста для лекции (' + n + ' ' + pluralChars(n) + ', нужно от ' + String(LIMITS.text_min_chars).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ').');
+  }
+  if (bad.length || !rows.length) {
+    const names = [];
+    for (const r of bad) for (const nm of r.names || []) if (nm && !names.includes(nm)) names.push(nm);
+    const list = names.slice(0, 3).map((nm) => '«' + sanitizeNameSafe(nm) + '»').join(', ');
+    lines.push('Не удалось прочитать ' + (names.length > 1 ? 'файлы ' : 'файл ') + (list || 'документы') + ' — возможно, это скан без текста.');
+  }
+  lines.push('В очередь ничего не поставлено, квота не списана. Можно начать заново: «Добавить лекцию».');
+  return lines.join('\n');
+}
+
+function pluralChars(n) {
+  const a = Math.abs(Number(n) || 0) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return 'символов';
+  if (b > 1 && b < 5) return 'символа';
+  if (b === 1) return 'символ';
+  return 'символов';
+}
+
+function sanitizeNameSafe(nm) {
+  return String(nm || '').replace(/[\r\n]+/g, ' ').slice(0, 80);
+}
+
 function onExtractFolder(session, res, to) {
   const plan = (session.data && session.data.folder_plan) || {};
   if (!res || res.ok === false) {
-    return result(
-      { ...session, data: { ...session.data, pending: null } },
-      [mk(to, errorText((res && res.error) || 'download_failed'), { buttons: [[{ id: BTN.UPLOAD, label: '✅ Загрузить' }, ...cancelRow()]] })],
-      [],
-    );
+    return result(null, [mk(to, errorText((res && res.error) || 'download_failed') + ' Ничего не поставлено в очередь. Можно начать заново: «Добавить лекцию».')], []);
   }
   const applied = applyExtractedTexts(plan.lectures || [], res.files || []);
   if (!applied.lectures.length) {
-    return result(
-      { ...session, data: { ...session.data, pending: null } },
-      [mk(to, 'Текст документов короче лекции или его не удалось прочитать. В очередь ничего не поставлено.', { buttons: [[{ id: BTN.UPLOAD, label: '✅ Загрузить' }, ...cancelRow()]] })],
-      [],
-    );
+    // Terminal: nothing queued. Drop the folder card so the buttons are not offered again.
+    return result(null, [mk(to, folderDocsFailText(applied.skipped || []))], []);
   }
   const note = applied.truncated ? ' Часть текста обрезана по лимиту.' : '';
   const short = applied.skipped_short ? ` Не поставлено из‑за короткого текста: ${applied.skipped_short}.` : '';

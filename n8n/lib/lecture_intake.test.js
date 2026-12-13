@@ -1446,3 +1446,30 @@ test('folder link: Yandex /d/ works when the sandbox has no URL class (flagged u
     global.URL = RealURL;
   }
 });
+
+function docsCardFor(items) {
+  const s = toAwaitSource();
+  const listed = run(s, text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: true }));
+  const ask = onEffectResult(listed.session, { type: 'probe_source', ok: false, error: 'folder' }, ctx({ folder_upload: true }));
+  const card = onEffectResult(ask.session, { type: 'list_yandex_folder', ok: true, listing: { type: 'dir', _embedded: { items } } }, ctx({ folder_upload: true }));
+  return run(card.session, btn('new:upload'), ctx({ folder_upload: true }));
+}
+
+test('folder docs: too little text says how many chars, ends dialog, no buttons', () => {
+  const go = docsCardFor([{ type: 'file', name: 'Расшифровка.pdf', path: '/Расшифровка.pdf', size: 18000, mime_type: 'application/pdf' }]);
+  assert.equal(go.effects[0].type, 'extract_folder_docs');
+  const short = 'Процесс согласования договора. '.repeat(60).slice(0, 1352);
+  const r = onEffectResult(go.session, { type: 'extract_folder_docs', ok: true, files: [{ key: go.effects[0].files[0].key, ok: true, text: short }] }, ctx({ folder_upload: true }));
+  assert.equal(r.effects.length, 0);
+  assert.equal(r.session, null);
+  assert.match(r.outgoing[0].text, /В документах слишком мало текста для лекции \(1352 символа, нужно от 2 000\)/);
+  assert.ok(!r.outgoing[0].buttons || r.outgoing[0].buttons.length === 0);
+});
+
+test('folder docs: unreadable file names the file and mentions a scan', () => {
+  const go = docsCardFor([{ type: 'file', name: 'Скан.pdf', path: '/Скан.pdf', size: 18000, mime_type: 'application/pdf' }]);
+  const r = onEffectResult(go.session, { type: 'extract_folder_docs', ok: true, files: [{ key: go.effects[0].files[0].key, ok: false, text: '', error: 'no_text' }] }, ctx({ folder_upload: true }));
+  assert.equal(r.session, null);
+  assert.match(r.outgoing[0].text, /Не удалось прочитать файл «Скан\.pdf» — возможно, это скан без текста/);
+  assert.ok(!r.outgoing[0].buttons || r.outgoing[0].buttons.length === 0);
+});

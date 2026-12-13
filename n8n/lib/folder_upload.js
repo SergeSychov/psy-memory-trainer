@@ -375,6 +375,7 @@ function applyExtractedTexts(lectures, extracted) {
   const out = [];
   let skippedShort = 0;
   let truncated = 0;
+  const skipped = [];
   for (const lecture of Array.isArray(lectures) ? lectures : []) {
     if (!lecture || lecture.mode !== 'documents') {
       if (lecture) out.push(lecture);
@@ -384,6 +385,8 @@ function applyExtractedTexts(lectures, extracted) {
     const composed = composeLectureText(files, extracted);
     if (!composed || composed.too_short) {
       skippedShort += 1;
+      const names = (lecture.files || []).map((f) => f && f.name).filter(Boolean);
+      skipped.push({ title: lecture.title || '', chars: composed ? composed.chars : 0, unreadable: !composed, names });
       continue;
     }
     if (composed.truncated) truncated += 1;
@@ -405,7 +408,7 @@ function applyExtractedTexts(lectures, extracted) {
       })),
     });
   }
-  return { lectures: out, skipped_short: skippedShort, truncated };
+  return { lectures: out, skipped_short: skippedShort, truncated, skipped };
 }
 
 function dateFromKnown(row) {
