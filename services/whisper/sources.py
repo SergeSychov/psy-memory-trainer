@@ -399,15 +399,26 @@ def _open_gdocs(doc_id: str, cfg: SourceConfig, policy: Policy, deadline: float 
     raise SourceError("not_public", 403, "gdocs_export_denied")
 
 
-def _open_yandex(url: str, cfg: SourceConfig, policy: Policy, deadline: float | None) -> Opened:
+def _yandex_query(public_key: str, item_path: str | None) -> str:
+    q = f"public_key={public_key}"
+    if item_path:
+        q += "&path=" + urllib.parse.quote(item_path, safe="")
+    return q
+
+
+def _open_yandex(
+    url: str, cfg: SourceConfig, policy: Policy, deadline: float | None, item_path: str | None = None
+) -> Opened:
     key = urllib.parse.quote(yandex_public_key(url), safe="")
     api = f"{cfg.yandex_api_base}/v1/disk/public/resources"
-    meta = safe_http.read_json(f"{api}?public_key={key}", policy, timeout=cfg.timeout_sec, deadline=deadline)
+    meta = safe_http.read_json(
+        f"{api}?{_yandex_query(key, item_path)}", policy, timeout=cfg.timeout_sec, deadline=deadline
+    )
     if meta.get("type") != "file":
         log.warning("source reject reason=yandex_not_file")
         raise SourceError("folder", 400, "yandex_not_file")
     href = safe_http.read_json(
-        f"{api}/download?public_key={key}", policy, timeout=cfg.timeout_sec, deadline=deadline
+        f"{api}/download?{_yandex_query(key, item_path)}", policy, timeout=cfg.timeout_sec, deadline=deadline
     ).get("href")
     if not isinstance(href, str) or not href:
         raise SourceError("download_failed", 502, "yandex_no_href")
@@ -424,9 +435,74 @@ def _open_yandex(url: str, cfg: SourceConfig, policy: Policy, deadline: float | 
     )
 
 
-def open_source(kind: str, url: str, cfg: SourceConfig, policy: Policy, deadline: float | None) -> Opened:
+# One past the product cap (60) so the card can say the folder is too big. No file bodies.
+LIST_FILE_CAP = 61
+
+
+def list_yandex_public_folder(url: str, cfg: SourceConfig, policy: Policy) -> dict[str, object]:
+    """Public Yandex folder listing. No API key: the same public resources API as a single file."""
+    key = urllib.parse.quote(yandex_public_key(url), safe="")
+    api = f"{cfg.yandex_api_base}/v1/disk/public/resources"
+    deadline = time.monotonic() + max(float(cfg.probe_timeout_sec), 5.0) * 8
+    state = {"n": 0, "truncated": False}
+
+    def load(path: str | None, offset: int) -> dict:
+        query = f"{api}?public_key={key}&limit=100&offset={offset}"
+        if path:
+            query += "&path=" + urllib.parse.quote(path, safe="")
+        return safe_http.read_json(query, policy, timeout=cfg.timeout_sec, deadline=deadline)
+
+    def children(path: str | None, *, nested: bool) -> list:
+        out: list = []
+        offset = 0
+        while state["n"] <= LIST_FILE_CAP:
+            payload = load(path, offset)
+            embedded = payload.get("_embedded") if isinstance(payload.get("_embedded"), dict) else {}
+            batch = embedded.get("items") if isinstance(embedded, dict) else None
+            batch = batch if isinstance(batch, list) else []
+            for item in batch:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "dir":
+                    name = str(item.get("name") or "")
+                    child = item.get("path") if isinstance(item.get("path"), str) else None
+                    if nested or name.startswith("_") or not child:
+                        continue
+                    out.append({**item, "_embedded": {"items": children(child, nested=True)}})
+                    continue
+                if item.get("type") != "file":
+                    continue
+                state["n"] += 1
+                if state["n"] > LIST_FILE_CAP:
+                    state["truncated"] = True
+                    return out
+                out.append(item)
+            total = embedded.get("total") if isinstance(embedded, dict) else None
+            offset += len(batch)
+            if not batch or (isinstance(total, int) and offset >= total) or len(batch) < 100:
+                break
+        return out
+
+    root = load(None, 0)
+    if root.get("type") == "file":
+        raise SourceError("folder", 400, "yandex_not_dir")
+    if root.get("type") != "dir":
+        raise SourceError("not_public", 403, "yandex_not_dir")
+    # `load` already counted nothing; rebuild the first page through `children` (one extra request).
+    listed = children(None, nested=False)
+    return {"type": "dir", "name": root.get("name") if isinstance(root.get("name"), str) else "", "_embedded": {"items": listed}, "truncated": state["truncated"]}
+
+
+def open_source(
+    kind: str,
+    url: str,
+    cfg: SourceConfig,
+    policy: Policy,
+    deadline: float | None,
+    item_path: str | None = None,
+) -> Opened:
     if kind == "yandex_public":
-        return _open_yandex(url, cfg, policy, deadline)
+        return _open_yandex(url, cfg, policy, deadline, item_path=item_path)
     if kind == "gdrive_public":
         doc_id = gdocs_document_id(url)
         if doc_id is not None:
@@ -633,18 +709,24 @@ def fetch_url(
     *,
     disk_free_mb: Callable[[Path], int],
     touch: Callable[[], None],
+    item_path: str | None = None,
+    declared_kind: str | None = None,
 ) -> dict[str, object]:
     """Стрим в <dst>.part, жёсткий max_bytes, общий дедлайн и мин. скорость. Под job-lock."""
     started = time.perf_counter()
     deadline = time.monotonic() + float(cfg.fetch_max_sec)
-    opened = open_source(kind, url, cfg, policy, deadline)
+    opened = open_source(kind, url, cfg, policy, deadline, item_path=item_path)
     part = dst.with_name(dst.name + ".part")
     try:
         meta = describe(opened)
         # MIME плейлиста отсекаем до записи на диск.
-        claimed = classify_media(str(meta["mime"] or ""), meta["name"])  # type: ignore[arg-type]
+        # pptx одиночная ссылка по-прежнему отклоняет (OFFICE_OTHER). Папка передаёт declared_kind.
+        if declared_kind == "pptx":
+            claimed = "pptx"
+        else:
+            claimed = classify_media(str(meta["mime"] or ""), meta["name"])  # type: ignore[arg-type]
         doc_kind: str | None = None
-        if claimed in documents.DOC_KINDS:
+        if claimed in documents.DOC_KINDS or claimed in ("pptx", "text"):
             # Документ по ссылке: потолок 40 МБ (не 4 ГиБ медиа).
             max_bytes = min(max_bytes, documents.doc_max_bytes())
         size = meta["size_bytes"]
@@ -667,9 +749,14 @@ def fetch_url(
                     break
                 if written == 0:
                     # Первые байты: магия PDF/DOCX даёт документу его лимит, даже если MIME общий.
-                    doc_kind = documents.detect_document(
-                        head=chunk, mime=str(meta["mime"] or ""), name=meta["name"]  # type: ignore[arg-type]
-                    )
+                    if declared_kind == "pptx":
+                        doc_kind = "pptx" if chunk.startswith(b"PK") else None
+                        if doc_kind is None:
+                            raise SourceError("unsupported_format", 400, "pptx_magic")
+                    else:
+                        doc_kind = documents.detect_document(
+                            head=chunk, mime=str(meta["mime"] or ""), name=meta["name"]  # type: ignore[arg-type]
+                        )
                     if doc_kind:
                         max_bytes = min(max_bytes, documents.doc_max_bytes())
                     elif claimed in documents.DOC_KINDS:
@@ -708,7 +795,10 @@ def fetch_url(
         opened.resp.close()
         part.unlink(missing_ok=True)
     elapsed = round(time.perf_counter() - started, 3)
-    resolved = doc_kind or classify_media(str(meta["mime"] or ""), meta["name"]) or opened.kind_hint  # type: ignore[arg-type]
+    if declared_kind == "pptx":
+        resolved = "pptx"
+    else:
+        resolved = doc_kind or classify_media(str(meta["mime"] or ""), meta["name"]) or opened.kind_hint  # type: ignore[arg-type]
     log.info(
         "source fetch tag=%s kind=%s bytes=%s elapsed=%.3f",
         safe_http.url_tag(str(dst)),

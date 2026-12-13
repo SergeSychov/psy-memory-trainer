@@ -1292,3 +1292,184 @@ test('course title unique: duplicate_course -> friendly neutral text, title step
   assert.equal(other.outgoing.length, 1);
   assert.doesNotMatch(other.outgoing[0].text, /уже есть/);
 });
+
+test('editor new course shows personal quota, not an unlimited editor workspace', () => {
+  const editor = ctx({
+    quota_remaining: null,
+    personal_quota_remaining: 2,
+    courses: [{ id: COURSES[0].id, title: COURSES[0].title, quota_remaining: null }],
+  });
+  let r = run(null, cmd('new'), editor);
+  r = run(r.session, btn(BTN.NEW_COURSE), editor);
+  r = run(r.session, text('Новый курс'), editor);
+  r = onEffectResult(r.session, { type: 'ensure_course', ok: true, course_id: '00000000-0000-0000-0000-000000000099' }, editor);
+  r = run(r.session, text('https://yadi.sk/i/AbCdEf123_-x'), editor);
+  r = onEffectResult(r.session, { type: 'probe_source', ok: true, name: 'a.mp3', size_bytes: 1000, duration_sec: 60, resolved_kind: 'audio' }, editor);
+  r = onEffectResult(r.session, { type: 'create_request', ok: true, request_id: 'req-9' }, editor);
+  assert.match(r.outgoing[0].text, /Осталось лекций в квоте: 2/);
+  assert.doesNotMatch(r.outgoing[0].text, /без ограничений/);
+  assert.match(r.outgoing[0].text, /новый курс/);
+});
+
+test('existing editor course shows that workspace quota, including unlimited', () => {
+  const editor = ctx({
+    personal_quota_remaining: 2,
+    quota_remaining: 2,
+    courses: [{ id: COURSES[0].id, title: 'Чужой', quota_remaining: null }],
+  });
+  let r = run(null, cmd('new'), editor);
+  r = run(r.session, btn(BTN.course(0)), editor);
+  r = run(r.session, text('https://yadi.sk/i/AbCdEf123_-x'), editor);
+  r = onEffectResult(r.session, { type: 'probe_source', ok: true, name: 'a.mp3', size_bytes: 1000, duration_sec: 60, resolved_kind: 'audio' }, editor);
+  r = onEffectResult(r.session, { type: 'create_request', ok: true, request_id: 'req-9' }, editor);
+  assert.match(r.outgoing[0].text, /Квота: без ограничений/);
+});
+
+test('folder flag off: drive folder still asks for one file', () => {
+  const s = toAwaitSource();
+  const r = run(s, text('https://drive.google.com/drive/folders/FakeFolder1'), ctx({ folder_upload: false }));
+  assert.deepEqual(r.effects, []);
+  assert.equal(r.outgoing[0].text, ERROR_TEXTS.folder);
+});
+
+test('folder flag on: drive folder lists first, card before any enqueue', () => {
+  const s = toAwaitSource();
+  const r = run(s, text('https://drive.google.com/drive/u/0/folders/FakeFolder1?usp=sharing'), ctx({ folder_upload: true }));
+  assert.equal(r.effects.length, 1);
+  assert.equal(r.effects[0].type, 'list_drive_folder');
+  assert.equal(r.effects[0].folder_id, 'FakeFolder1');
+  assert.equal(r.session.data.pending, 'list');
+  const listing = {
+    files: [
+      { id: 'FakeFile001', name: 'talk.mp3', mimeType: 'audio/mpeg', size: '1000', folder_path: ['2026-04-01 demo'] },
+      { id: 'FakeFile002', name: 'notes.pdf', mimeType: 'application/pdf', size: '100', folder_path: ['2026-04-01 demo'] },
+    ],
+  };
+  const card = onEffectResult(r.session, { type: 'list_drive_folder', ok: true, listing }, ctx({ folder_upload: true, personal_quota_remaining: 2 }));
+  assert.equal(card.session.step, 'folder_preview');
+  assert.equal(card.effects.length, 0);
+  assert.match(card.outgoing[0].text, /до 1 лекция/);
+  assert.match(card.outgoing[0].text, /Нажмите «Загрузить», чтобы начать./);
+  assert.deepEqual(card.outgoing[0].buttons[0].map((b) => b.label), ['✅ Загрузить', 'Отмена']);
+  assertSafeText(card.outgoing[0].text, 'folder card');
+  const go = run(card.session, btn('new:upload'), ctx({ folder_upload: true }));
+  assert.equal(go.effects[0].type, 'enqueue_folder');
+  assert.equal(go.effects[0].plan.lectures.length, 1);
+  assert.equal(go.effects[0].plan.lectures[0].origin.folder_path, '2026-04-01 demo');
+  assert.ok(go.effects[0].plan.lectures[0].files.some((f) => f.kind === 'pdf'));
+  const done = onEffectResult(go.session, { type: 'enqueue_folder', ok: true, created: 1 }, ctx());
+  assert.equal(done.session, null);
+  assert.match(done.outgoing[0].text, /Создано лекций: 1/);
+});
+
+test('folder flag on: documents-only lecture is extracted after upload, then queued as text', () => {
+  const s = toAwaitSource();
+  const listed = run(s, text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: true }));
+  assert.equal(listed.effects[0].type, 'probe_source');
+  const ask = onEffectResult(listed.session, { type: 'probe_source', ok: false, error: 'folder' }, ctx({ folder_upload: true }));
+  const card = onEffectResult(ask.session, {
+    type: 'list_yandex_folder',
+    ok: true,
+    listing: {
+      type: 'dir',
+      _embedded: {
+        items: [
+          { type: 'file', name: 'вебинар расшифровка.txt', path: '/вебинар расшифровка.txt', size: 8000, mime_type: 'text/plain' },
+          { type: 'file', name: 'slides.pptx', path: '/slides.pptx', size: 2000, mime_type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
+        ],
+      },
+    },
+  }, ctx({ folder_upload: true, personal_quota_remaining: 2 }));
+  assert.match(card.outgoing[0].text, /до 2 лекции/);
+  assert.equal(card.effects.length, 0);
+  const go = run(card.session, btn('new:upload'), ctx({ folder_upload: true }));
+  assert.equal(go.effects[0].type, 'extract_folder_docs');
+  assert.equal(go.effects[0].files.length, 2);
+  assert.ok(go.effects[0].files.every((f) => f.url && f.key));
+  const body = 'Текст расшифровки. '.repeat(200);
+  const queued = onEffectResult(go.session, {
+    type: 'extract_folder_docs',
+    ok: true,
+    files: [
+      { key: go.effects[0].files.find((f) => f.kind === 'text').key, ok: true, text: body },
+      { key: go.effects[0].files.find((f) => f.kind === 'pptx').key, ok: true, text: 'Текст слайда.' },
+    ],
+  }, ctx({ folder_upload: true }));
+  assert.equal(queued.effects[0].type, 'enqueue_folder');
+  assert.equal(queued.effects[0].plan.lectures[0].primary.media_kind, 'text');
+  assert.equal(queued.effects[0].plan.lectures.length, 1);
+  assert.equal(queued.effects[0].plan.lectures[0].primary.source_kind, 'text');
+  assert.ok(queued.effects[0].plan.lectures[0].primary.text.includes('Текст расшифровки'));
+  assert.doesNotMatch(queued.effects[0].plan.lectures[0].primary.text, /Текст слайда/);
+  assert.equal(queued.outgoing.length, 0);
+});
+
+test('folder flag on: closed link explains how to open access', () => {
+  const s = toAwaitSource();
+  const listed = run(s, text('https://drive.google.com/drive/folders/FakeFolder1'), ctx({ folder_upload: true }));
+  const r = onEffectResult(listed.session, { type: 'list_drive_folder', ok: false, error: 'not_public' }, ctx({ folder_upload: true }));
+  assert.match(r.outgoing[0].text, /Все, у кого есть ссылка/);
+  assert.match(r.outgoing[0].text, /Поделиться/);
+  assert.equal(r.session.step, 'await_source');
+});
+
+test('folder flag on: yandex folder from probe is listed, cancel downloads nothing', () => {
+  const s = toAwaitSource();
+  const probed = run(s, text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: true }));
+  assert.equal(probed.effects[0].type, 'probe_source');
+  const listed = onEffectResult(probed.session, { type: 'probe_source', ok: false, error: 'folder' }, ctx({ folder_upload: true }));
+  assert.equal(listed.effects[0].type, 'list_yandex_folder');
+  const card = onEffectResult(listed.session, {
+    type: 'list_yandex_folder',
+    ok: true,
+    listing: {
+      type: 'dir',
+      _embedded: { items: [{ type: 'file', name: 'a.mp3', path: '/a.mp3', size: 10, mime_type: 'audio/mpeg' }] },
+    },
+  }, ctx({ folder_upload: true, personal_quota_remaining: 1 }));
+  assert.equal(card.session.step, 'folder_preview');
+  const cancel = run(card.session, btn('new:cancel'), ctx({ folder_upload: true }));
+  assert.equal(cancel.session, null);
+  assert.deepEqual(cancel.effects, []);
+  assert.match(cancel.outgoing[0].text, /отменено/i);
+});
+
+test('folder link: Yandex /d/ works when the sandbox has no URL class (flagged user)', () => {
+  const RealURL = global.URL;
+  global.URL = undefined;
+  try {
+    const flagged = run(toAwaitSource(), text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: true }));
+    assert.deepEqual(flagged.effects, [{ type: 'probe_source', source_kind: 'yandex_public', url: 'https://disk.yandex.ru/d/FakeKey1', maybe_folder: true }]);
+    const plain = run(toAwaitSource(), text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: false }));
+    assert.deepEqual(plain.effects, [{ type: 'probe_source', source_kind: 'yandex_public', url: 'https://disk.yandex.ru/d/FakeKey1', maybe_folder: true }]);
+  } finally {
+    global.URL = RealURL;
+  }
+});
+
+function docsCardFor(items) {
+  const s = toAwaitSource();
+  const listed = run(s, text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: true }));
+  const ask = onEffectResult(listed.session, { type: 'probe_source', ok: false, error: 'folder' }, ctx({ folder_upload: true }));
+  const card = onEffectResult(ask.session, { type: 'list_yandex_folder', ok: true, listing: { type: 'dir', _embedded: { items } } }, ctx({ folder_upload: true }));
+  return run(card.session, btn('new:upload'), ctx({ folder_upload: true }));
+}
+
+test('folder docs: too little text says how many chars, ends dialog, no buttons', () => {
+  const go = docsCardFor([{ type: 'file', name: 'Расшифровка.pdf', path: '/Расшифровка.pdf', size: 18000, mime_type: 'application/pdf' }]);
+  assert.equal(go.effects[0].type, 'extract_folder_docs');
+  const short = 'Процесс согласования договора. '.repeat(60).slice(0, 1352);
+  const r = onEffectResult(go.session, { type: 'extract_folder_docs', ok: true, files: [{ key: go.effects[0].files[0].key, ok: true, text: short }] }, ctx({ folder_upload: true }));
+  assert.equal(r.effects.length, 0);
+  assert.equal(r.session, null);
+  assert.match(r.outgoing[0].text, /В документах слишком мало текста для лекции \(1352 символа, нужно от 2 000\)/);
+  assert.ok(!r.outgoing[0].buttons || r.outgoing[0].buttons.length === 0);
+});
+
+test('folder docs: unreadable file names the file and mentions a scan', () => {
+  const go = docsCardFor([{ type: 'file', name: 'Скан.pdf', path: '/Скан.pdf', size: 18000, mime_type: 'application/pdf' }]);
+  const r = onEffectResult(go.session, { type: 'extract_folder_docs', ok: true, files: [{ key: go.effects[0].files[0].key, ok: false, text: '', error: 'no_text' }] }, ctx({ folder_upload: true }));
+  assert.equal(r.session, null);
+  assert.match(r.outgoing[0].text, /Не удалось прочитать файл «Скан\.pdf» — возможно, это скан без текста/);
+  assert.ok(!r.outgoing[0].buttons || r.outgoing[0].buttons.length === 0);
+});

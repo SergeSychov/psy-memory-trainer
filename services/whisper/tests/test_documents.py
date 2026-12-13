@@ -933,3 +933,31 @@ def test_extract_logs_have_no_names_or_text(client, data_dir, caplog):
     logged = "\n".join(record.getMessage() for record in caplog.records)
     assert "secret-lecture-name" not in logged
     assert "Уникальная фраза" not in logged
+
+
+def test_extract_pptx_reads_slides_in_order(tmp_path):
+    slide1 = (
+        '<?xml version="1.0"?>'
+        '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        "<a:t>Вторая страница</a:t></p:sld>"
+    )
+    slide2 = (
+        '<?xml version="1.0"?>'
+        '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        "<a:t>Первая &amp; страница</a:t></p:sld>"
+    )
+    # Имена не по порядку: slide2 должен встать перед slide10.
+    target = tmp_path / "slides.pptx"
+    target.write_bytes(
+        make_zip(
+            {
+                "ppt/slides/slide2.xml": slide2.encode(),
+                "ppt/slides/slide10.xml": slide1.encode(),
+                "[Content_Types].xml": b"<Types/>",
+            }
+        )
+    )
+    text, pages, truncated = documents.extract_pptx(target)
+    assert pages == 2
+    assert truncated is False
+    assert text.index("Первая & страница") < text.index("Вторая страница")

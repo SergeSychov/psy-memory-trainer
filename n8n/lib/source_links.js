@@ -311,20 +311,121 @@ function isInternalHost(hostname) {
   return INTERNAL_SUFFIXES.some((s) => hostname.endsWith(s));
 }
 
+/**
+ * Regex parser used when the runtime has no URL class (the n8n Code sandbox).
+ * Returns the same shape the code reads from URL: protocol, username, password, port,
+ * hostname, pathname, searchParams entries. Conservative: anything odd is refused.
+ * @param {string} s normalized https URL
+ */
+function parseHttpsNoUrl(s) {
+  const m = s.match(/^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/);
+  if (!m) return null;
+  const protocol = m[1].toLowerCase() + ':';
+  let auth = m[2];
+  let username = '';
+  let password = '';
+  const at = auth.lastIndexOf('@');
+  if (at >= 0) {
+    const ui = auth.slice(0, at);
+    auth = auth.slice(at + 1);
+    const c = ui.indexOf(':');
+    username = c >= 0 ? ui.slice(0, c) : ui;
+    password = c >= 0 ? ui.slice(c + 1) : '';
+    if (!username && !password) username = '@'; // bare "@" still means credentials were present
+  }
+  let host = auth;
+  let port = '';
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']');
+    if (end < 0) return null;
+    const rest = host.slice(end + 1);
+    host = host.slice(0, end + 1);
+    if (rest) {
+      if (!/^:\d*$/.test(rest)) return null;
+      port = rest.slice(1);
+    }
+  } else {
+    const c = host.lastIndexOf(':');
+    if (c >= 0) {
+      port = host.slice(c + 1);
+      host = host.slice(0, c);
+      if (!/^\d*$/.test(port)) return null;
+    }
+  }
+  if (!host) return null;
+  if (/[\\%/@?#\s]/.test(host)) return null; // encoded or backslash hosts: refuse rather than guess
+  if (port !== '' && Number(port) > 65535) return null;
+  if (port !== '' && Number(port) === 443) port = '';
+  const hostname = host.toLowerCase();
+  let path = m[3] || '';
+  if (/[\\]/.test(path)) return null;
+  if (!path.startsWith('/')) path = '/' + path;
+  const segs = path.split('/');
+  const out = [];
+  for (let i = 0; i < segs.length; i += 1) {
+    const seg = segs[i];
+    const last = i === segs.length - 1;
+    if (seg === '.' || seg === '%2e' || seg === '%2E') {
+      if (last) out.push('');
+    } else if (seg === '..' || /^\.(%2e|%2E)$|^(%2e|%2E)\.$|^(%2e|%2E)(%2e|%2E)$/i.test(seg)) {
+      out.pop();
+      if (last) out.push('');
+    } else {
+      out.push(seg);
+    }
+  }
+  let pathname = out.join('/');
+  if (!pathname.startsWith('/')) pathname = '/' + pathname;
+  pathname = pathname.replace(/[^\x00-\x7f]/g, (ch) => encodeURIComponent(ch));
+  const query = m[4] ? m[4].slice(1) : '';
+  const entries = [];
+  for (const part of query.split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    const k = eq >= 0 ? part.slice(0, eq) : part;
+    const v = eq >= 0 ? part.slice(eq + 1) : '';
+    const dec = (x) => {
+      const plus = x.replace(/\+/g, ' ');
+      try {
+        return decodeURIComponent(plus);
+      } catch (_e) {
+        return plus;
+      }
+    };
+    entries.push([dec(k), dec(v)]);
+  }
+  return {
+    protocol,
+    username,
+    password,
+    port,
+    hostname,
+    pathname,
+    searchParams: { entries: () => entries[Symbol.iterator]() },
+  };
+}
+
 function parseHttps(raw) {
   if (typeof raw !== 'string') return null;
   const s = normalizeLinkText(raw);
   if (!s || s.length > LIMITS.url_max_length || hasControlOrSpace(s)) return null;
   let u;
   try {
-    u = new URL(s);
+    u = typeof URL === 'function' ? new URL(s) : parseHttpsNoUrl(s);
   } catch (_e) {
     return null;
   }
+  if (!u) return null;
   if (u.protocol !== 'https:') return null;
   if (u.username || u.password) return null;
   if (u.port && u.port !== '443') return null;
   return u;
+}
+
+function formEncode(v) {
+  return encodeURIComponent(v)
+    .replace(/%20/g, '+')
+    .replace(/[!'()~]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
 }
 
 function canonicalQuery(u) {
@@ -333,9 +434,12 @@ function canonicalQuery(u) {
     if (!isTrackingParam(k)) kept.push([k, v]);
   }
   if (!kept.length) return '';
-  const p = new URLSearchParams();
-  for (const [k, v] of kept) p.append(k, v);
-  return `?${p.toString()}`;
+  if (typeof URLSearchParams === 'function') {
+    const p = new URLSearchParams();
+    for (const [k, v] of kept) p.append(k, v);
+    return '?' + p.toString();
+  }
+  return '?' + kept.map(([k, v]) => formEncode(k) + '=' + formEncode(v)).join('&');
 }
 
 function classifyYandex(u) {

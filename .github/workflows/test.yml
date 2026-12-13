@@ -30,6 +30,8 @@ jobs:
           n8n/lib/channel_core.test.js
           n8n/lib/lecture_intake.test.js
           n8n/lib/migration_0017.test.js
+          n8n/lib/migration_0019.test.js
+          n8n/lib/folder_upload.test.js
           n8n/lib/migration_0008.test.js
           n8n/lib/migration_0009.test.js
           n8n/lib/migration_0010.test.js
