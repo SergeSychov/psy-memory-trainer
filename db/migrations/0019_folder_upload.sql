@@ -171,7 +171,7 @@ BEGIN
         END IF;
     END IF;
 
-    v_batch := 'b' || replace(extensions.gen_random_uuid()::text, '-', '');
+    v_batch := 'b' || replace(gen_random_uuid()::text, '-', '');
     created := 0;
 
     FOR v_item IN SELECT e.item FROM jsonb_array_elements(p_plan -> 'lectures') AS e(item)
