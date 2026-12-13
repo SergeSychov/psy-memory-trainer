@@ -618,8 +618,14 @@ function handleSourceText(env) {
 
   const urls = collectSourceUrls(normalizeLinkText(text), event.link_urls);
   if (urls.length) {
-    const cls = classifySource(urls[0]);
+    let cls = classifySource(urls[0]);
     const folder = flagOn(env.ctx) ? classifyFolderLink(urls[0]) : null;
+    // The n8n Code sandbox has no URL class, so classifySource rejects every link that has no
+    // regex fast path. classifyFolderLink is regex-only: for flagged users trust it for a
+    // Yandex /d/ link (the probe decides folder or file).
+    if (cls.error && folder && folder.provider === 'yandex') {
+      cls = { kind: 'yandex_public', canonical: folder.canonical, maybe_folder: true };
+    }
     if (folder && folder.provider === 'gdrive') {
       const outgoing = urls.length > 1 ? [mk(to, T.multipleLinks)] : [];
       const next = sessionBump(env, { pending: 'list', source: { kind: 'gdrive_folder', url: folder.canonical, folder_id: folder.folder_id } });

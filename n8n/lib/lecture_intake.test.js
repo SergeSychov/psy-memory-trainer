@@ -1433,3 +1433,16 @@ test('folder flag on: yandex folder from probe is listed, cancel downloads nothi
   assert.deepEqual(cancel.effects, []);
   assert.match(cancel.outgoing[0].text, /отменено/i);
 });
+
+test('folder link: Yandex /d/ works when the sandbox has no URL class (flagged user)', () => {
+  const RealURL = global.URL;
+  global.URL = undefined;
+  try {
+    const flagged = run(toAwaitSource(), text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: true }));
+    assert.deepEqual(flagged.effects, [{ type: 'probe_source', source_kind: 'yandex_public', url: 'https://disk.yandex.ru/d/FakeKey1', maybe_folder: true }]);
+    const plain = run(toAwaitSource(), text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: false }));
+    assert.deepEqual(plain.effects, []);
+  } finally {
+    global.URL = RealURL;
+  }
+});
