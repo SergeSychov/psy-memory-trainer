@@ -10,6 +10,7 @@ const {
   planFolder,
   composeLectureText,
   applyExtractedTexts,
+  lectureTitleFromFile,
   docFileKey,
   summaryText,
   quotaLabel,
@@ -146,7 +147,7 @@ test('closed yandex payload is not_public and does not echo a url', () => {
   assert.equal(JSON.stringify(parsed).includes('http'), false);
 });
 
-test('plan: dated subfolder is one lecture, root files are one lecture, documents stay on it', () => {
+test('plan: dated subfolder is one lecture, a root file is its own lecture, documents stay on the audio', () => {
   const plan = planFolder({ provider: 'yandex', folderUrl: FOLDER, listing: YANDEX_LISTING, known: [] });
   assert.equal(plan.lectures.length, 3);
   const first = plan.lectures.find((l) => l.lecture_date === '2026-01-02');
@@ -155,7 +156,7 @@ test('plan: dated subfolder is one lecture, root files are one lecture, document
   assert.equal(first.primary.media_kind, 'audio');
   assert.equal(first.primary.yandex_path, '/2026-01-02 demo/talk.mp3');
   assert.ok(first.files.some((f) => f.kind === 'pdf'));
-  assert.equal(plan.lectures.find((l) => l.title === 'Файлы в корне').lecture_date, null);
+  assert.equal(plan.lectures.find((l) => l.group === 'root-file').title, 'loose');
   assert.equal(plan.undated_files, 1);
   assert.equal(plan.text_only, 0);
   assert.equal(plan.duration_known, false);
@@ -199,7 +200,7 @@ test('drive file already loaded by id is skipped', () => {
   assert.equal(dated.mode, 'documents');
   assert.ok(dated.files.some((f) => f.kind === 'docx'));
   assert.ok(!dated.files.some((f) => f.name === 'talk.mp4'));
-  assert.ok(plan.lectures.some((l) => l.mode === 'audio' && l.title === 'Файлы в корне'));
+  assert.ok(plan.lectures.some((l) => l.mode === 'audio' && l.group === 'root-file'));
 });
 
 test('cap: more than 60 files is flagged and nothing is queued', () => {
@@ -249,7 +250,7 @@ test('charged quota: new course uses personal workspace, existing course uses it
   assert.equal(chargedQuota({ course_id: 'course-editor', course_title: 'Чужой' }, ctx), null);
   assert.equal(chargedQuota({ course_id: 'course-own' }, ctx), 1);
   const cardNew = summaryText({ lectures: [{ queue: true }], types: {}, file_count: 1 }, chargedQuota({ created_new_course: true, course_title: 'Новый' }, ctx));
-  assert.match(cardNew, /Останется лекций: 1/);
+  assert.match(cardNew, /Спишется до 1 лекция/);
   assert.doesNotMatch(cardNew, /без ограничений/);
   const cardEditor = summaryText({ lectures: [{}], types: {}, file_count: 1 }, chargedQuota({ course_id: 'course-editor' }, ctx));
   assert.doesNotMatch(cardEditor, /Останется|без ограничений/i);
@@ -333,10 +334,10 @@ test('documents without a transcript use the documents in name order and truncat
 test('summary card has no urls and names the cap', () => {
   const plan = planFolder({ provider: 'yandex', folderUrl: FOLDER, listing: YANDEX_LISTING, known: [] });
   const text = summaryText(plan, 2);
-  assert.match(text, /→ 3 лекции/);
+  assert.match(text, /→ до 3 лекции/);
   assert.doesNotMatch(text, /Пропущено/);
   assert.doesNotMatch(text, /Длительность/);
-  assert.match(text, /Не хватит квоты: нужно 3, осталось 2/);
+  assert.match(text, /Квоты хватит на 2/);
   assert.doesNotMatch(text, /https?:\/\//);
   assert.doesNotMatch(text, /FakeKey1/);
   const capped = planFolder({
@@ -364,13 +365,163 @@ test('folder card: short friendly text, no prices or limits, correct plurals', (
   const card = summaryText(plan, null);
   assert.equal(card, [
     '📁 Папка «Тест папка»',
-    '1 файл (PDF, 18 КБ) → 1 лекция',
-    '• Файлы в корне — документы',
-    'Спишется 1 лекция из квоты, только если обработка пройдёт успешно.',
+    '1 файл (PDF, 18 КБ) → до 1 лекция',
+    '• Расшифровка — документы',
+    'Спишется до 1 лекция, только если обработка пройдёт успешно.',
     'Нажмите «Загрузить», чтобы начать.',
   ].join('\n'));
   assert.doesNotMatch(card, /\$|потолок|Длительность|Пропущено|Останется/);
   const limited = summaryText(plan, 3);
-  assert.match(limited, /Останется лекций: 2\./);
+  assert.match(limited, /Спишется до 1 лекция/);
   assert.doesNotMatch(card, /\bла\b|вспомнил/i);
+});
+
+test('main text is the longest document; a short file named расшифровка does not win', () => {
+  const files = [
+    { name: 'Расшифровка.pdf', folder_path: '2026-06-01 topic', role: 'document' },
+    { name: 'lecture.pdf', folder_path: '2026-06-01 topic', role: 'document' },
+  ];
+  const extracted = [
+    { key: docFileKey('2026-06-01 topic', 'Расшифровка.pdf'), ok: true, text: 'К'.repeat(1352) },
+    { key: docFileKey('2026-06-01 topic', 'lecture.pdf'), ok: true, text: 'Д'.repeat(49130) },
+  ];
+  const composed = composeLectureText(files, extracted);
+  assert.equal(composed.main_name, 'lecture.pdf');
+  assert.ok(composed.text.startsWith('Д'));
+  assert.ok(composed.text.includes('Дополнительно:'));
+});
+
+test('transcript name wins only when lengths are within 30 percent', () => {
+  const files = [
+    { name: 'notes.pdf', folder_path: 'd' },
+    { name: 'talk расшифровка.txt', folder_path: 'd' },
+  ];
+  const close = composeLectureText(files, [
+    { key: docFileKey('d', 'notes.pdf'), ok: true, text: 'Н'.repeat(10000) },
+    { key: docFileKey('d', 'talk расшифровка.txt'), ok: true, text: 'Р'.repeat(8000) },
+  ]);
+  assert.equal(close.main_name, 'talk расшифровка.txt');
+  const far = composeLectureText(files, [
+    { key: docFileKey('d', 'notes.pdf'), ok: true, text: 'Н'.repeat(10000) },
+    { key: docFileKey('d', 'talk расшифровка.txt'), ok: true, text: 'Р'.repeat(6000) },
+  ]);
+  assert.equal(far.main_name, 'notes.pdf');
+});
+
+test('summary is never the main text even when it is the longest', () => {
+  const files = [
+    { name: 'саммари.txt', folder_path: 'd' },
+    { name: 'notes.pdf', folder_path: 'd' },
+  ];
+  const composed = composeLectureText(files, [
+    { key: docFileKey('d', 'саммари.txt'), ok: true, text: 'С'.repeat(20000) },
+    { key: docFileKey('d', 'notes.pdf'), ok: true, text: 'Н'.repeat(3000) },
+  ]);
+  assert.equal(composed.main_name, 'notes.pdf');
+});
+
+test('root PDFs become separate lectures; a shared date prefix is one lecture; copies are dropped', () => {
+  const listing = {
+    type: 'dir',
+    _embedded: {
+      items: [
+        { type: 'file', name: '03. First topic.pdf', path: '/03. First topic.pdf', size: 1000, mime_type: 'application/pdf' },
+        { type: 'file', name: '04. Second topic.pdf', path: '/04. Second topic.pdf', size: 1000, mime_type: 'application/pdf' },
+        { type: 'file', name: '03. First topic (1).pdf', path: '/copy.pdf', size: 1000, mime_type: 'application/pdf' },
+        { type: 'file', name: '2026-12-10_notes.txt', path: '/n.txt', size: 100, mime_type: 'text/plain' },
+        { type: 'file', name: '2026-12-10_саммари.txt', path: '/s.txt', size: 80, mime_type: 'text/plain' },
+      ],
+    },
+  };
+  const plan = planFolder({ provider: 'yandex', folderUrl: FOLDER, listing, known: [] });
+  const titles = plan.lectures.map((l) => l.title).sort();
+  assert.deepEqual(titles, ['2026-12-10', 'First topic', 'Second topic']);
+  assert.equal(plan.lectures.find((l) => l.title === '2026-12-10').group, 'root-date');
+  assert.equal(plan.lectures.find((l) => l.title === 'First topic').group, 'root-file');
+  assert.equal(plan.skipped_files, 1);
+  const card = summaryText(plan, null);
+  assert.match(card, /до 3 лекции/);
+  assert.match(card, /В корне до 3 лекции/);
+  assert.doesNotMatch(card, /Файлы в корне/);
+});
+
+test('plan works when the URL class is missing', () => {
+  const RealURL = global.URL;
+  global.URL = undefined;
+  try {
+    const link = classifyFolderLink('https://disk.yandex.ru/d/FakeKey1');
+    assert.equal(link.provider, 'yandex');
+    const drive = classifyFolderLink('https://drive.google.com/drive/folders/FakeFolder1');
+    assert.equal(drive.provider, 'gdrive');
+    const plan = planFolder({ provider: 'yandex', folderUrl: FOLDER, listing: YANDEX_LISTING, known: [] });
+    assert.ok(plan.lectures.length >= 1);
+    assert.equal(plan.error, null);
+    assert.doesNotMatch(summaryText(plan, null), /Файлы в корне|\$/);
+  } finally {
+    global.URL = RealURL;
+  }
+});
+
+test('a root file already stored under its own name is not queued again', () => {
+  const listing = {
+    type: 'dir',
+    _embedded: { items: [{ type: 'file', name: '03. First topic.pdf', path: '/03. First topic.pdf', size: 1000, mime_type: 'application/pdf' }] },
+  };
+  const plan = planFolder({
+    provider: 'yandex',
+    folderUrl: FOLDER,
+    listing,
+    known: [{ origin_url: FOLDER, origin_path: '03. First topic.pdf', file_names: ['03. First topic.pdf'] }],
+  });
+  assert.equal(plan.lectures.length, 0);
+  assert.ok(plan.skipped_files >= 1);
+});
+
+test('a summary by itself is not a lecture, and the same extracted text is one lecture', () => {
+  const listing = {
+    type: 'dir',
+    _embedded: { items: [{ type: 'file', name: 'саммари.txt', path: '/s.txt', size: 100, mime_type: 'text/plain' }] },
+  };
+  const plan = planFolder({ provider: 'yandex', folderUrl: FOLDER, listing, known: [] });
+  assert.equal(plan.lectures.length, 0);
+  assert.equal(plan.skipped_summary, 1);
+  assert.match(summaryText(plan, null), /Саммари и пересказ отдельно лекцией не становятся/);
+  const text = 'Т'.repeat(3000);
+  const applied = applyExtractedTexts([
+    { mode: 'documents', group: 'root-file', title: 'A', origin: { folder_path: 'a.pdf' }, files: [{ name: 'a.pdf', kind: 'pdf', role: 'document' }] },
+    { mode: 'documents', group: 'root-file', title: 'B', origin: { folder_path: 'b.pdf' }, files: [{ name: 'b.pdf', kind: 'pdf', role: 'document' }] },
+  ], [
+    { key: docFileKey('a.pdf', 'a.pdf'), ok: true, text },
+    { key: docFileKey('b.pdf', 'b.pdf'), ok: true, text },
+  ]);
+  assert.equal(applied.lectures.length, 1);
+  assert.equal(applied.lectures[0].title, 'a');
+  assert.deepEqual(applied.dup_names, ['b']);
+});
+
+test('lecture title keeps the date in a single file name and drops numbering', () => {
+  assert.equal(lectureTitleFromFile('03. First topic (1).pdf'), 'First topic');
+  assert.equal(lectureTitleFromFile('2026-12-10_notes.txt'), '2026-12-10 notes');
+});
+
+test('quota keeps the first lectures and reports the rest', () => {
+  const { limitByQuota, folderDoneText } = require('./folder_upload');
+  const lectures = [
+    { title: 'A', group: 'subfolder' },
+    { title: 'B', group: 'root-file' },
+    { title: 'C', group: 'root-file' },
+  ];
+  const limited = limitByQuota(lectures, 1);
+  assert.deepEqual(limited.take.map((l) => l.title), ['A']);
+  assert.equal(limited.left.length, 2);
+  const text = folderDoneText({
+    created: [{ title: 'A', several: true, main_name: 'notes.pdf' }],
+    short: ['tiny.pdf'],
+    left: limited.left,
+  });
+  assert.match(text, /Создано лекций: 1/);
+  assert.match(text, /Основной текст: notes.pdf/);
+  assert.match(text, /слишком мало текста — tiny.pdf/);
+  assert.match(text, /Не вошло в квоту: B, C/);
+  assert.doesNotMatch(text, /\$/);
 });

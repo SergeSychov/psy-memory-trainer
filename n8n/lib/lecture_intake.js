@@ -50,6 +50,8 @@ const {
   planFolder,
   summaryText,
   applyExtractedTexts,
+  limitByQuota,
+  folderDoneText,
   docFileKey,
   quotaLabel,
   chargedQuota,
@@ -785,11 +787,26 @@ function startFolderUpload(env) {
       files: docs,
     }]);
   }
-  return result(sessionBump(env, { pending: 'enqueue' }), [], [{
+  const quota = folderQuota(session, env.ctx);
+  const limited = limitByQuota(queued, quota);
+  if (!limited.take.length) {
+    return result(null, [mk(to, 'Квота закончилась. Ничего не поставлено. Можно начать заново: «Добавить лекцию».')], []);
+  }
+  const note = folderDoneText({
+    created: limited.take.map((l) => ({ title: l.title, main_name: l.main_name, several: l.several })),
+    left: limited.left,
+  });
+  return result(sessionBump(env, { pending: 'enqueue', folder_note: note }), [], [{
     type: 'enqueue_folder',
     course_id: session.data.course_id || null,
-    plan: { file_count: plan.file_count || 0, lectures: queued.map(enqueueShape) },
+    plan: { file_count: plan.file_count || 0, lectures: limited.take.map(enqueueShape) },
   }]);
+}
+
+function folderQuota(session, ctx) {
+  const specific = chargedQuota(session && session.data, ctx);
+  if (specific !== undefined) return specific;
+  return ctx ? ctx.quota_remaining : undefined;
 }
 
 function enqueueShape(lecture) {
@@ -838,25 +855,35 @@ function sanitizeNameSafe(nm) {
   return String(nm || '').replace(/[\r\n]+/g, ' ').slice(0, 80);
 }
 
-function onExtractFolder(session, res, to) {
+function onExtractFolder(session, res, to, ctx) {
   const plan = (session.data && session.data.folder_plan) || {};
   if (!res || res.ok === false) {
     return result(null, [mk(to, errorText((res && res.error) || 'download_failed') + ' Ничего не поставлено в очередь. Можно начать заново: «Добавить лекцию».')], []);
   }
   const applied = applyExtractedTexts(plan.lectures || [], res.files || []);
-  if (!applied.lectures.length) {
-    // Terminal: nothing queued. Drop the folder card so the buttons are not offered again.
+  const quota = folderQuota(session, ctx);
+  const limited = limitByQuota(applied.lectures, quota);
+  if (!limited.take.length) {
+    if (typeof quota === 'number' && quota <= 0 && applied.lectures.length) {
+      return result(null, [mk(to, 'Квота закончилась. Ничего не поставлено. Можно начать заново: «Добавить лекцию».')], []);
+    }
     return result(null, [mk(to, folderDocsFailText(applied.skipped || []))], []);
   }
-  const note = applied.truncated ? ' Часть текста обрезана по лимиту.' : '';
-  const short = applied.skipped_short ? ` Не поставлено из‑за короткого текста: ${applied.skipped_short}.` : '';
+  const skippedRows = applied.skipped || [];
+  const note = folderDoneText({
+    created: limited.take.map((l) => ({ title: l.title, main_name: l.main_name, several: l.several })),
+    short: skippedRows.filter((s) => s && !s.unreadable).flatMap((s) => (s.names && s.names.length ? s.names : [s.title])),
+    unread: skippedRows.filter((s) => s && s.unreadable).flatMap((s) => s.names || []),
+    dups: applied.dup_names,
+    left: limited.left,
+  });
   return result(
-    { ...session, data: { ...session.data, pending: 'enqueue', folder_note: `${note}${short}`.trim() } },
+    { ...session, data: { ...session.data, pending: 'enqueue', folder_note: note } },
     [],
     [{
       type: 'enqueue_folder',
       course_id: session.data.course_id || null,
-      plan: { file_count: plan.file_count || 0, lectures: applied.lectures.map(enqueueShape) },
+      plan: { file_count: plan.file_count || 0, lectures: limited.take.map(enqueueShape) },
     }],
   );
 }
@@ -1012,7 +1039,8 @@ function onEnqueue(session, res, to) {
   if (res && res.ok) {
     const n = Number(res.created) || 0;
     const extra = (session && session.data && session.data.folder_note) || '';
-    return result(null, [mk(to, `Принято лекций: ${n}. Скачивание и обработка начнутся в очереди. Квота спишется только если обработка пройдёт успешно.${extra ? ` ${extra}` : ''}`)], []);
+    const text = extra || ('Принято лекций: ' + n + '. Квота спишется только если обработка пройдёт успешно.');
+    return result(null, [mk(to, text)], []);
   }
   const reason = res && res.reason;
   const text = ({
@@ -1057,7 +1085,7 @@ function onEffectResult(session, res, ctx = {}) {
   if ((res.type === 'list_yandex_folder' || res.type === 'list_drive_folder') && pending === 'list') {
     return onList(session, res, to, ctx);
   }
-  if (res.type === 'extract_folder_docs' && pending === 'extract_docs') return onExtractFolder(session, res, to);
+  if (res.type === 'extract_folder_docs' && pending === 'extract_docs') return onExtractFolder(session, res, to, ctx);
   if (res.type === 'enqueue_folder' && pending === 'enqueue') return onEnqueue(session, res, to);
   if (res.type === 'upload_inbox' && pending === 'upload') return onUpload(session, res, to);
   if (res.type === 'extract_text' && pending === 'extract') return onExtract(session, res, to);

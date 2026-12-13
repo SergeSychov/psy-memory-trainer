@@ -1348,9 +1348,8 @@ test('folder flag on: drive folder lists first, card before any enqueue', () => 
   const card = onEffectResult(r.session, { type: 'list_drive_folder', ok: true, listing }, ctx({ folder_upload: true, personal_quota_remaining: 2 }));
   assert.equal(card.session.step, 'folder_preview');
   assert.equal(card.effects.length, 0);
-  assert.match(card.outgoing[0].text, /→ 1 лекция/);
+  assert.match(card.outgoing[0].text, /до 1 лекция/);
   assert.match(card.outgoing[0].text, /Нажмите «Загрузить», чтобы начать./);
-  assert.match(card.outgoing[0].text, /Останется лекций: 1/);
   assert.deepEqual(card.outgoing[0].buttons[0].map((b) => b.label), ['✅ Загрузить', 'Отмена']);
   assertSafeText(card.outgoing[0].text, 'folder card');
   const go = run(card.session, btn('new:upload'), ctx({ folder_upload: true }));
@@ -1360,7 +1359,7 @@ test('folder flag on: drive folder lists first, card before any enqueue', () => 
   assert.ok(go.effects[0].plan.lectures[0].files.some((f) => f.kind === 'pdf'));
   const done = onEffectResult(go.session, { type: 'enqueue_folder', ok: true, created: 1 }, ctx());
   assert.equal(done.session, null);
-  assert.match(done.outgoing[0].text, /Принято лекций: 1/);
+  assert.match(done.outgoing[0].text, /Создано лекций: 1/);
 });
 
 test('folder flag on: documents-only lecture is extracted after upload, then queued as text', () => {
@@ -1381,7 +1380,7 @@ test('folder flag on: documents-only lecture is extracted after upload, then que
       },
     },
   }, ctx({ folder_upload: true, personal_quota_remaining: 2 }));
-  assert.match(card.outgoing[0].text, /Файлы в корне — документы/);
+  assert.match(card.outgoing[0].text, /до 2 лекции/);
   assert.equal(card.effects.length, 0);
   const go = run(card.session, btn('new:upload'), ctx({ folder_upload: true }));
   assert.equal(go.effects[0].type, 'extract_folder_docs');
@@ -1398,9 +1397,10 @@ test('folder flag on: documents-only lecture is extracted after upload, then que
   }, ctx({ folder_upload: true }));
   assert.equal(queued.effects[0].type, 'enqueue_folder');
   assert.equal(queued.effects[0].plan.lectures[0].primary.media_kind, 'text');
+  assert.equal(queued.effects[0].plan.lectures.length, 1);
   assert.equal(queued.effects[0].plan.lectures[0].primary.source_kind, 'text');
-  assert.ok(queued.effects[0].plan.lectures[0].primary.text.startsWith(body.trim()) || queued.effects[0].plan.lectures[0].primary.text.includes('Текст расшифровки'));
-  assert.match(queued.effects[0].plan.lectures[0].primary.text, /Дополнительно:/);
+  assert.ok(queued.effects[0].plan.lectures[0].primary.text.includes('Текст расшифровки'));
+  assert.doesNotMatch(queued.effects[0].plan.lectures[0].primary.text, /Текст слайда/);
   assert.equal(queued.outgoing.length, 0);
 });
 
