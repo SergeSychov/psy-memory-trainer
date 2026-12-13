@@ -567,9 +567,11 @@ function planFolder(input) {
   if (durationKnown) durationSec = mediaDuration.reduce((s, d) => s + d, 0);
 
   const overCap = !!(parsed.overCap || parsed.seen > FILE_CAP);
+  const rootName = input && input.listing && typeof input.listing === 'object' ? (input.listing.name || input.listing.folder_name || '') : '';
   return {
     provider,
     folder_url: folderUrl,
+    folder_name: sanitizeName(rootName, 200) || '',
     file_count: parsed.seen || parsed.files.length,
     over_cap: overCap,
     cap: FILE_CAP,
@@ -592,7 +594,7 @@ function planFolder(input) {
 function quotaLabel(quota) {
   if (quota === undefined) return '';
   if (quota === null) return 'Квота: без ограничений.';
-  return `Осталось лекций в квоте: ${Math.max(0, Number(quota) || 0)}.`;
+  return 'Осталось лекций в квоте: ' + Math.max(0, Number(quota) || 0) + '.';
 }
 
 function formatBytes(n) {
@@ -630,60 +632,76 @@ function typeLine(types) {
   return parts.length ? parts.join(', ') : 'нет подходящих файлов';
 }
 
+function typeNames(types) {
+  const t = types || {};
+  const parts = [];
+  if (t.audio) parts.push('аудио');
+  if (t.video) parts.push('видео');
+  if (t.pdf) parts.push('PDF');
+  if (t.docx) parts.push('DOCX');
+  if (t.pptx) parts.push('PPTX');
+  if (t.text) parts.push('текст');
+  if (t.other) parts.push('другие');
+  return parts.join(', ');
+}
+
+/** Short, friendly folder card. No prices, no daily/monthly limit text. */
 function summaryText(plan, quota) {
   const p = plan || {};
-  const lines = ['Папка. Ничего ещё не скачано и квота не списана.'];
+  const name = sanitizeName(p.folder_name, 80);
+  const lines = [name ? '📁 Папка «' + name + '»' : '📁 Папка'];
   if (p.over_cap) {
-    lines.push(`Файлов больше ${p.cap || FILE_CAP}. За один раз беру не больше ${p.cap || FILE_CAP}. Разбейте папку и пришлите части отдельно.`);
+    lines.push('В папке больше ' + (p.cap || FILE_CAP) + ' файлов. За один раз беру не больше ' + (p.cap || FILE_CAP) + '. Разбейте папку на части и пришлите их отдельно.');
+    return lines.join('\n');
   }
-  lines.push(`Файлов: ${p.file_count || 0}.`);
-  lines.push(`Типы: ${typeLine(p.types || {})}.`);
-  const size = formatBytes(p.total_bytes);
-  if (size) lines.push(p.size_unknown ? `Общий размер: не меньше ${size} (есть файлы без размера).` : `Общий размер: ${size}.`);
-  else lines.push('Общий размер: неизвестно.');
-  lines.push(
-    p.duration_known && p.duration_sec != null
-      ? `Длительность аудио и видео: ${formatMinutes(p.duration_sec)}.`
-      : 'Длительность аудио и видео: неизвестно.',
-  );
   const lectures = p.lectures || [];
   const n = lectures.length;
-  lines.push(`Лекций будет: ${n}.`);
+  const fc = p.file_count || 0;
+  const bits = [];
+  const tn = typeNames(p.types);
+  if (tn) bits.push(tn);
+  const size = formatBytes(p.total_bytes);
+  if (size) bits.push((p.size_unknown ? 'от ' : '') + size);
+  const head = fc + ' ' + folderPlural(fc, 'файл', 'файла', 'файлов') + (bits.length ? ' (' + bits.join(', ') + ')' : '');
+  lines.push(n > 0 ? head + ' → ' + n + ' ' + folderPlural(n, 'лекция', 'лекции', 'лекций') : head);
   const shown = lectures.slice(0, 15);
   for (const lecture of shown) {
     const title = sanitizeName(lecture.title, 80) || 'Лекция';
     const kind = lecture.mode === 'documents' ? 'документы' : 'аудио';
-    lines.push(`• ${title} — ${kind}`);
+    lines.push('• ' + title + ' — ' + kind);
   }
-  if (lectures.length > shown.length) lines.push(`• и ещё ${lectures.length - shown.length}`);
+  if (lectures.length > shown.length) lines.push('• и ещё ' + (lectures.length - shown.length));
+  const t = p.types || {};
+  if ((t.audio || t.video) && p.duration_known && p.duration_sec != null) {
+    lines.push('Длительность аудио и видео: ' + formatMinutes(p.duration_sec) + '.');
+  }
   if (p.undated_files) {
-    lines.push(`Файлов в папках без даты в имени: ${p.undated_files}. Такие папки лекцией не становятся.`);
+    lines.push('Файлов в папках без даты в имени: ' + p.undated_files + '. Такие папки лекцией не становятся.');
   }
   const skipL = p.skipped_lectures || 0;
   const skipF = p.skipped_files || 0;
   if (skipL || skipF) {
-    const bits = [];
-    if (skipL) bits.push(`${skipL} ${folderPlural(skipL, 'лекция', 'лекции', 'лекций')}`);
-    if (skipF) bits.push(`${skipF} ${folderPlural(skipF, 'файл', 'файла', 'файлов')}`);
-    lines.push(`Пропущено (уже есть): ${bits.join(', ')}.`);
+    const sb = [];
+    if (skipL) sb.push(skipL + ' ' + folderPlural(skipL, 'лекция', 'лекции', 'лекций'));
+    if (skipF) sb.push(skipF + ' ' + folderPlural(skipF, 'файл', 'файла', 'файлов'));
+    lines.push('Пропущено (уже есть): ' + sb.join(', ') + '.');
+  }
+  if (p.skipped_limit) lines.push('Не подходят по размеру или длительности: ' + p.skipped_limit + '.');
+  if (n === 0) {
+    lines.push('Новых лекций в этой папке нет.');
+    return lines.join('\n');
+  }
+  if (typeof quota === 'number') {
+    const left = Math.max(0, quota);
+    if (n > left) {
+      lines.push('Не хватит квоты: нужно ' + n + ', осталось ' + left + '.');
+      return lines.join('\n');
+    }
+    lines.push('Спишется ' + n + ' ' + folderPlural(n, 'лекция', 'лекции', 'лекций') + ' из квоты, только если обработка пройдёт успешно. Останется лекций: ' + (left - n) + '.');
   } else {
-    lines.push('Пропущено (уже есть): 0.');
+    lines.push('Спишется ' + n + ' ' + folderPlural(n, 'лекция', 'лекции', 'лекций') + ' из квоты, только если обработка пройдёт успешно.');
   }
-  if (p.skipped_limit) lines.push(`Не подходят по размеру или длительности: ${p.skipped_limit}.`);
-  const q = quotaLabel(quota);
-  if (q) lines.push(q);
-  if (quota === null) lines.push(`Оценка списания: ${n}, только если обработка каждой лекции пройдёт успешно.`);
-  else if (typeof quota === 'number') {
-    lines.push(`Оценка списания: ${n}.`);
-    if (n > quota) lines.push(`Квоты не хватит: нужно ${n}, осталось ${Math.max(0, quota)}. Ничего не скачаю.`);
-  }
-  if (n > 0) {
-    const cost = Math.round(n * LECTURE_COST_CEILING_USD * 100) / 100;
-    const costText = cost.toFixed(2).replace('.', ',');
-    lines.push(`Оценка стоимости: до ${costText} $ (потолок ${LECTURE_COST_CEILING_USD.toFixed(2).replace('.', ',')} $ на лекцию, как у одной лекции).`);
-  }
-  lines.push('Суточный потолок лекций и месячный потолок моделей те же, что у одной лекции.');
-  lines.push('Скачивание начнётся только после «Загрузить».');
+  lines.push('Нажмите «Загрузить», чтобы начать.');
   return lines.join('\n');
 }
 

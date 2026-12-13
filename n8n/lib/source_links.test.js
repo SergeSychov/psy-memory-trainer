@@ -399,3 +399,54 @@ test('checkLimits: more than 300 pages is too_long_text; 300 passes; unknown pag
   // size beats pages when both are over
   assert.equal(checkLimits({ kind: 'direct_url', resolved_kind: 'pdf', pages: 999, size_bytes: 1e10 }).error, 'too_large');
 });
+
+test('no URL class (n8n sandbox): every link kind classifies like with URL', () => {
+  const samples = [
+    'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit',
+    'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing',
+    'https://drive.google.com/open?id=1AbCdEfGhIjKlMnOp',
+    'https://disk.yandex.ru/i/AbCdEf123_-x',
+    'https://yadi.sk/i/AbCdEf123_-x',
+    'https://disk.yandex.ru/d/FakeKey1',
+    'https://DISK.Yandex.RU/i/AbCdEf123?utm_source=tg&fbclid=1#frag',
+    'https://Files.Example.com/path/lecture.mp4?token=1&utm_medium=x&fbclid=2#t=10',
+    'https://example.com:443/a.mp3',
+    'https://example.com./a.mp3',
+    'https://example.com/лекция.mp3',
+    'https://example.com/p?a=b+c&d=e%20f&x=(y)!',
+    'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp',
+    'http://example.com/a.mp4',
+    'http://yadi.sk/i/AbCdEf123',
+    'javascript:alert(1)',
+    'https://127.0.0.1/a.mp4',
+    'https://[::1]/a.mp4',
+    'https://2130706433/a.mp4',
+    'https://localhost/a.mp4',
+    'https://db.internal/a.mp4',
+    'https://whisper/a.mp4',
+    'https://user:pass@example.com/a.mp4',
+    'https://example.com@127.0.0.1/a.mp4',
+    'https://пример.рф/a.mp4',
+    'https://xn--e1afmkfd.xn--p1ai/a.mp4',
+    'https://example.com:8443/a.mp3',
+    'https://disk.yandex.ru/d/AbCdEf123/sub/file.mp4',
+  ];
+  const withUrl = samples.map((u) => classifySource(u));
+  const RealURL = global.URL;
+  const RealUSP = global.URLSearchParams;
+  let noUrl;
+  try {
+    global.URL = undefined;
+    global.URLSearchParams = undefined;
+    noUrl = samples.map((u) => classifySource(u));
+  } finally {
+    global.URL = RealURL;
+    global.URLSearchParams = RealUSP;
+  }
+  samples.forEach((u, i) => assert.deepEqual(noUrl[i], withUrl[i], u));
+  assert.equal(noUrl[3].kind, 'yandex_public');
+  assert.equal(noUrl[5].maybe_folder, true);
+  assert.equal(noUrl[7].kind, 'direct_url');
+  assert.equal(noUrl[7].canonical, 'https://files.example.com/path/lecture.mp4?token=1');
+  for (const i of [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]) assert.ok(noUrl[i].error, samples[i]);
+});

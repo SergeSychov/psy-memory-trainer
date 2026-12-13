@@ -1348,9 +1348,9 @@ test('folder flag on: drive folder lists first, card before any enqueue', () => 
   const card = onEffectResult(r.session, { type: 'list_drive_folder', ok: true, listing }, ctx({ folder_upload: true, personal_quota_remaining: 2 }));
   assert.equal(card.session.step, 'folder_preview');
   assert.equal(card.effects.length, 0);
-  assert.match(card.outgoing[0].text, /Лекций будет: 1/);
-  assert.match(card.outgoing[0].text, /Ничего ещё не скачано/);
-  assert.match(card.outgoing[0].text, /Осталось лекций в квоте: 2/);
+  assert.match(card.outgoing[0].text, /→ 1 лекция/);
+  assert.match(card.outgoing[0].text, /Нажмите «Загрузить», чтобы начать./);
+  assert.match(card.outgoing[0].text, /Останется лекций: 1/);
   assert.deepEqual(card.outgoing[0].buttons[0].map((b) => b.label), ['✅ Загрузить', 'Отмена']);
   assertSafeText(card.outgoing[0].text, 'folder card');
   const go = run(card.session, btn('new:upload'), ctx({ folder_upload: true }));
@@ -1441,7 +1441,7 @@ test('folder link: Yandex /d/ works when the sandbox has no URL class (flagged u
     const flagged = run(toAwaitSource(), text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: true }));
     assert.deepEqual(flagged.effects, [{ type: 'probe_source', source_kind: 'yandex_public', url: 'https://disk.yandex.ru/d/FakeKey1', maybe_folder: true }]);
     const plain = run(toAwaitSource(), text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: false }));
-    assert.deepEqual(plain.effects, []);
+    assert.deepEqual(plain.effects, [{ type: 'probe_source', source_kind: 'yandex_public', url: 'https://disk.yandex.ru/d/FakeKey1', maybe_folder: true }]);
   } finally {
     global.URL = RealURL;
   }

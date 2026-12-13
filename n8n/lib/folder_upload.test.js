@@ -249,10 +249,10 @@ test('charged quota: new course uses personal workspace, existing course uses it
   assert.equal(chargedQuota({ course_id: 'course-editor', course_title: 'Чужой' }, ctx), null);
   assert.equal(chargedQuota({ course_id: 'course-own' }, ctx), 1);
   const cardNew = summaryText({ lectures: [{ queue: true }], types: {}, file_count: 1 }, chargedQuota({ created_new_course: true, course_title: 'Новый' }, ctx));
-  assert.match(cardNew, /Осталось лекций в квоте: 2/);
+  assert.match(cardNew, /Останется лекций: 1/);
   assert.doesNotMatch(cardNew, /без ограничений/);
   const cardEditor = summaryText({ lectures: [{}], types: {}, file_count: 1 }, chargedQuota({ course_id: 'course-editor' }, ctx));
-  assert.match(cardEditor, /Квота: без ограничений/);
+  assert.doesNotMatch(cardEditor, /Останется|без ограничений/i);
 });
 
 test('documents lecture: transcript is main, summary and slides are extra, order is stable', () => {
@@ -282,7 +282,7 @@ test('documents lecture: transcript is main, summary and slides are extra, order
   assert.equal(plan.lectures[0].mode, 'documents');
   const card = summaryText(plan, 2);
   assert.match(card, /2026-05-01 webinar — документы/);
-  assert.match(card, /Оценка стоимости: до 0,30 \$/);
+  assert.doesNotMatch(card, /\$|стоимост/i);
   assert.doesNotMatch(card, /не ставлю/);
   const folderPath = '2026-05-01 webinar';
   const body = 'А'.repeat(2500);
@@ -333,11 +333,10 @@ test('documents without a transcript use the documents in name order and truncat
 test('summary card has no urls and names the cap', () => {
   const plan = planFolder({ provider: 'yandex', folderUrl: FOLDER, listing: YANDEX_LISTING, known: [] });
   const text = summaryText(plan, 2);
-  assert.match(text, /Лекций будет: 3/);
-  assert.match(text, /Пропущено \(уже есть\): 0/);
-  assert.match(text, /Длительность аудио и видео: неизвестно/);
-  assert.match(text, /Осталось лекций в квоте: 2/);
-  assert.match(text, /Оценка списания: 3/);
+  assert.match(text, /→ 3 лекции/);
+  assert.doesNotMatch(text, /Пропущено/);
+  assert.doesNotMatch(text, /Длительность/);
+  assert.match(text, /Не хватит квоты: нужно 3, осталось 2/);
   assert.doesNotMatch(text, /https?:\/\//);
   assert.doesNotMatch(text, /FakeKey1/);
   const capped = planFolder({
@@ -352,5 +351,26 @@ test('summary card has no urls and names the cap', () => {
     known: [],
   });
   assert.match(summaryText(capped, null), /не больше 60/);
-  assert.match(summaryText(capped, null), /без ограничений/);
+  assert.doesNotMatch(summaryText(capped, null), /без ограничений|\$/);
+});
+
+test('folder card: short friendly text, no prices or limits, correct plurals', () => {
+  const listing = {
+    type: 'dir',
+    name: 'Тест папка',
+    _embedded: { items: [{ type: 'file', name: 'Расшифровка.pdf', path: '/Расшифровка.pdf', size: 18543, mime_type: 'application/pdf' }] },
+  };
+  const plan = planFolder({ provider: 'yandex', folderUrl: FOLDER, listing, known: [] });
+  const card = summaryText(plan, null);
+  assert.equal(card, [
+    '📁 Папка «Тест папка»',
+    '1 файл (PDF, 18 КБ) → 1 лекция',
+    '• Файлы в корне — документы',
+    'Спишется 1 лекция из квоты, только если обработка пройдёт успешно.',
+    'Нажмите «Загрузить», чтобы начать.',
+  ].join('\n'));
+  assert.doesNotMatch(card, /\$|потолок|Длительность|Пропущено|Останется/);
+  const limited = summaryText(plan, 3);
+  assert.match(limited, /Останется лекций: 2\./);
+  assert.doesNotMatch(card, /\bла\b|вспомнил/i);
 });
