@@ -103,6 +103,7 @@ EFFECT_CASES = [
     "list_yandex_folder",
     "list_drive_folder",
     "enqueue_folder",
+    "extract_folder_docs",
 ]
 
 
@@ -644,6 +645,33 @@ if (j.error !== undefined || !listingOk) {
 return withEffect(st, { type: kind, ok: true, listing: j });
 """.strip()
 
+MAP_EXTRACT_DOCS_JS = r"""
+__LOAD__
+const st = loadRoundState('__SW__') || {};
+const j = items[0].json || {};
+const failed = j.error !== undefined || !Array.isArray(j.files);
+if (failed) {
+  const hay = JSON.stringify(j.error !== undefined ? j.error : j).toLowerCase();
+  let error = 'download_failed';
+  if (hay.includes('busy') || hay.includes('409')) error = 'internal';
+  else if (hay.includes('not_public') || hay.includes('403')) error = 'not_public';
+  return withEffect(st, { type: 'extract_folder_docs', ok: false, error });
+}
+const files = [];
+for (const row of j.files) {
+  if (!row || typeof row !== 'object') continue;
+  files.push({
+    key: row.key == null ? '' : String(row.key).slice(0, 300),
+    ok: row.ok === true,
+    text: typeof row.text === 'string' ? row.text : '',
+    chars: Number(row.chars) || 0,
+    truncated: row.truncated === true,
+    error: row.ok === true ? null : String(row.error || 'download_failed'),
+  });
+}
+return withEffect(st, { type: 'extract_folder_docs', ok: true, files });
+""".strip()
+
 MAP_ENQUEUE_JS = r"""
 __LOAD__
 const st = loadRoundState('__SW__') || {};
@@ -768,7 +796,7 @@ def build_round(nodes: list, conn: dict, rnd: int, x0: int, y0: int, libs: str, 
     sfx = "" if rnd == 1 else f" {rnd}"
     sw_name = f"Run — Switch Effect{sfx}"
     # probe, upload, extract, create, confirm, cancel, status, ensure, list yandex, list drive, enqueue, skip
-    rows = [y0 + i * 150 for i in range(12)]
+    rows = [y0 + i * 150 for i in range(13)]
     xh, xm, xa = x0 + 260, x0 + 520, x0 + 800
 
     sw = switch_effect(sw_name, x0, y0 + 360)
@@ -965,7 +993,25 @@ SELECT
     )
     n_after_enqueue = code(f"Run — After Enqueue Folder{sfx}", _effect_js(MAP_ENQUEUE_JS, sw_name), xm, rows[10])
 
-    n_skip = code(f"Run — Skip Effect{sfx}", _effect_js(SKIP_JS, sw_name), xm, rows[11])
+    n_extract_docs = harden(
+        http(
+            f"HTTP — Extract Folder Docs{sfx}",
+            method="POST",
+            url="={{ ($json.constants && $json.constants.whisper_base) || '" + WHISPER_BASE + "' }}/source/extract-docs",
+            x=xh,
+            y=rows[11],
+            body="={{ JSON.stringify({ files: ($json.effects[0].files || []).slice(0, 60) }) }}",
+            auth="genericCredentialType",
+            generic_auth="httpBearerAuth",
+            creds=WHISPER,
+            timeout_ms=900000,
+        )
+    )
+    n_after_extract_docs = code(
+        f"Run — After Extract Folder Docs{sfx}", _effect_js(MAP_EXTRACT_DOCS_JS, sw_name), xm, rows[11]
+    )
+
+    n_skip = code(f"Run — Skip Effect{sfx}", _effect_js(SKIP_JS, sw_name), xm, rows[12])
     n_apply = code(
         f"Run — Apply Effect Result{sfx}",
         APPLY_JS.replace("__LIBS__", libs).replace("__LOAD__", LOAD_STATE_JS).replace("__SW__", sw_name),
@@ -996,6 +1042,8 @@ SELECT
             n_after_drive,
             n_enqueue,
             n_after_enqueue,
+            n_extract_docs,
+            n_after_extract_docs,
             n_skip,
             n_apply,
         ]
@@ -1013,7 +1061,8 @@ SELECT
     link(conn, sw_name, n_list_yandex["name"], 8)
     link(conn, sw_name, n_list_drive["name"], 9)
     link(conn, sw_name, n_enqueue["name"], 10)
-    link(conn, sw_name, n_skip["name"], 11)  # fallback
+    link(conn, sw_name, n_extract_docs["name"], 11)
+    link(conn, sw_name, n_skip["name"], 12)  # fallback
     link(conn, n_probe["name"], n_after_probe["name"])
     link(conn, n_extract["name"], n_after_extract["name"])
     link(conn, n_create["name"], n_after_create["name"])
@@ -1024,6 +1073,7 @@ SELECT
     link(conn, n_list_yandex["name"], n_after_yandex["name"])
     link(conn, n_list_drive["name"], n_after_drive["name"])
     link(conn, n_enqueue["name"], n_after_enqueue["name"])
+    link(conn, n_extract_docs["name"], n_after_extract_docs["name"])
     for n in (
         n_after_probe,
         n_after_upload,
@@ -1036,6 +1086,7 @@ SELECT
         n_after_yandex,
         n_after_drive,
         n_after_enqueue,
+        n_after_extract_docs,
         n_skip,
     ):
         link(conn, n["name"], n_apply["name"])

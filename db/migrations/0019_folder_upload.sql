@@ -63,6 +63,7 @@ DECLARE
     v_lecture uuid;
     v_req uuid;
     v_drive text;
+    v_text text;
 BEGIN
     IF p_channel IS NULL OR p_channel !~ '^[a-z][a-z0-9_]{1,15}$'
        OR p_course_id IS NULL
@@ -110,9 +111,14 @@ BEGIN
 
     SELECT count(*) INTO v_n
     FROM jsonb_array_elements(p_plan -> 'lectures') AS e(item)
-    WHERE e.item -> 'primary' ->> 'media_kind' IN ('audio', 'video')
-      AND e.item -> 'primary' ->> 'source_kind' IN ('yandex_public', 'gdrive_public')
-      AND COALESCE(e.item -> 'primary' ->> 'url', '') LIKE 'https://%';
+    WHERE (
+        e.item -> 'primary' ->> 'media_kind' IN ('audio', 'video')
+        AND e.item -> 'primary' ->> 'source_kind' IN ('yandex_public', 'gdrive_public')
+        AND COALESCE(e.item -> 'primary' ->> 'url', '') LIKE 'https://%'
+      ) OR (
+        e.item -> 'primary' ->> 'media_kind' = 'text'
+        AND char_length(COALESCE(e.item -> 'primary' ->> 'text', '')) >= 2000
+      );
 
     IF v_n < 1 OR v_n > 60 THEN
         ok := false; reason := CASE WHEN v_n > 60 THEN 'too_many_files' ELSE 'bad_input' END;
@@ -174,7 +180,16 @@ BEGIN
         v_kind := v_primary ->> 'source_kind';
         v_media := v_primary ->> 'media_kind';
         v_url := v_primary ->> 'url';
-        IF v_media NOT IN ('audio', 'video')
+        v_text := v_primary ->> 'text';
+        IF v_media = 'text' THEN
+            IF v_text IS NULL OR char_length(v_text) < 2000 THEN
+                CONTINUE;
+            END IF;
+            IF char_length(v_text) > 250000 THEN
+                v_text := left(v_text, 249940) || E'\n\nТекст обрезан по лимиту 250000 символов.';
+            END IF;
+            v_kind := 'text';
+        ELSIF v_media NOT IN ('audio', 'video')
            OR v_kind NOT IN ('yandex_public', 'gdrive_public')
            OR COALESCE(v_url, '') NOT LIKE 'https://%' THEN
             CONTINUE;
@@ -195,7 +210,11 @@ BEGIN
             ELSE '[]'::jsonb
         END;
         v_drive := NULLIF(left(COALESCE(v_primary ->> 'drive_id', ''), 200), '');
-        v_hash := encode(sha256(convert_to(v_url || '|' || COALESCE(v_path, '') || '|' || COALESCE(v_name, ''), 'UTF8')), 'hex');
+        v_hash := encode(sha256(convert_to(
+            CASE WHEN v_media = 'text'
+                THEN COALESCE(v_origin ->> 'folder_url', '') || '|' || COALESCE(v_origin ->> 'folder_path', '') || '|documents'
+                ELSE v_url || '|' || COALESCE(v_path, '') || '|' || COALESCE(v_name, '')
+            END, 'UTF8')), 'hex');
         v_ext := 'fld:' || v_hash;
         v_dur := CASE
             WHEN (v_primary ->> 'duration_sec') ~ '^[0-9]{1,6}(\.[0-9]+)?$'
@@ -230,7 +249,7 @@ BEGIN
             v_title,
             v_media,
             v_dur,
-            'queued',
+            CASE WHEN v_media = 'text' THEN 'transcribed' ELSE 'queued' END,
             jsonb_strip_nulls(jsonb_build_object(
                 'source_kind', v_kind,
                 'size_bytes', v_size,
@@ -242,6 +261,11 @@ BEGIN
             ))
         )
         RETURNING id INTO v_lecture;
+
+        IF v_media = 'text' THEN
+            INSERT INTO psy.lecture_texts (lecture_id, transcript)
+            VALUES (v_lecture, v_text);
+        END IF;
 
         INSERT INTO psy.lecture_requests (
             user_id, workspace_id, course_id, channel, source_kind, source, source_hash,
@@ -272,19 +296,27 @@ BEGIN
         SET source_meta = l.source_meta || jsonb_build_object('request_id', v_req)
         WHERE l.id = v_lecture;
 
-        INSERT INTO psy.jobs (lecture_id, step, status, idempotency_key, payload)
-        VALUES (
-            v_lecture, 'extract_audio', 'queued', 'extract_audio:' || v_lecture::text,
-            jsonb_strip_nulls(jsonb_build_object(
-                'source_kind', v_kind,
-                'url', v_url,
-                'yandex_path', v_path,
-                'max_bytes', 4294967296,
-                'max_duration_sec', 7200,
-                'duration_tolerance_sec', 60,
-                'request_id', v_req
-            ))
-        );
+        IF v_media = 'text' THEN
+            INSERT INTO psy.jobs (lecture_id, step, status, idempotency_key, payload)
+            VALUES (
+                v_lecture, 'konspekt', 'queued', 'konspekt:' || v_lecture::text,
+                jsonb_build_object('source', 'folder_upload', 'request_id', v_req)
+            );
+        ELSE
+            INSERT INTO psy.jobs (lecture_id, step, status, idempotency_key, payload)
+            VALUES (
+                v_lecture, 'extract_audio', 'queued', 'extract_audio:' || v_lecture::text,
+                jsonb_strip_nulls(jsonb_build_object(
+                    'source_kind', v_kind,
+                    'url', v_url,
+                    'yandex_path', v_path,
+                    'max_bytes', 4294967296,
+                    'max_duration_sec', 7200,
+                    'duration_tolerance_sec', 60,
+                    'request_id', v_req
+                ))
+            );
+        END IF;
 
         created := created + 1;
     END LOOP;

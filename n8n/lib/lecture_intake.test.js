@@ -1363,6 +1363,47 @@ test('folder flag on: drive folder lists first, card before any enqueue', () => 
   assert.match(done.outgoing[0].text, /Принято лекций: 1/);
 });
 
+test('folder flag on: documents-only lecture is extracted after upload, then queued as text', () => {
+  const s = toAwaitSource();
+  const listed = run(s, text('https://disk.yandex.ru/d/FakeKey1'), ctx({ folder_upload: true }));
+  assert.equal(listed.effects[0].type, 'probe_source');
+  const ask = onEffectResult(listed.session, { type: 'probe_source', ok: false, error: 'folder' }, ctx({ folder_upload: true }));
+  const card = onEffectResult(ask.session, {
+    type: 'list_yandex_folder',
+    ok: true,
+    listing: {
+      type: 'dir',
+      _embedded: {
+        items: [
+          { type: 'file', name: 'вебинар расшифровка.txt', path: '/вебинар расшифровка.txt', size: 8000, mime_type: 'text/plain' },
+          { type: 'file', name: 'slides.pptx', path: '/slides.pptx', size: 2000, mime_type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
+        ],
+      },
+    },
+  }, ctx({ folder_upload: true, personal_quota_remaining: 2 }));
+  assert.match(card.outgoing[0].text, /Файлы в корне — документы/);
+  assert.equal(card.effects.length, 0);
+  const go = run(card.session, btn('new:upload'), ctx({ folder_upload: true }));
+  assert.equal(go.effects[0].type, 'extract_folder_docs');
+  assert.equal(go.effects[0].files.length, 2);
+  assert.ok(go.effects[0].files.every((f) => f.url && f.key));
+  const body = 'Текст расшифровки. '.repeat(200);
+  const queued = onEffectResult(go.session, {
+    type: 'extract_folder_docs',
+    ok: true,
+    files: [
+      { key: go.effects[0].files.find((f) => f.kind === 'text').key, ok: true, text: body },
+      { key: go.effects[0].files.find((f) => f.kind === 'pptx').key, ok: true, text: 'Текст слайда.' },
+    ],
+  }, ctx({ folder_upload: true }));
+  assert.equal(queued.effects[0].type, 'enqueue_folder');
+  assert.equal(queued.effects[0].plan.lectures[0].primary.media_kind, 'text');
+  assert.equal(queued.effects[0].plan.lectures[0].primary.source_kind, 'text');
+  assert.ok(queued.effects[0].plan.lectures[0].primary.text.startsWith(body.trim()) || queued.effects[0].plan.lectures[0].primary.text.includes('Текст расшифровки'));
+  assert.match(queued.effects[0].plan.lectures[0].primary.text, /Дополнительно:/);
+  assert.equal(queued.outgoing.length, 0);
+});
+
 test('folder flag on: closed link explains how to open access', () => {
   const s = toAwaitSource();
   const listed = run(s, text('https://drive.google.com/drive/folders/FakeFolder1'), ctx({ folder_upload: true }));

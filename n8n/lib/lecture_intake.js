@@ -49,6 +49,8 @@ const {
   classifyFolderLink,
   planFolder,
   summaryText,
+  applyExtractedTexts,
+  docFileKey,
   quotaLabel,
   chargedQuota,
   intakeQuotaBlocked,
@@ -751,15 +753,80 @@ function startFolderUpload(env) {
   if (!queued.length) {
     return result(
       sessionBump(env, { pending: null }),
-      [mk(to, 'В папке нет записей, которые можно поставить в очередь. Документ пришлите отдельной ссылкой. Ничего не скачано.', { buttons: [cancelRow()], expect: 'link' })],
+      [mk(to, 'В папке нет лекций, которые можно поставить в очередь. Ничего не скачано.', { buttons: [cancelRow()], expect: 'link' })],
       [],
     );
+  }
+  const docs = [];
+  for (const lecture of queued) {
+    if (lecture.mode !== 'documents') continue;
+    const folderPath = (lecture.origin && lecture.origin.folder_path) || '';
+    for (const file of lecture.files || []) {
+      const kind = file.kind === 'gdoc' ? 'gdoc' : file.kind;
+      if (!['pdf', 'docx', 'pptx', 'text', 'gdoc'].includes(kind) || !file.url) continue;
+      docs.push({
+        key: docFileKey(folderPath, file.name),
+        kind,
+        source_kind: file.source_kind || 'gdrive_public',
+        url: file.url,
+        yandex_path: file.yandex_path || null,
+      });
+    }
+  }
+  if (docs.length) {
+    return result(sessionBump(env, { pending: 'extract_docs' }), [], [{
+      type: 'extract_folder_docs',
+      files: docs,
+    }]);
   }
   return result(sessionBump(env, { pending: 'enqueue' }), [], [{
     type: 'enqueue_folder',
     course_id: session.data.course_id || null,
-    plan: { file_count: plan.file_count || 0, lectures: queued },
+    plan: { file_count: plan.file_count || 0, lectures: queued.map(enqueueShape) },
   }]);
+}
+
+function enqueueShape(lecture) {
+  return {
+    ...lecture,
+    files: (lecture.files || []).map((f) => ({
+      name: f.name,
+      kind: f.kind,
+      role: f.role,
+      size_bytes: f.size_bytes,
+      duration_sec: f.duration_sec,
+    })),
+  };
+}
+
+function onExtractFolder(session, res, to) {
+  const plan = (session.data && session.data.folder_plan) || {};
+  if (!res || res.ok === false) {
+    return result(
+      { ...session, data: { ...session.data, pending: null } },
+      [mk(to, errorText((res && res.error) || 'download_failed'), { buttons: [[{ id: BTN.UPLOAD, label: '✅ Загрузить' }, ...cancelRow()]] })],
+      [],
+    );
+  }
+  const applied = applyExtractedTexts(plan.lectures || [], res.files || []);
+  if (!applied.lectures.length) {
+    return result(
+      { ...session, data: { ...session.data, pending: null } },
+      [mk(to, 'Текст документов короче лекции или его не удалось прочитать. В очередь ничего не поставлено.', { buttons: [[{ id: BTN.UPLOAD, label: '✅ Загрузить' }, ...cancelRow()]] })],
+      [],
+    );
+  }
+  const note = applied.truncated ? ' Часть текста обрезана по лимиту.' : '';
+  const short = applied.skipped_short ? ` Не поставлено из‑за короткого текста: ${applied.skipped_short}.` : '';
+  return result(
+    { ...session, data: { ...session.data, pending: 'enqueue', folder_note: `${note}${short}`.trim() } },
+    [],
+    [{
+      type: 'enqueue_folder',
+      course_id: session.data.course_id || null,
+      plan: { file_count: plan.file_count || 0, lectures: applied.lectures.map(enqueueShape) },
+    }],
+  );
 }
 
 function onProbe(session, res, to, ctx) {
@@ -912,7 +979,8 @@ function onList(session, res, to, ctx) {
 function onEnqueue(session, res, to) {
   if (res && res.ok) {
     const n = Number(res.created) || 0;
-    return result(null, [mk(to, `Принято лекций: ${n}. Скачивание начнётся в очереди. Квота спишется только если обработка пройдёт успешно.`)], []);
+    const extra = (session && session.data && session.data.folder_note) || '';
+    return result(null, [mk(to, `Принято лекций: ${n}. Скачивание и обработка начнутся в очереди. Квота спишется только если обработка пройдёт успешно.${extra ? ` ${extra}` : ''}`)], []);
   }
   const reason = res && res.reason;
   const text = ({
@@ -957,6 +1025,7 @@ function onEffectResult(session, res, ctx = {}) {
   if ((res.type === 'list_yandex_folder' || res.type === 'list_drive_folder') && pending === 'list') {
     return onList(session, res, to, ctx);
   }
+  if (res.type === 'extract_folder_docs' && pending === 'extract_docs') return onExtractFolder(session, res, to);
   if (res.type === 'enqueue_folder' && pending === 'enqueue') return onEnqueue(session, res, to);
   if (res.type === 'upload_inbox' && pending === 'upload') return onUpload(session, res, to);
   if (res.type === 'extract_text' && pending === 'extract') return onExtract(session, res, to);

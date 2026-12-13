@@ -402,6 +402,106 @@ def extract_docx(path: Path) -> tuple[str, int | None]:
 # --- текстовый файл ------------------------------------------------------------------
 
 
+# --- PPTX ---------------------------------------------------------------------------
+
+_SLIDE_XML_RE = re.compile(r"^ppt/slides/slide(\d+)\.xml$")
+_A_T_RE = re.compile(r"<a:t(?:\s[^>]*)?>(.*?)</a:t>", re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]+>")
+_XML_ESC = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
+
+
+def _xml_unescape(text: str) -> str:
+    def repl(match: re.Match[str]) -> str:
+        token = match.group(1)
+        if token in _XML_ESC:
+            return _XML_ESC[token]
+        if token.startswith("#") and token[1:].isdigit():
+            return chr(int(token[1:]))
+        return match.group(0)
+
+    return re.sub(r"&([^;]+);", repl, text)
+
+
+def check_pptx_archive(path: Path) -> int | None:
+    """Та же проверка zip, что у DOCX. Нужен хотя бы один ppt/slides/slideN.xml."""
+    try:
+        archive = zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, OSError, ValueError, NotImplementedError):
+        raise _bomb("pptx_not_zip") from None
+    slides = 0
+    with archive:
+        infos = archive.infolist()
+        if len(infos) > DOCX_MAX_ENTRIES:
+            raise _bomb("zip_entries")
+        total = 0
+        for info in infos:
+            if info.flag_bits & 0x1:
+                raise _bomb("zip_encrypted")
+            if info.filename.lower().endswith((".zip", ".jar", ".docx", ".pptx")):
+                raise _bomb("zip_nested")
+            size = info.file_size
+            total += size
+            if total > DOCX_MAX_UNCOMPRESSED:
+                raise _bomb("zip_uncompressed")
+            if _SLIDE_XML_RE.match(info.filename):
+                slides += 1
+                if size > DOCX_MAX_XML_BYTES:
+                    raise _bomb("zip_slide_xml")
+            if size > DOCX_RATIO_FROM_BYTES and size > info.compress_size * DOCX_MAX_RATIO:
+                raise _bomb("zip_ratio")
+        if slides < 1:
+            raise _bomb("pptx_no_slides")
+        pages = None
+        if "docProps/app.xml" in archive.namelist():
+            info = archive.getinfo("docProps/app.xml")
+            if info.file_size <= 65536:
+                try:
+                    match = _APP_PAGES_RE.search(archive.read(info))
+                except (zipfile.BadZipFile, OSError, RuntimeError):
+                    match = None
+                if match:
+                    pages = int(match.group(1))
+    return pages if pages is not None else slides
+
+
+def extract_pptx(path: Path) -> tuple[str, int | None, bool]:
+    """Текст слайдов по порядку slide1, slide2, …. (текст, число слайдов, обрезан ли лимитом)."""
+    pages = check_pptx_archive(path)
+    _check_pages(pages)
+    parts: list[str] = []
+    total = 0
+    truncated = False
+    try:
+        with zipfile.ZipFile(path) as archive:
+            slides = sorted(
+                (name for name in archive.namelist() if _SLIDE_XML_RE.match(name)),
+                key=lambda name: int(_SLIDE_XML_RE.match(name).group(1)),  # type: ignore[union-attr]
+            )
+            for name in slides:
+                raw = archive.read(name)
+                chunks = [_xml_unescape(_TAG_RE.sub("", piece)) for piece in _A_T_RE.findall(raw.decode("utf-8", "replace"))]
+                piece = " ".join(part.strip() for part in chunks if part.strip())
+                if not piece:
+                    continue
+                if total + len(piece) + 1 > TEXT_MAX_CHARS:
+                    room = TEXT_MAX_CHARS - total
+                    if room > 0:
+                        parts.append(piece[:room])
+                    truncated = True
+                    break
+                parts.append(piece)
+                total += len(piece) + 1
+    except SourceError:
+        raise
+    except (zipfile.BadZipFile, OSError, RuntimeError, ValueError):
+        raise SourceError("unsupported_format", 400, "pptx_unreadable") from None
+    text = _normalize("\n".join(parts))
+    if len(text) > TEXT_MAX_CHARS:
+        text = text[:TEXT_MAX_CHARS].rstrip()
+        truncated = True
+    return text, pages, truncated
+
+
 def extract_plain(path: Path) -> str:
     with path.open("rb") as handle:
         raw = handle.read(TEXT_FILE_MAX_BYTES + 1)
@@ -420,11 +520,14 @@ def extract_file(path: Path, kind: str) -> dict[str, object]:
         text, pages = extract_pdf(path)
     elif kind == "docx":
         text, pages = extract_docx(path)
+    elif kind == "pptx":
+        text, pages, truncated = extract_pptx(path)
+        return {"text": text, "chars": len(text), "pages": pages, "truncated": truncated}
     elif kind == "text":
         text, pages = extract_plain(path), None
     else:
         raise SourceError("unsupported_format", 400, "kind")
-    return {"text": text, "chars": len(text), "pages": pages}
+    return {"text": text, "chars": len(text), "pages": pages, "truncated": False}
 
 
 __all__ = [
@@ -443,6 +546,7 @@ __all__ = [
     "extract_max_concurrent",
     "extract_pdf",
     "extract_plain",
+    "extract_pptx",
     "extract_timeout_sec",
     "pdf_pages",
 ]

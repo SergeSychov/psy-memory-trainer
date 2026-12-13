@@ -1475,6 +1475,75 @@ def source_extract_text_route(body: SourceProbeRequest) -> dict[str, object]:
         _extract_slots.release()
 
 
+class ExtractDocItem(BaseModel):
+    key: str = Field(min_length=1, max_length=300)
+    kind: Literal["pdf", "docx", "pptx", "text", "gdoc"]
+    source_kind: Literal["yandex_public", "gdrive_public"]
+    url: str = Field(min_length=1, max_length=safe_http.MAX_URL_LEN)
+    yandex_path: str | None = Field(default=None, max_length=1024)
+
+
+class ExtractDocsRequest(BaseModel):
+    files: list[ExtractDocItem] = Field(min_length=1, max_length=60)
+
+
+@app.post("/source/extract-docs", dependencies=[Depends(require_token_strict)])
+def source_extract_docs_route(body: ExtractDocsRequest) -> dict[str, object]:
+    """Тексты документов папки после «Загрузить». По одному файлу, без общего замка распознавания.
+
+    Имена и текст в лог не пишутся. Ошибка одного файла не отменяет остальные.
+    """
+    if not _extract_slots.acquire(blocking=False):
+        raise HTTPException(409, "busy")
+    settings = load_settings()
+    inbox = settings.data_dir.resolve() / INBOX_DIR
+    inbox.mkdir(parents=True, exist_ok=True)
+    out: list[dict[str, object]] = []
+    try:
+        for item in body.files:
+            temp = inbox / f"xt-{uuid.uuid4().hex}.bin"
+            try:
+                sources.fetch_url(
+                    item.source_kind,
+                    item.url,
+                    temp,
+                    documents.doc_max_bytes(),
+                    source_config(settings),
+                    source_policy(),
+                    disk_free_mb=disk_free_mb,
+                    touch=touch_activity,
+                    item_path=item.yandex_path,
+                    declared_kind="pptx" if item.kind == "pptx" else None,
+                )
+                kind = item.kind
+                if kind == "gdoc":
+                    detected = documents.detect_document(path=temp)
+                    kind = detected if detected in ("pdf", "docx", "text") else "text"
+                if kind not in ("pdf", "docx", "pptx", "text"):
+                    raise safe_http.SourceError("unsupported_format", 400, "not_a_text_source")
+                extracted = documents.extract_file(temp, kind)
+                out.append(
+                    {
+                        "key": item.key,
+                        "ok": True,
+                        "text": extracted["text"],
+                        "chars": extracted["chars"],
+                        "truncated": bool(extracted.get("truncated")),
+                        "error": None,
+                    }
+                )
+            except safe_http.SourceError as exc:
+                out.append({"key": item.key, "ok": False, "text": "", "chars": 0, "truncated": False, "error": exc.code})
+            finally:
+                temp.unlink(missing_ok=True)
+                temp.with_name(temp.name + ".part").unlink(missing_ok=True)
+                touch_activity()
+    finally:
+        _extract_slots.release()
+    log.info("source extract-docs files=%s ok=%s", len(out), sum(1 for row in out if row["ok"]))
+    return {"files": out}
+
+
 @app.post("/source/fetch", dependencies=[Depends(require_token_strict)])
 def source_fetch_route(body: SourceFetchRequest) -> dict[str, object]:
     settings = load_settings()

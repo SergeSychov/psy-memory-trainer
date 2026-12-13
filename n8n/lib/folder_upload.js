@@ -11,13 +11,13 @@
  * Mapping: a direct subfolder named `YYYY-MM-DD …` is one lecture (that date).
  * Loose files in the folder root are one more lecture («Файлы в корне»).
  * The lecture model has no separate shelf for course extras (that exists only
- * on exam sources). A lecture is queued only when it has an audio or video
- * file: that file is transcribed by the existing pipeline. Documents in the
- * same folder are stored on the lecture as text sources (source_meta.files
- * and ref.origin). A folder that has only documents is shown on the card and
- * is not queued — the batch must not download before «Загрузить», and there
- * is no background text-extract job. Chapter split of a long book is not
- * implemented (docs/upload_v1_big_books.md is design only); per-file limits stay.
+ * on exam sources). Loose root files are one lecture («Файлы в корне»).
+ * A dated subfolder with audio or video keeps today's pipeline; its documents
+ * stay extra materials (not downloaded into the transcript).
+ * A subfolder with no audio is a «документы» lecture: after «Загрузить» the
+ * texts are extracted and the lecture is queued like a single text lecture
+ * (konspekt, no extract_audio). Chapter split is not implemented; text over
+ * the existing character limit is truncated with a note.
  *
  * Origin matches the bulk loader: { folder_url, folder_path } under ref.origin.
  */
@@ -31,6 +31,9 @@ const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', '3g
 const FOLDER_TEXT_EXT = ['txt', 'md', 'markdown'];
 const PDF_MIME = 'application/pdf';
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+/** Same ceiling as psy_04 max_cost_usd_per_lecture. The card shows an upper estimate, not a charge. */
+const LECTURE_COST_CEILING_USD = 0.3;
 const GDOC_MIME = 'application/vnd.google-apps.document';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
@@ -99,6 +102,7 @@ function fileKind(meta) {
   if (mime.startsWith('video/') || media === 'video' || VIDEO_EXT.includes(ext)) return 'video';
   if (mime === PDF_MIME || ext === 'pdf') return 'pdf';
   if (mime === DOCX_MIME || ext === 'docx') return 'docx';
+  if (mime === PPTX_MIME || ext === 'pptx') return 'pptx';
   if (mime === GDOC_MIME) return 'gdoc';
   if (mime.startsWith('text/') || FOLDER_TEXT_EXT.includes(ext)) return 'text';
   return 'other';
@@ -264,6 +268,10 @@ function resolvedOf(kind) {
 }
 
 function withinLimits(provider, file) {
+  if (file.kind === 'pptx') {
+    const size = file.size_bytes;
+    return size == null || size <= LIMITS.doc_link_max_bytes;
+  }
   const resolved = resolvedOf(file.kind);
   if (!resolved || file.kind === 'other' || file.kind === 'dir') return false;
   const lim = checkLimits({
@@ -273,6 +281,131 @@ function withinLimits(provider, file) {
     resolved_kind: resolved === 'audio' || resolved === 'video' ? undefined : resolved,
   });
   return lim.ok;
+}
+
+function fileRole(file) {
+  const name = String((file && file.name) || '').toLowerCase();
+  if (name.includes('саммари') || name.includes('пересказ')) return 'summary';
+  if (file.kind === 'text') return 'transcript';
+  if (file.kind === 'pdf' || file.kind === 'docx' || file.kind === 'pptx' || file.kind === 'gdoc') return 'document';
+  return 'other';
+}
+
+function byName(a, b) {
+  return String(a.name).localeCompare(String(b.name), 'ru');
+}
+
+function publicFile(f) {
+  return {
+    name: f.name,
+    kind: f.kind,
+    role: f.role,
+    size_bytes: f.size_bytes,
+    duration_sec: f.duration_sec,
+    url: f.url,
+    yandex_path: f.yandex_path,
+    source_kind: f.source_kind,
+    drive_id: f.drive_id,
+  };
+}
+
+function docFileKey(folderPath, name) {
+  return `${folderPath}\n${name}`;
+}
+
+/**
+ * Build the lecture text after extraction. Transcripts (расшифровка first) are the main text.
+ * Without a transcript, documents are concatenated by name. Summaries («саммари»/«пересказ»)
+ * stay supplementary. Over LIMITS.text_max_chars the text is cut and a note is appended.
+ * @returns {{text: string, chars: number, truncated: boolean, too_short: boolean}|null}
+ */
+function composeLectureText(files, extracted) {
+  const byKey = new Map();
+  for (const row of Array.isArray(extracted) ? extracted : []) {
+    if (row && row.key) byKey.set(row.key, row);
+  }
+  const ready = [];
+  for (const file of Array.isArray(files) ? files : []) {
+    const row = byKey.get(docFileKey(file.folder_path || '', file.name));
+    if (!row || row.ok === false || !row.text) continue;
+    ready.push({ name: file.name, role: file.role || fileRole(file), text: String(row.text) });
+  }
+  const transcripts = ready.filter((f) => f.role === 'transcript').sort((a, b) => {
+    const ar = String(a.name).toLowerCase().includes('расшифровка') ? 0 : 1;
+    const br = String(b.name).toLowerCase().includes('расшифровка') ? 0 : 1;
+    return ar - br || byName(a, b);
+  });
+  const documents = ready.filter((f) => f.role === 'document').sort(byName);
+  const summaries = ready.filter((f) => f.role === 'summary').sort(byName);
+  const main = transcripts.length ? transcripts : documents;
+  const extra = transcripts.length ? documents.concat(summaries) : summaries;
+  if (!main.length && !extra.length) return null;
+  const blocks = [];
+  if (main.length) blocks.push(main.map((f) => f.text.trim()).filter(Boolean).join('\n\n'));
+  if (extra.length) {
+    const parts = ['Дополнительно:'];
+    for (const f of extra) {
+      const title = sanitizeName(f.name, 120) || 'файл';
+      parts.push(`${title}\n${f.text.trim()}`);
+    }
+    blocks.push(parts.join('\n\n'));
+  }
+  if (!main.length) blocks.unshift('Основного текста нет, ниже только дополнительные материалы.');
+  let text = blocks.filter(Boolean).join('\n\n').trim();
+  const note = `\n\nТекст обрезан по лимиту ${LIMITS.text_max_chars} символов.`;
+  let truncated = false;
+  if (text.length > LIMITS.text_max_chars) {
+    const room = Math.max(0, LIMITS.text_max_chars - note.length);
+    text = `${text.slice(0, room).trim()}${note}`;
+    truncated = true;
+  }
+  return {
+    text,
+    chars: text.length,
+    truncated,
+    too_short: text.length < LIMITS.text_min_chars,
+  };
+}
+
+/**
+ * Attach composed text to document lectures. Audio lectures are unchanged.
+ * Document lectures that stay under the text floor are dropped.
+ */
+function applyExtractedTexts(lectures, extracted) {
+  const out = [];
+  let skippedShort = 0;
+  let truncated = 0;
+  for (const lecture of Array.isArray(lectures) ? lectures : []) {
+    if (!lecture || lecture.mode !== 'documents') {
+      if (lecture) out.push(lecture);
+      continue;
+    }
+    const files = (lecture.files || []).map((f) => ({ ...f, folder_path: lecture.origin && lecture.origin.folder_path }));
+    const composed = composeLectureText(files, extracted);
+    if (!composed || composed.too_short) {
+      skippedShort += 1;
+      continue;
+    }
+    if (composed.truncated) truncated += 1;
+    out.push({
+      ...lecture,
+      primary: {
+        source_kind: 'text',
+        media_kind: 'text',
+        name: lecture.title,
+        text: composed.text,
+        chars: composed.chars,
+        truncated: composed.truncated,
+      },
+      files: (lecture.files || []).map((f) => ({
+        name: f.name,
+        kind: f.kind,
+        role: f.role,
+        size_bytes: f.size_bytes,
+      })),
+    });
+  }
+  return { lectures: out, skipped_short: skippedShort, truncated };
 }
 
 function dateFromKnown(row) {
@@ -316,7 +449,7 @@ function planFolder(input) {
   const parsed = provider === 'yandex' ? parseYandexListing(input && input.listing) : parseDriveListing(input && input.listing);
   const known = knownIndex(input && input.known, folderUrl);
   const groups = new Map();
-  const types = { audio: 0, video: 0, pdf: 0, docx: 0, text: 0, other: 0 };
+  const types = { audio: 0, video: 0, pdf: 0, docx: 0, pptx: 0, text: 0, other: 0 };
   let totalBytes = 0;
   let sizeUnknown = 0;
   let skippedLimit = 0;
@@ -324,7 +457,7 @@ function planFolder(input) {
 
   for (const file of parsed.files) {
     if (file.kind === 'dir') continue;
-    const bucket = file.kind === 'gdoc' ? 'text' : types[file.kind] != null ? file.kind : 'other';
+    const bucket = file.kind === 'gdoc' ? 'text' : Object.prototype.hasOwnProperty.call(types, file.kind) ? file.kind : 'other';
     types[bucket] += 1;
     if (file.size_bytes == null) sizeUnknown += 1;
     else totalBytes += file.size_bytes;
@@ -379,35 +512,51 @@ function planFolder(input) {
       kept.push(file);
     }
     if (!kept.length) continue;
-    const primary = pickPrimary(kept);
-    const media = primary && (primary.kind === 'audio' || primary.kind === 'video');
-    if (!media) {
-      textOnly += 1;
+    const described = kept.map((f) => ({
+      name: f.name,
+      kind: f.kind === 'gdoc' ? 'gdoc' : f.kind,
+      role: fileRole(f),
+      size_bytes: f.size_bytes,
+      duration_sec: f.duration_sec,
+      url: primaryUrl(provider, folderUrl, f),
+      yandex_path: provider === 'yandex' ? f.yandex_path : null,
+      source_kind: sourceKindOf(provider),
+      drive_id: f.drive_id,
+    }));
+    const mediaFile = described.find((f) => f.kind === 'audio') || described.find((f) => f.kind === 'video');
+    if (mediaFile) {
+      lectures.push({
+        title: isRoot ? ROOT_TITLE : group.folder_name,
+        lecture_date: group.lecture_date,
+        origin: { folder_url: folderUrl, folder_path: folderPath },
+        queue: true,
+        mode: 'audio',
+        primary: {
+          source_kind: mediaFile.source_kind,
+          url: mediaFile.url,
+          yandex_path: mediaFile.yandex_path,
+          name: mediaFile.name,
+          size_bytes: mediaFile.size_bytes,
+          duration_sec: mediaFile.duration_sec,
+          resolved_kind: mediaFile.kind,
+          media_kind: mediaFile.kind === 'video' ? 'video' : 'audio',
+          drive_id: mediaFile.drive_id,
+        },
+        files: described.map(publicFile),
+      });
       continue;
     }
-    const resolved = resolvedOf(primary.kind);
+    const readable = described.filter((f) => f.role === 'transcript' || f.role === 'document' || f.role === 'summary');
+    if (!readable.length) continue;
+    textOnly += 1;
     lectures.push({
       title: isRoot ? ROOT_TITLE : group.folder_name,
       lecture_date: group.lecture_date,
       origin: { folder_url: folderUrl, folder_path: folderPath },
       queue: true,
-      primary: {
-        source_kind: sourceKindOf(provider),
-        url: primaryUrl(provider, folderUrl, primary),
-        yandex_path: provider === 'yandex' ? primary.yandex_path : null,
-        name: primary.name,
-        size_bytes: primary.size_bytes,
-        duration_sec: primary.duration_sec,
-        resolved_kind: resolved,
-        media_kind: primary.kind === 'video' ? 'video' : 'audio',
-        drive_id: primary.drive_id,
-      },
-      files: kept.map((f) => ({
-        name: f.name,
-        kind: f.kind === 'gdoc' ? 'text' : f.kind,
-        size_bytes: f.size_bytes,
-        duration_sec: f.duration_sec,
-      })),
+      mode: 'documents',
+      primary: null,
+      files: described.map(publicFile),
     });
   }
 
@@ -475,6 +624,7 @@ function typeLine(types) {
   if (types.video) parts.push(`видео ${types.video}`);
   if (types.pdf) parts.push(`PDF ${types.pdf}`);
   if (types.docx) parts.push(`DOCX ${types.docx}`);
+  if (types.pptx) parts.push(`PPTX ${types.pptx}`);
   if (types.text) parts.push(`текст ${types.text}`);
   if (types.other) parts.push(`прочие ${types.other}`);
   return parts.length ? parts.join(', ') : 'нет подходящих файлов';
@@ -496,13 +646,16 @@ function summaryText(plan, quota) {
       ? `Длительность аудио и видео: ${formatMinutes(p.duration_sec)}.`
       : 'Длительность аудио и видео: неизвестно.',
   );
-  const n = (p.lectures || []).length;
+  const lectures = p.lectures || [];
+  const n = lectures.length;
   lines.push(`Лекций будет: ${n}.`);
-  if (p.text_only) {
-    lines.push(
-      `Папок только с документами: ${p.text_only}. В очередь их не ставлю: пришлите документ отдельной ссылкой. Рядом с записью документ сохраняется как текстовый источник.`,
-    );
+  const shown = lectures.slice(0, 15);
+  for (const lecture of shown) {
+    const title = sanitizeName(lecture.title, 80) || 'Лекция';
+    const kind = lecture.mode === 'documents' ? 'документы' : 'аудио';
+    lines.push(`• ${title} — ${kind}`);
   }
+  if (lectures.length > shown.length) lines.push(`• и ещё ${lectures.length - shown.length}`);
   if (p.undated_files) {
     lines.push(`Файлов в папках без даты в имени: ${p.undated_files}. Такие папки лекцией не становятся.`);
   }
@@ -523,6 +676,11 @@ function summaryText(plan, quota) {
   else if (typeof quota === 'number') {
     lines.push(`Оценка списания: ${n}.`);
     if (n > quota) lines.push(`Квоты не хватит: нужно ${n}, осталось ${Math.max(0, quota)}. Ничего не скачаю.`);
+  }
+  if (n > 0) {
+    const cost = Math.round(n * LECTURE_COST_CEILING_USD * 100) / 100;
+    const costText = cost.toFixed(2).replace('.', ',');
+    lines.push(`Оценка стоимости: до ${costText} $ (потолок ${LECTURE_COST_CEILING_USD.toFixed(2).replace('.', ',')} $ на лекцию, как у одной лекции).`);
   }
   lines.push('Суточный потолок лекций и месячный потолок моделей те же, что у одной лекции.');
   lines.push('Скачивание начнётся только после «Загрузить».');
@@ -578,6 +736,9 @@ module.exports = {
   parseYandexListing,
   parseDriveListing,
   planFolder,
+  composeLectureText,
+  applyExtractedTexts,
+  docFileKey,
   summaryText,
   quotaLabel,
   chargedQuota,

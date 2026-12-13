@@ -8,6 +8,9 @@ const {
   parseYandexListing,
   parseDriveListing,
   planFolder,
+  composeLectureText,
+  applyExtractedTexts,
+  docFileKey,
   summaryText,
   quotaLabel,
   chargedQuota,
@@ -193,9 +196,10 @@ test('drive file already loaded by id is skipped', () => {
     known: [{ external_file_id: 'FakeFile001', course_id: 'c' }],
   });
   const dated = plan.lectures.find((l) => l.lecture_date === '2026-02-01');
-  assert.equal(dated, undefined);
-  assert.equal(plan.text_only, 1);
-  assert.ok(plan.lectures.some((l) => l.title === 'Файлы в корне'));
+  assert.equal(dated.mode, 'documents');
+  assert.ok(dated.files.some((f) => f.kind === 'docx'));
+  assert.ok(!dated.files.some((f) => f.name === 'talk.mp4'));
+  assert.ok(plan.lectures.some((l) => l.mode === 'audio' && l.title === 'Файлы в корне'));
 });
 
 test('cap: more than 60 files is flagged and nothing is queued', () => {
@@ -249,6 +253,81 @@ test('charged quota: new course uses personal workspace, existing course uses it
   assert.doesNotMatch(cardNew, /без ограничений/);
   const cardEditor = summaryText({ lectures: [{}], types: {}, file_count: 1 }, chargedQuota({ course_id: 'course-editor' }, ctx));
   assert.match(cardEditor, /Квота: без ограничений/);
+});
+
+test('documents lecture: transcript is main, summary and slides are extra, order is stable', () => {
+  const listing = {
+    type: 'dir',
+    _embedded: {
+      items: [
+        {
+          type: 'dir',
+          name: '2026-05-01 webinar',
+          path: '/2026-05-01 webinar',
+          _embedded: {
+            items: [
+              { type: 'file', name: 'notes.pdf', path: '/2026-05-01 webinar/notes.pdf', size: 100, mime_type: 'application/pdf' },
+              { type: 'file', name: 'slides.pptx', path: '/2026-05-01 webinar/slides.pptx', size: 100, mime_type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
+              { type: 'file', name: 'саммари.txt', path: '/2026-05-01 webinar/саммари.txt', size: 50, mime_type: 'text/plain' },
+              { type: 'file', name: 'вебинар расшифровка.txt', path: '/2026-05-01 webinar/вебинар расшифровка.txt', size: 4000, mime_type: 'text/plain' },
+              { type: 'file', name: 'пересказ.md', path: '/2026-05-01 webinar/пересказ.md', size: 40, mime_type: 'text/markdown' },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  const plan = planFolder({ provider: 'yandex', folderUrl: FOLDER, listing, known: [] });
+  assert.equal(plan.lectures.length, 1);
+  assert.equal(plan.lectures[0].mode, 'documents');
+  const card = summaryText(plan, 2);
+  assert.match(card, /2026-05-01 webinar — документы/);
+  assert.match(card, /Оценка стоимости: до 0,30 \$/);
+  assert.doesNotMatch(card, /не ставлю/);
+  const folderPath = '2026-05-01 webinar';
+  const body = 'А'.repeat(2500);
+  const extracted = [
+    { key: docFileKey(folderPath, 'notes.pdf'), ok: true, text: 'Слайды конспекта.' },
+    { key: docFileKey(folderPath, 'slides.pptx'), ok: true, text: 'Страница презентации.' },
+    { key: docFileKey(folderPath, 'саммари.txt'), ok: true, text: 'Короткий пересказ.' },
+    { key: docFileKey(folderPath, 'вебинар расшифровка.txt'), ok: true, text: body },
+    { key: docFileKey(folderPath, 'пересказ.md'), ok: true, text: 'Ещё пересказ.' },
+  ];
+  const composed = composeLectureText(
+    plan.lectures[0].files.map((f) => ({ ...f, folder_path: folderPath })),
+    extracted,
+  );
+  assert.ok(composed.text.startsWith(body));
+  assert.ok(composed.text.indexOf('Дополнительно:') > composed.text.indexOf(body));
+  assert.ok(composed.text.indexOf('notes.pdf') < composed.text.indexOf('slides.pptx'));
+  assert.ok(composed.text.indexOf('Страница презентации.') > composed.text.indexOf('Дополнительно:'));
+  assert.ok(composed.text.indexOf('Короткий пересказ.') > composed.text.indexOf('Дополнительно:'));
+  assert.equal(composed.too_short, false);
+  const applied = applyExtractedTexts(plan.lectures, extracted);
+  assert.equal(applied.lectures[0].primary.media_kind, 'text');
+  assert.equal(applied.lectures[0].primary.source_kind, 'text');
+  assert.ok(!applied.lectures[0].files.some((f) => f.url || f.text));
+});
+
+test('documents without a transcript use the documents in name order and truncate', () => {
+  const files = [
+    { name: 'b.pdf', role: 'document', folder_path: 'd', text: '' },
+    { name: 'a.pptx', role: 'document', folder_path: 'd', text: '' },
+  ];
+  const extracted = [
+    { key: docFileKey('d', 'b.pdf'), ok: true, text: 'Б'.repeat(2000) },
+    { key: docFileKey('d', 'a.pptx'), ok: true, text: 'А'.repeat(2000) },
+  ];
+  const composed = composeLectureText(files, extracted);
+  assert.ok(composed.text.startsWith('А'.repeat(2000)));
+  assert.ok(composed.text.indexOf('Б'.repeat(20)) > 0);
+  const huge = composeLectureText(
+    [{ name: 'a.txt', role: 'transcript', folder_path: 'd' }],
+    [{ key: docFileKey('d', 'a.txt'), ok: true, text: 'Я'.repeat(260000) }],
+  );
+  assert.equal(huge.truncated, true);
+  assert.ok(huge.chars <= 250000);
+  assert.match(huge.text, /обрезан по лимиту 250000/);
 });
 
 test('summary card has no urls and names the cap', () => {

@@ -710,6 +710,7 @@ def fetch_url(
     disk_free_mb: Callable[[Path], int],
     touch: Callable[[], None],
     item_path: str | None = None,
+    declared_kind: str | None = None,
 ) -> dict[str, object]:
     """Стрим в <dst>.part, жёсткий max_bytes, общий дедлайн и мин. скорость. Под job-lock."""
     started = time.perf_counter()
@@ -719,9 +720,13 @@ def fetch_url(
     try:
         meta = describe(opened)
         # MIME плейлиста отсекаем до записи на диск.
-        claimed = classify_media(str(meta["mime"] or ""), meta["name"])  # type: ignore[arg-type]
+        # pptx одиночная ссылка по-прежнему отклоняет (OFFICE_OTHER). Папка передаёт declared_kind.
+        if declared_kind == "pptx":
+            claimed = "pptx"
+        else:
+            claimed = classify_media(str(meta["mime"] or ""), meta["name"])  # type: ignore[arg-type]
         doc_kind: str | None = None
-        if claimed in documents.DOC_KINDS:
+        if claimed in documents.DOC_KINDS or claimed in ("pptx", "text"):
             # Документ по ссылке: потолок 40 МБ (не 4 ГиБ медиа).
             max_bytes = min(max_bytes, documents.doc_max_bytes())
         size = meta["size_bytes"]
@@ -744,9 +749,14 @@ def fetch_url(
                     break
                 if written == 0:
                     # Первые байты: магия PDF/DOCX даёт документу его лимит, даже если MIME общий.
-                    doc_kind = documents.detect_document(
-                        head=chunk, mime=str(meta["mime"] or ""), name=meta["name"]  # type: ignore[arg-type]
-                    )
+                    if declared_kind == "pptx":
+                        doc_kind = "pptx" if chunk.startswith(b"PK") else None
+                        if doc_kind is None:
+                            raise SourceError("unsupported_format", 400, "pptx_magic")
+                    else:
+                        doc_kind = documents.detect_document(
+                            head=chunk, mime=str(meta["mime"] or ""), name=meta["name"]  # type: ignore[arg-type]
+                        )
                     if doc_kind:
                         max_bytes = min(max_bytes, documents.doc_max_bytes())
                     elif claimed in documents.DOC_KINDS:
@@ -785,7 +795,10 @@ def fetch_url(
         opened.resp.close()
         part.unlink(missing_ok=True)
     elapsed = round(time.perf_counter() - started, 3)
-    resolved = doc_kind or classify_media(str(meta["mime"] or ""), meta["name"]) or opened.kind_hint  # type: ignore[arg-type]
+    if declared_kind == "pptx":
+        resolved = "pptx"
+    else:
+        resolved = doc_kind or classify_media(str(meta["mime"] or ""), meta["name"]) or opened.kind_hint  # type: ignore[arg-type]
     log.info(
         "source fetch tag=%s kind=%s bytes=%s elapsed=%.3f",
         safe_http.url_tag(str(dst)),
